@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from '../../../../components/CardImage';
 import { CUSTOM_TCG, TCGS, getTcg } from '../../../../api';
 import { useCollection, summarize } from '../../../../lib/collection';
 import { finishName } from '../../../../lib/finishes';
@@ -89,7 +89,7 @@ export default function AllCardsScreen() {
             onPress={() => openItem(i)}
           >
             <View style={styles.thumb}>
-              {i.image ? <Image source={i.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
+              {i.image ? <CardImage source={i.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={styles.name} numberOfLines={1}>{i.name}{i.finish || i.grading ? ` · ${i.finishName || finishName(i.finish)}` : ''}</Text>

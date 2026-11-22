@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { router, useScrollToTop } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from '../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../../api';
 import { useCardLang } from '../../../lib/cardLang';
@@ -157,7 +157,7 @@ export default function CollectionScreen() {
             onPress={() => openItem(i)}
           >
             <View style={styles.topImg}>
-              {i.image ? <Image source={i.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
+              {i.image ? <CardImage source={i.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
               {i.qty > 1 ? <Text style={styles.topQty}>{t('×')}{i.qty}</Text> : null}
               {i.tcg !== 'custom' ? <LangBadge lang={i.lang} /> : null}
             </View>

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
+import CardImage from '../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { TCGS, dataLang } from '../../../api';
 import { useCardLang } from '../../../lib/cardLang';
@@ -99,7 +100,7 @@ export default function GlobalSearchScreen() {
                   onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: g.id, cardId: c.id, setId: c.setId ?? '', lang } })}
                 >
                   <View style={styles.imgBox}>
-                    {c.image ? <Image source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : <Text style={styles.noImg}>{t('Pas d’image')}</Text>}
+                    {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : <Text style={styles.noImg}>{t('Pas d’image')}</Text>}
                   </View>
                   <Text style={styles.name} numberOfLines={2}>{c.name}</Text>
                   {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}</Text> : null}

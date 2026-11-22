@@ -98,8 +98,7 @@ export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra }) 
       keyboardShouldPersistTaps="handled"
       initialNumToRender={18}
       maxToRenderPerBatch={12}
-      windowSize={9}
-      removeClippedSubviews
+      windowSize={15}
       ListHeaderComponent={
         <View style={styles.header}>
           {headerExtra}

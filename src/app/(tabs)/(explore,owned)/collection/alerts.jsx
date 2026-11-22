@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from '../../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import { getTcg } from '../../../../api';
@@ -135,7 +135,7 @@ export default function AlertsScreen() {
               onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: a.tcg, cardId: a.cardId, setId: a.setId || '', lang: a.lang, finish: a.finish || '' } })}
             >
               <View style={styles.thumb}>
-                {a.image ? <Image source={a.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
+                {a.image ? <CardImage source={a.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
                 <LangBadge lang={a.lang} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>

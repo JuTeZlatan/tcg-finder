@@ -1,7 +1,7 @@
 // « Ma collection » : plus fortes hausses et baisses de prix des cartes possédées sur 7 jours
 // (version de base des cartes du catalogue, d'après l'historique collecté chaque jour).
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from './CardImage';
 import { getTcg, dataLang } from '../api';
 import { useAsync } from '../lib/useAsync';
 import { useSettings } from '../lib/settings';
@@ -37,7 +37,7 @@ export default function Movers({ items }) {
   if (!up.length && !down.length) return null;
   const row = (r) => (
     <Pressable key={r.item.key} style={styles.row} onPress={() => openItem(r.item)}>
-      <View style={styles.thumb}>{r.item.image ? <Image source={r.item.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}</View>
+      <View style={styles.thumb}>{r.item.image ? <CardImage source={r.item.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}</View>
       <View style={{ flex: 1 }}>
         <Text style={styles.name} numberOfLines={1}>{r.item.name}</Text>
         <Text style={styles.muted} numberOfLines={1}>{formatPrice(r.from, 'EUR')} → {formatPrice(r.to, 'EUR')}</Text>

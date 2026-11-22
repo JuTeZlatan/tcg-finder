@@ -19,7 +19,7 @@ const ownerKeys = (owner, lang) => {
 export default function QuickImage({ uri, owner, lang, style, contentFit = 'cover', contentPosition, tintColor, onError }) {
   const entry = [uri, ...ownerKeys(owner, lang)].filter(Boolean).map((k) => INDEX[iconKey(k)]).find(Boolean);
   if (!entry) {
-    return <Image source={uri} style={style} contentFit={contentFit} contentPosition={contentPosition} tintColor={tintColor} onError={onError} recyclingKey={uri} />;
+    return <Image source={uri} style={style} contentFit={contentFit} contentPosition={contentPosition} tintColor={tintColor} onError={onError} recyclingKey={uri} cachePolicy="memory-disk" />;
   }
   // Clé = adresse : une case recyclée par la liste repart de la vignette intégrée.
   return <Bundled key={uri} uri={uri} entry={entry} style={style} contentFit={contentFit} contentPosition={contentPosition} tintColor={tintColor} />;
@@ -52,6 +52,7 @@ function Bundled({ uri, entry, style, contentFit, contentPosition, tintColor }) 
         contentPosition={contentPosition}
         tintColor={tintColor}
         transition={150}
+        cachePolicy="memory-disk"
         onLoad={() => setSharp(true)}
       />
     </View>

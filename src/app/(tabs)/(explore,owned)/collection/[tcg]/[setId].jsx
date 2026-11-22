@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from '../../../../../components/CardImage';
 import { getTcg, dataLang } from '../../../../../api';
 import { useCollection, summarize } from '../../../../../lib/collection';
 import { useCardLang } from '../../../../../lib/cardLang';
@@ -163,7 +163,7 @@ export default function CollectionSetScreen() {
             onPress={() => (c.key ? openItem({ ...c, tcg: tcgId, cardId: c.id, setId }) : router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: tcgId, cardId: c.id, setId, finish: c.finish ?? '' } }))}
           >
             <View style={[styles.imgBox, !c.qty && { opacity: 0.35 }]}>
-              {c.image ? <Image source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : null}
+              {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : null}
               {c.qty ? <Text style={styles.qty}>{t('×')}{c.qty}</Text> : null}
               {c.key && c.lang && tcgId !== 'custom' ? <LangBadge lang={c.lang} /> : null}
             </View>

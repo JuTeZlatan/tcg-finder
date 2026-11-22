@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { router, Stack } from 'expo-router';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import CardImage from '../../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg } from '../../../../api';
 import { useWishlist, checkWishlistPrices } from '../../../../lib/wishlist';
@@ -52,7 +52,7 @@ export default function WishlistScreen() {
               onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: w.tcg, cardId: w.cardId, setId: w.setId || '', lang: w.lang } })}
             >
               <View style={styles.thumb}>
-                {w.image ? <Image source={w.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
+                {w.image ? <CardImage source={w.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
                 <LangBadge lang={w.lang} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>
