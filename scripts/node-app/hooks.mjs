@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STUBS = new URL('./stubs/', import.meta.url);
 export async function resolve(specifier, context, next) {
-  if (/^(expo-|react-native|@react-native|@expo\/)/.test(specifier)) {
+  if (/^(expo$|expo-|react-native|@react-native|@expo\/)/.test(specifier)) {
     return { url: new URL('native.mjs', STUBS).href, shortCircuit: true };
   }
   // Modules de l'appli non installés (collecte sur GitHub, sans les dépendances de l'appli) : remplaçants vides.

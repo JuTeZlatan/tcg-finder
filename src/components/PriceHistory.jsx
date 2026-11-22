@@ -68,10 +68,14 @@ export function ValueCurve({ values }) {
         })}
       </View>
       <PriceCurve key={range} points={shown} />
-      <View style={styles.axis}>
+      {/* Dates sous la courbe : début, milieu, fin de la période. */}
+      <View style={styles.dates}>
         <Text style={styles.axisText}>{fmtDate(shown[0].date)}</Text>
-        <Text style={styles.axisText}>{t('min {amount}', { amount: formatPrice(min, 'EUR') })} · {t('max {amount}', { amount: formatPrice(max, 'EUR') })}</Text>
+        {shown.length > 2 ? <Text style={styles.axisText}>{fmtDate(shown[Math.floor((shown.length - 1) / 2)].date)}</Text> : null}
         <Text style={styles.axisText}>{fmtDate(shown[shown.length - 1].date)}</Text>
+      </View>
+      <View style={[styles.axis, { justifyContent: 'center' }]}>
+        <Text style={styles.axisText}>{t('min {amount}', { amount: formatPrice(min, 'EUR') })} · {t('max {amount}', { amount: formatPrice(max, 'EUR') })}</Text>
       </View>
     </>
   );
@@ -79,8 +83,18 @@ export function ValueCurve({ values }) {
 
 // Courbe du prix : on glisse le doigt tout le long, le prix et la date du jour touché s'affichent au-dessus
 // (sans toucher : le dernier prix connu).
-const CHART_H = 140;
+const CHART_H = 150;
 const PAD = 10;
+const SCALE_W = 54; // place de l'échelle des prix, à droite
+// Repères de prix « ronds » (0,05 · 0,10 · 0,25 · 0,50 · 1 · 2 · 5 €…) : environ 3 lignes sur la hauteur.
+function priceTicks(lo, span) {
+  const raw = span / 3;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.max(0.01, [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw));
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= lo + span + 1e-9; v += step) if (v > 0) out.push(Math.round(v * 100) / 100);
+  return out;
+}
 function PriceCurve({ points }) {
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(null);
@@ -93,8 +107,10 @@ function PriceCurve({ points }) {
   const mid = (min + max) / 2;
   const span = Math.max(max - min, mid * 0.4, 0.01);
   const lo = mid - span / 2;
-  const x = (i) => PAD + (n > 1 ? (i / (n - 1)) * (width - PAD * 2) : (width - PAD * 2) / 2);
+  const plotW = Math.max(1, width - PAD * 2 - SCALE_W);
+  const x = (i) => PAD + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
   const y = (v) => PAD + (1 - (v - lo) / span) * (CHART_H - PAD * 2);
+  const ticks = priceTicks(lo, span);
   const coords = points.map((p, i) => [x(i), y(p.value)]);
   // Courbe lissée (segments de Bézier entre les points, sans dépasser les vrais prix).
   const line = coords.reduce((d, [px, py], i) => {
@@ -106,7 +122,7 @@ function PriceCurve({ points }) {
   const area = n ? `${line} L${coords[n - 1][0]},${CHART_H} L${coords[0][0]},${CHART_H} Z` : '';
 
   // Index du point sous le doigt (le plus proche horizontalement).
-  const pick = (px) => setIndex(Math.max(0, Math.min(n - 1, Math.round(((px - PAD) / Math.max(1, width - PAD * 2)) * (n - 1)))));
+  const pick = (px) => setIndex(Math.max(0, Math.min(n - 1, Math.round(((px - PAD) / plotW) * (n - 1)))));
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
@@ -142,12 +158,23 @@ function PriceCurve({ points }) {
                 <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
               </LinearGradient>
             </Defs>
+            {/* Lignes de repère des prix (valeurs écrites à droite). */}
+            {ticks.map((v) => (
+              <Line key={v} x1={PAD} y1={y(v)} x2={PAD + plotW + 6} y2={y(v)} stroke={colors.border} strokeWidth={1} strokeDasharray="3 5" />
+            ))}
             <Path d={area} fill="url(#fill)" />
             <Path d={line} stroke={colors.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
             {index != null ? <Line x1={cx} y1={0} x2={cx} y2={CHART_H} stroke={colors.muted} strokeWidth={1} strokeDasharray="4 4" /> : null}
             <Circle cx={cx} cy={cy} r={index != null ? 6 : 4} fill={colors.accent} stroke={colors.surface} strokeWidth={2} />
           </Svg>
         ) : null}
+        {width
+          ? ticks.map((v) => (
+              <Text key={v} pointerEvents="none" numberOfLines={1} style={[styles.scaleText, { top: y(v) - 8, left: PAD + plotW + 10 }]}>
+                {formatPrice(v, 'EUR')}
+              </Text>
+            ))
+          : null}
       </View>
     </View>
   );
@@ -208,4 +235,6 @@ const styles = StyleSheet.create({
   bar: { backgroundColor: colors.accent, borderRadius: 2, opacity: 0.85 },
   axis: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
   axisText: { color: colors.muted, fontSize: 11 },
+  scaleText: { position: 'absolute', color: colors.muted, fontSize: 10, width: SCALE_W - 4 },
+  dates: { flexDirection: 'row', justifyContent: 'space-between', paddingRight: SCALE_W },
 });

@@ -21,7 +21,7 @@ const gradingSuffix = (g) => (g ? `|g:${g.company}-${g.grade}` : '');
 export async function fetchCardInfo(tcgId, cardId, setId, lang, finish) {
   const tcg = getTcg(tcgId);
   const l = dataLang(tcg, lang);
-  const [card, fx] = await Promise.all([tcg.getCard(cardId, setId || null, l), getUsdToEur()]);
+  const [card, fx] = await Promise.all([(tcg.getCard.fresh || tcg.getCard)(cardId, setId || null, l), getUsdToEur()]); // prix à jour
   const resolvedSetId = setId || card.setId || null;
   let setCount = null;
   let setName = card.setName || null;

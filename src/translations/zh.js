@@ -555,4 +555,5 @@ export default {
   "Retourner": "翻转",
   "De face": "正面",
   "Fais glisser la carte pour l’incliner": "拖动卡牌以倾斜",
+  "Langue de la carte": "卡牌语言",
 };

@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../api';
-import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, fromImage, identify, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
+import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, confirmLanguage, fromImage, identify, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
 import { prepareVisualIndex, visualCandidates, withImages } from '../../lib/visualIndex';
 import { available as LIVE, CardScannerView } from '../../../modules/card-vision';
 import { discard, readCard, readCardQuick } from '../../lib/scanImage';
@@ -76,15 +76,27 @@ const loadCard = (tcg, c) => tcg.getCard(c.id, c.setId, c.dataLang ?? c.lang).ca
 // Langues possibles d'un exemplaire : celles du jeu (toutes pour un jeu affiché en anglais faute de données).
 const langsOf = (tcg) => (tcg.englishFallback ? CARD_LANGS : tcg.languages);
 const withLang = (c, lang) => ({ ...c, lang, dataLang: dataLang(getTcg(c.tcgId), lang) });
+// Textes lus sur les images d'une même carte, gardés pour confirmer sa langue (les plus longs, sans doublons).
+const addText = (texts, text) => [...new Set([...(texts || []), text])].sort((a, b) => b.length - a.length).slice(0, 6);
+// Langue confirmée appliquée à une liste de cartes trouvées (copie ; jeux à code de langue imprimé inchangés).
+const relang = (list, lang) => applyLanguage(list.map((x) => ({ ...x })), lang);
 
-// Langue de l'exemplaire scanné, modifiable en un geste (le scan s'est trompé de langue, ou elle n'a pas pu être lue).
+// Langue de l'exemplaire scanné : seulement la langue détectée ; les autres n'apparaissent qu'en la touchant
+// (correction exceptionnelle).
 function LangPicker({ c, onPick }) {
+  const [open, setOpen] = useState(false);
   const langs = langsOf(getTcg(c.tcgId));
-  if (langs.length < 2) return null;
+  if (!open || langs.length < 2) {
+    return (
+      <Pressable onPress={() => setOpen(langs.length > 1)} hitSlop={6} style={[styles.langChip, styles.langChipActive, { alignSelf: 'flex-start' }]} accessibilityLabel={t('Langue de la carte')}>
+        <Text style={[styles.langChipText, styles.langChipTextActive]}>{c.lang.toUpperCase()}</Text>
+      </Pressable>
+    );
+  }
   return (
     <View style={styles.langRow}>
       {langs.map((l) => (
-        <Pressable key={l} onPress={() => l !== c.lang && onPick(l)} hitSlop={4} style={[styles.langChip, l === c.lang && styles.langChipActive]}>
+        <Pressable key={l} onPress={() => { setOpen(false); if (l !== c.lang) onPick(l); }} hitSlop={4} style={[styles.langChip, l === c.lang && styles.langChipActive]}>
           <Text style={[styles.langChipText, l === c.lang && styles.langChipTextActive]}>{l.toUpperCase()}</Text>
         </Pressable>
       ))}
@@ -184,12 +196,14 @@ export default function ScanScreen() {
       let last = { code: null, agree: 0 };
       let richest = null; // image au texte le plus long : recherche par nom si aucun code n'est lu
       let votes = null; // indices de langue cumulés sur toutes les images
+      let texts = null; // textes lus (confirmation de la langue)
       for (let i = 0; i < SINGLE_TRIES; i++) {
         const frame = await nextFrame(true);
         if (!frame) break; // caméra muette : on garde ce qui a déjà été lu
         const { text, fp, photo, visual } = frame;
         if (!richest || text.length > richest.text.length) richest = frame;
         votes = addLanguageScores(votes, text);
+        texts = addText(texts, text);
         // Codes seulement à chaque image (rapide, sans réseau pour la plupart des jeux) ; le nom en dernier recours.
         const first = await identify(text, cardLang, { codesOnly: LIVE, votes });
         const code = codeOf(first);
@@ -213,6 +227,11 @@ export default function ScanScreen() {
       if (LIVE && !best.photo) best.photo = (await scanner.current?.capture?.().catch(() => null)) || undefined;
       // Langue décidée sur l'ensemble des images (le meilleur résultat peut venir d'une image où elle était illisible).
       applyLanguage(best.candidates, pickLanguage(votes));
+      // … puis confirmée par le nom et le texte de la carte reconnue dans chaque langue.
+      if (best.candidates[0]) {
+        const lang = await confirmLanguage(best.candidates[0], (texts || []).join(' '), votes).catch(() => null);
+        if (lang) best.candidates = relang(best.candidates, lang);
+      }
       setState({ step: 'result', ...best, selected: 0 });
       if (best.candidates[0]) feedback(best.candidates[0]);
     } catch (e) {
@@ -247,12 +266,13 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, best: null, richest: null, votes: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, best: null, richest: null, votes: null, texts: null });
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else {
             m.empty = 0;
             m.frames += 1; // images de cette carte (pas encore ajoutée)
             m.votes = addLanguageScores(m.votes, text); // indices de langue de cette carte
+            m.texts = addText(m.texts, text);
             if (!m.richest || text.length > m.richest.text.length) m.richest = { text, fp };
             let first = hasCode ? await identify(text, cardLang, { codesOnly: true, votes: m.votes }) : { candidates: [] };
             let seen = { text, fp };
@@ -285,10 +305,19 @@ export default function ScanScreen() {
               if (sure || (m.frames >= GIVE_UP_FRAMES && m.best.confidence >= MIN_KEEP)) {
                 const pick = sure ? { result, confidence, code: cardCode } : m.best;
                 const list = applyLanguage(pick.result.candidates, pickLanguage(m.votes));
+                const cardTexts = (m.texts || []).join(' ');
+                const cardVotes = m.votes;
                 const twoChoices = pick.confidence < SURE && list.length > 1;
-                Object.assign(m, { present: { code: pick.code, name: list[0].name }, pending: null, frames: 0, best: null, richest: null, votes: null });
+                Object.assign(m, { present: { code: pick.code, name: list[0].name }, pending: null, frames: 0, best: null, richest: null, votes: null, texts: null });
                 const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
                 setBatch((rows) => [...rows, row]);
+                // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
+                confirmLanguage(list[0], cardTexts, cardVotes).then((lang) => {
+                  if (!lang || lang === list[0].lang) return;
+                  setBatch((rows) => rows.map((r) => (r.key === row.key && r.candidates[r.selected]?.lang === list[0].lang
+                    ? { ...r, candidates: relang(r.candidates, lang), price: null, name: null, image: null }
+                    : r)));
+                }).catch(() => {});
                 feedback(list[0]);
                 setLook('added');
               } else {
@@ -631,7 +660,7 @@ function BatchReview({ batch, setBatch, onBack, onDone }) {
           <Ionicons name="scan" size={18} color="#1A1A1A" />
           <Text style={styles.primaryText}>{t('Nouvelle rafale')}</Text>
         </Pressable>
-        <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(owned)')}>
+        <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(owned)/collection')}>
           <Text style={[styles.secondaryText, { paddingHorizontal: 18 }]}>{t('Voir ma collection')}</Text>
         </Pressable>
       </View>

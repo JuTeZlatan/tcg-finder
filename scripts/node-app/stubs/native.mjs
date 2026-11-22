@@ -15,3 +15,5 @@ export const Vibration = { vibrate() {} };
 export const createAudioPlayer = () => ({});
 export const setAudioModeAsync = async () => {};
 export const router = {};
+export const requireNativeView = () => () => null;
+export const requireOptionalNativeModule = () => null;

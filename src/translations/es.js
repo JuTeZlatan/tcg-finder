@@ -555,4 +555,5 @@ export default {
   "Retourner": "Dar la vuelta",
   "De face": "De frente",
   "Fais glisser la carte pour l’incliner": "Arrastra la carta para inclinarla",
+  "Langue de la carte": "Idioma de la carta",
 };

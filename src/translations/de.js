@@ -555,4 +555,5 @@ export default {
   "Retourner": "Umdrehen",
   "De face": "Vorderseite",
   "Fais glisser la carte pour l’incliner": "Ziehe die Karte, um sie zu neigen",
+  "Langue de la carte": "Kartensprache",
 };

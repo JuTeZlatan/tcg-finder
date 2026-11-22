@@ -8,7 +8,7 @@ import pokemon from './pokemon';
 import magic from './magic';
 import yugioh from './yugioh';
 import { createStaticTcg } from './staticTcg';
-import { memo } from './http';
+import { memo, snapshot } from './http';
 import { versionsOfCard } from '../lib/masterSet';
 
 // Personnage d'une carte des jeux collectés (null : action, lieu, objet… qui ne représentent pas un personnage).
@@ -146,6 +146,12 @@ for (const tcg of TCGS) {
   if (!tcg.getCharacterCards || tcg.getCharacterVersions) continue;
   tcg.getCharacterVersions = memo(async (id, lang) =>
     (await tcg.getCharacterCards(id, lang)).flatMap((c) => versionsOfCard(c, c.prices || [])));
+}
+// Écrans instantanés même après une fermeture de l'appli : résultat de chaque écran gardé sur le téléphone
+// (src/api/http.js → snapshot), recalculé en arrière-plan.
+const SCREEN_DATA = ['getSets', 'getCards', 'getVersions', 'getCharacters', 'getCharacterCards', 'getCharacterVersions', 'getCard'];
+for (const tcg of TCGS) {
+  for (const name of SCREEN_DATA) if (tcg[name]) tcg[name] = snapshot(`${tcg.id}.${name}`, tcg[name]);
 }
 // « Autres » : cartes hors catalogue saisies à la main, présentes seulement dans la collection.
 export const CUSTOM_TCG = { id: 'custom', name: 'Autres', tagline: 'Cartes saisies à la main', color: '#9B8AFB', languages: ['en'] };

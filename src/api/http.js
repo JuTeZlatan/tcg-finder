@@ -34,6 +34,17 @@ async function readCopy(url) {
     return null;
   }
 }
+// Lecture immédiate (copies d'écran, petites) : l'écran s'affiche dès sa première image, sans écran de chargement.
+function readCopySync(url) {
+  try {
+    const f = cacheFile(url);
+    if (!f?.exists) return null;
+    const { at, data } = JSON.parse(f.textSync());
+    return { at, data };
+  } catch {
+    return null;
+  }
+}
 function saveCopy(url, data) {
   try {
     cacheFile(url)?.write(JSON.stringify({ at: Date.now(), data }));
@@ -98,6 +109,55 @@ export function memo(fn) {
     }
     return cache.get(key);
   };
+}
+
+// Résultat prêt à afficher d'un écran (extensions d'un jeu, cartes d'une extension, fiche…), gardé sur le téléphone :
+// après une fermeture de l'appli, l'écran s'affiche aussitôt avec ce résultat, sans relire ni recalculer les gros
+// fichiers (prix de tout le jeu…). Le calcul à jour se fait ensuite en arrière-plan (`promise.refresh`, repris par
+// useAsync, qui n'affiche la nouvelle version que si elle a changé) et remplace la copie pour la fois suivante.
+// `fn.fresh` : la fonction d'origine, pour les cas où l'à-jour prime (prix enregistré à l'ajout d'une carte).
+const SNAPSHOT_DELAY = 1500; // laisse l'écran s'afficher avant de lancer le calcul à jour
+const SNAPSHOT_MAX = 4e6; // caractères : au-delà, pas de copie
+export function snapshot(name, fn) {
+  const cache = new Map();
+  const wrapped = (...args) => {
+    const key = JSON.stringify(args);
+    if (cache.has(key)) return cache.get(key);
+    const id = `snapshot:${name}:${key}`;
+    const settle = (p, value) => { p.settled = true; p.value = value; return value; };
+    const compute = () => Promise.resolve(fn(...args)).then((value) => {
+      try {
+        const text = JSON.stringify(value);
+        if (text && text.length < SNAPSHOT_MAX) saveCopy(id, value);
+        return { value, text };
+      } catch {
+        return { value, text: null };
+      }
+    });
+    const copy = readCopySync(id);
+    if (!copy) {
+      const p = compute().then(({ value }) => settle(p, value)).catch((e) => { cache.delete(key); throw e; });
+      cache.set(key, p);
+      return p;
+    }
+    // Copie trouvée : promesse déjà résolue (affichée sans attendre), calcul à jour en arrière-plan ; la promesse
+    // suivante porte la valeur fraîche.
+    const p = Promise.resolve(copy.data);
+    settle(p, copy.data);
+    p.refresh = new Promise((resolve) => setTimeout(resolve, SNAPSHOT_DELAY))
+      .then(compute)
+      .then(({ value, text }) => {
+        const next = Promise.resolve(value);
+        settle(next, value);
+        cache.set(key, next);
+        return text === JSON.stringify(copy.data) ? undefined : value;
+      })
+      .catch(() => undefined);
+    cache.set(key, p);
+    return p;
+  };
+  wrapped.fresh = fn;
+  return wrapped;
 }
 
 // Donnée quelconque (requête POST…) gardée sur le téléphone comme celles de getJSON : copie servie tout de suite,

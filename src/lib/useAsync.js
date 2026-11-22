@@ -22,7 +22,12 @@ export function useAsync(fn, deps) {
   useEffect(() => {
     let alive = true;
     promise.then(
-      (data) => alive && setState({ key, data, error: null }),
+      (data) => {
+        if (alive) setState({ key, data, error: null });
+        // Copie gardée sur le téléphone (src/api/http.js → snapshot) : version à jour affichée dès qu'elle arrive,
+        // seulement si elle a changé.
+        promise.refresh?.then((fresh) => alive && fresh !== undefined && setState({ key, data: fresh, error: null }));
+      },
       (error) => alive && setState({ key, data: null, error }),
     );
     return () => { alive = false; };

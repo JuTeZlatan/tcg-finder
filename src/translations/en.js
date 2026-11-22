@@ -555,4 +555,5 @@ export default {
   "Retourner": "Flip",
   "De face": "Front",
   "Fais glisser la carte pour l’incliner": "Drag the card to tilt it",
+  "Langue de la carte": "Card language",
 };

@@ -121,7 +121,7 @@ export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
     if (version) return addWith(version.finish ?? null, null, version.finish ? version.label : null);
     const tcg = getTcg(tcgId);
     setBusy(true);
-    const full = await tcg.getCard(card.id, ownSetId, dataLang(tcg, lang)).catch(() => null);
+    const full = await (tcg.getCard.fresh || tcg.getCard)(card.id, ownSetId, dataLang(tcg, lang)).catch(() => null); // prix à jour
     setBusy(false);
     if (full) ask(card.name, full.prices, addWith);
     else addWith(null, null);
