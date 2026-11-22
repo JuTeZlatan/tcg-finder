@@ -556,4 +556,12 @@ export default {
   "De face": "Vorderseite",
   "Fais glisser la carte pour l’incliner": "Ziehe die Karte, um sie zu neigen",
   "Langue de la carte": "Kartensprache",
+  "Transférer les données de ce téléphone ?": "Daten dieses Telefons übertragen?",
+  "Ce téléphone contient les données d’un autre compte ({cards}, liste de souhaits, alertes…).": "Dieses Telefon enthält die Daten eines anderen Kontos ({cards}, Wunschliste, Alarme…).",
+  "Tu as utilisé l’appli sans compte ({cards}, liste de souhaits, alertes…).": "Du hast die App ohne Konto benutzt ({cards}, Wunschliste, Alarme…).",
+  "Les transférer sur le compte {email} ? Sinon, elles seront effacées de ce téléphone et le compte gardera seulement ses propres données.": "Auf das Konto {email} übertragen? Andernfalls werden sie von diesem Telefon gelöscht und das Konto behält nur seine eigenen Daten.",
+  "Ne pas transférer": "Nicht übertragen",
+  "Transférer": "Übertragen",
+  "Effacer les données de ce téléphone ?": "Daten dieses Telefons löschen?",
+  "Les cartes, la liste de souhaits et les alertes saisies sur ce téléphone seront effacées définitivement.": "Die auf diesem Telefon eingegebenen Karten, Wunschliste und Alarme werden endgültig gelöscht.",
 };

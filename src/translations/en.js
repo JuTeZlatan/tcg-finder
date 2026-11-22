@@ -556,4 +556,12 @@ export default {
   "De face": "Front",
   "Fais glisser la carte pour l’incliner": "Drag the card to tilt it",
   "Langue de la carte": "Card language",
+  "Transférer les données de ce téléphone ?": "Transfer the data on this phone?",
+  "Ce téléphone contient les données d’un autre compte ({cards}, liste de souhaits, alertes…).": "This phone holds the data of another account ({cards}, wishlist, alerts…).",
+  "Tu as utilisé l’appli sans compte ({cards}, liste de souhaits, alertes…).": "You used the app without an account ({cards}, wishlist, alerts…).",
+  "Les transférer sur le compte {email} ? Sinon, elles seront effacées de ce téléphone et le compte gardera seulement ses propres données.": "Transfer them to the account {email}? Otherwise, they will be erased from this phone and the account will only keep its own data.",
+  "Ne pas transférer": "Don’t transfer",
+  "Transférer": "Transfer",
+  "Effacer les données de ce téléphone ?": "Erase the data on this phone?",
+  "Les cartes, la liste de souhaits et les alertes saisies sur ce téléphone seront effacées définitivement.": "The cards, wishlist and alerts entered on this phone will be permanently erased.",
 };

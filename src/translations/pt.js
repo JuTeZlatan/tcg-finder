@@ -556,4 +556,12 @@ export default {
   "De face": "Frente",
   "Fais glisser la carte pour l’incliner": "Arrasta a carta para a inclinar",
   "Langue de la carte": "Idioma da carta",
+  "Transférer les données de ce téléphone ?": "Transferir os dados deste telemóvel?",
+  "Ce téléphone contient les données d’un autre compte ({cards}, liste de souhaits, alertes…).": "Este telemóvel contém os dados de outra conta ({cards}, lista de desejos, alertas…).",
+  "Tu as utilisé l’appli sans compte ({cards}, liste de souhaits, alertes…).": "Usaste a app sem conta ({cards}, lista de desejos, alertas…).",
+  "Les transférer sur le compte {email} ? Sinon, elles seront effacées de ce téléphone et le compte gardera seulement ses propres données.": "Transferi-los para a conta {email}? Caso contrário, serão apagados deste telemóvel e a conta ficará apenas com os seus próprios dados.",
+  "Ne pas transférer": "Não transferir",
+  "Transférer": "Transferir",
+  "Effacer les données de ce téléphone ?": "Apagar os dados deste telemóvel?",
+  "Les cartes, la liste de souhaits et les alertes saisies sur ce téléphone seront effacées définitivement.": "As cartas, a lista de desejos e os alertas introduzidos neste telemóvel serão apagados definitivamente.",
 };

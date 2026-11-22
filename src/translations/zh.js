@@ -556,4 +556,12 @@ export default {
   "De face": "正面",
   "Fais glisser la carte pour l’incliner": "拖动卡牌以倾斜",
   "Langue de la carte": "卡牌语言",
+  "Transférer les données de ce téléphone ?": "要转移此手机上的数据吗？",
+  "Ce téléphone contient les données d’un autre compte ({cards}, liste de souhaits, alertes…).": "此手机上有另一个账户的数据（{cards}、愿望清单、提醒…）。",
+  "Tu as utilisé l’appli sans compte ({cards}, liste de souhaits, alertes…).": "你在未登录账户的情况下使用了应用（{cards}、愿望清单、提醒…）。",
+  "Les transférer sur le compte {email} ? Sinon, elles seront effacées de ce téléphone et le compte gardera seulement ses propres données.": "要将它们转移到账户 {email} 吗？否则，它们将从此手机上删除，账户只保留自己的数据。",
+  "Ne pas transférer": "不转移",
+  "Transférer": "转移",
+  "Effacer les données de ce téléphone ?": "要删除此手机上的数据吗？",
+  "Les cartes, la liste de souhaits et les alertes saisies sur ce téléphone seront effacées définitivement.": "此手机上录入的卡牌、愿望清单和提醒将被永久删除。",
 };

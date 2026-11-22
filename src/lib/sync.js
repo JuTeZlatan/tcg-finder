@@ -5,14 +5,19 @@
 // Données : users/{uid} (profil, réglages, historique de valeur), users/{uid}/items/{carte},
 // users/{uid}/photos/{id} (photos des cartes « Autres » et de l'avatar, réduites, en base64 : sans Firebase Storage).
 // Les prix des cartes du catalogue ne sont pas envoyés : chaque téléphone les recalcule.
+// Données du téléphone qui n'appartiennent pas au compte qui se connecte (appli utilisée sans compte, ou données d'un
+// autre compte restées après une déconnexion) : on demande d'abord s'il faut les transférer sur ce compte (fusion)
+// ou les effacer (le compte garde seulement ses propres données).
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
 import { db, isVerified, onUser } from './firebase';
 import { useCollection } from './collection';
 import { useSettings } from './settings';
-import { t } from './i18n';
+import { plural, t } from './i18n';
 
 const PUSH_DELAY = 3000;
 const SYNCED_SETTINGS = ['pseudo', 'avatar', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
@@ -62,6 +67,49 @@ async function restorePhoto(uid, name, folder) {
   return file.uri;
 }
 
+// Propriétaire des données du téléphone : identifiant du compte, « guest » (utilisées sans compte), absent (appli
+// antérieure à ce choix, déjà connectée : données considérées comme celles du compte).
+const OWNER_KEY = 'data.owner';
+const GUEST = 'guest';
+
+// Données saisies sur le téléphone (cartes, liste de souhaits, alertes, sorties suivies, profil).
+function localData(state, settings) {
+  const cards = Object.keys(state.items || {}).length;
+  const other = Object.keys(settings.wishlist || {}).length + Object.keys(settings.alerts || {}).length + (settings.followed || []).length;
+  return { cards, any: cards > 0 || other > 0 || !!settings.pseudo || !!settings.avatar };
+}
+
+// Question posée à la connexion : 'transfer' ou 'erase' (effacement confirmé une seconde fois : irréversible).
+function askTransfer({ email, otherAccount, cards }) {
+  return new Promise((resolve) => {
+    let confirmErase = null;
+    const ask = () => Alert.alert(
+      t('Transférer les données de ce téléphone ?'),
+      [
+        otherAccount
+          ? t('Ce téléphone contient les données d’un autre compte ({cards}, liste de souhaits, alertes…).', { cards: plural(cards, '{n} carte', '{n} cartes') })
+          : t('Tu as utilisé l’appli sans compte ({cards}, liste de souhaits, alertes…).', { cards: plural(cards, '{n} carte', '{n} cartes') }),
+        t('Les transférer sur le compte {email} ? Sinon, elles seront effacées de ce téléphone et le compte gardera seulement ses propres données.', { email: email || '' }),
+      ].join('\n\n'),
+      [
+        { text: t('Ne pas transférer'), style: 'destructive', onPress: () => confirmErase() },
+        { text: t('Transférer'), onPress: () => resolve('transfer') },
+      ],
+      { cancelable: false },
+    );
+    confirmErase = () => Alert.alert(
+      t('Effacer les données de ce téléphone ?'),
+      t('Les cartes, la liste de souhaits et les alertes saisies sur ce téléphone seront effacées définitivement.'),
+      [
+        { text: t('Retour'), style: 'cancel', onPress: ask },
+        { text: t('Effacer'), style: 'destructive', onPress: () => resolve('erase') },
+      ],
+      { cancelable: false },
+    );
+    ask();
+  });
+}
+
 const SyncContext = createContext(null);
 
 export function SyncProvider({ children }) {
@@ -83,7 +131,10 @@ export function SyncProvider({ children }) {
   useEffect(() => onUser((u) => {
     setUser(u || null);
     isVerified(u).then(setVerified);
+    // Personne de connecté : les données saisies désormais sont « sans compte » (sauf si elles ont déjà un compte).
+    if (!u) AsyncStorage.getItem(OWNER_KEY).then((o) => { if (!o) AsyncStorage.setItem(OWNER_KEY, GUEST); }).catch(() => {});
   }), []);
+  const choice = useRef(null); // question en cours : { uid, promise } (une seule fois par connexion)
   const checkVerified = useCallback(async () => {
     const ok = await isVerified(user, true);
     setVerified(ok);
@@ -154,6 +205,30 @@ export function SyncProvider({ children }) {
     const uid = user.uid;
     let cancelled = false;
     run(uid, async () => {
+      // Données du téléphone d'un autre propriétaire (sans compte, autre compte) : transférer ou effacer ?
+      const owner = await AsyncStorage.getItem(OWNER_KEY).catch(() => null);
+      let mode = 'sync';
+      const mine = localData(getState(), settingsRef.current);
+      if (owner && owner !== uid && mine.any) {
+        if (choice.current?.uid !== uid) {
+          choice.current = { uid, promise: askTransfer({ email: user.email || user.displayName, otherAccount: owner !== GUEST, cards: mine.cards }) };
+        }
+        mode = await choice.current.promise;
+      }
+      if (cancelled) return;
+      if (mode === 'erase') {
+        // Photos des cartes « Autres » et de l'avatar saisies sur ce téléphone : effacées avec le reste.
+        for (const item of Object.values(getState().items)) {
+          if (isLocalFile(item.image)) try { new File(item.image).delete(); } catch { /* déjà absente */ }
+        }
+        if (settingsRef.current.avatar?.type === 'photo') try { new File(settingsRef.current.avatar.uri).delete(); } catch { /* déjà absente */ }
+        applySync(() => ({ items: {}, history: [], pricesUpdatedAt: null, deleted: {} }));
+        const cleared = { pseudo: '', avatar: null, followed: [], wishlist: {}, alerts: {}, collectionWatch: { enabled: false, percent: 20, minPrice: 5 }, updatedAt: 0 };
+        updateSettings(cleared, { fromSync: true });
+        settingsRef.current = { ...settingsRef.current, ...cleared };
+        await new Promise((r) => setTimeout(r, 300)); // laisse React appliquer l'effacement
+        if (cancelled) return;
+      }
       const [profileSnap, itemsSnap, photosSnap] = await Promise.all([
         getDoc(doc(db, 'users', uid)),
         getDocs(collection(db, 'users', uid, 'items')),
@@ -200,7 +275,24 @@ export function SyncProvider({ children }) {
 
       // Profil : réglages les plus récents ; historique de valeur complété avec les jours manquants.
       const profile = profileSnap.exists() ? profileSnap.data() : null;
-      if (profile) {
+      // Transfert : listes réunies (liste de souhaits, alertes, sorties suivies), pseudo et avatar du compte gardés
+      // s'il en a.
+      if (profile && mode === 'transfer') {
+        const local = settingsRef.current;
+        const patch = {
+          wishlist: { ...(profile.wishlist || {}), ...(local.wishlist || {}) },
+          alerts: { ...(profile.alerts || {}), ...(local.alerts || {}) },
+          followed: [...new Set([...(profile.followed || []), ...(local.followed || [])])],
+          pseudo: profile.pseudo || local.pseudo || '',
+        };
+        if (profile.avatar?.type === 'photo') {
+          const uri = await restorePhoto(uid, profile.avatar.photo, 'profile').catch(() => null);
+          patch.avatar = uri ? { type: 'photo', uri } : local.avatar;
+        } else patch.avatar = profile.avatar || local.avatar || null;
+        updateSettings(patch); // date du jour : envoyé au compte
+        settingsRef.current = { ...settingsRef.current, ...patch };
+      }
+      if (profile && mode !== 'transfer') {
         if ((profile.updatedAt || 0) > (settingsRef.current.updatedAt || 0)) {
           const patch = {};
           for (const k of SYNCED_SETTINGS) if (k in profile) patch[k] = profile[k];
@@ -211,6 +303,9 @@ export function SyncProvider({ children }) {
           updateSettings(patch, { fromSync: true });
           settingsRef.current = { ...settingsRef.current, ...patch };
         }
+      }
+      // Historique de valeur : complété avec les jours connus du compte.
+      if (profile) {
         if (profile.history?.length) {
           applySync((prev) => {
             const byDate = new Map(profile.history.map((h) => [h.date, h]));
@@ -224,6 +319,7 @@ export function SyncProvider({ children }) {
       await new Promise((r) => setTimeout(r, 300));
       if (cancelled) return;
       await push(uid);
+      await AsyncStorage.setItem(OWNER_KEY, uid).catch(() => {}); // données du téléphone = celles de ce compte
       ready.current = true;
     });
     return () => {
