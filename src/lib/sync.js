@@ -11,10 +11,10 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
-import { db, isVerified, onUser } from './firebase';
+import { confirmIdentity, db, deleteAuthAccount, isVerified, onUser } from './firebase';
 import { useCollection } from './collection';
 import { useSettings } from './settings';
 import { plural, t } from './i18n';
@@ -197,6 +197,69 @@ export function SyncProvider({ children }) {
     }
   }, []);
 
+  // Données de ce téléphone effacées : collection, historique, liste de souhaits, alertes, sorties suivies, pseudo,
+  // avatar et photos (les préférences de l'appli restent : devise, son, langue…).
+  const eraseLocal = useCallback(async () => {
+    for (const item of Object.values(getState().items)) {
+      if (isLocalFile(item.image)) try { new File(item.image).delete(); } catch { /* déjà absente */ }
+    }
+    if (settingsRef.current.avatar?.type === 'photo') try { new File(settingsRef.current.avatar.uri).delete(); } catch { /* déjà absente */ }
+    applySync(() => ({ items: {}, history: [], pricesUpdatedAt: null, deleted: {} }));
+    const cleared = { pseudo: '', avatar: null, followed: [], wishlist: {}, alerts: {}, collectionWatch: { enabled: false, percent: 20, minPrice: 5 }, updatedAt: 0 };
+    updateSettings(cleared, { fromSync: true });
+    settingsRef.current = { ...settingsRef.current, ...cleared };
+    await new Promise((r) => setTimeout(r, 300)); // laisse React appliquer l'effacement
+  }, [getState, applySync, updateSettings]);
+
+  // Toutes les données du compte en ligne supprimées : cartes, photos, puis la fiche du compte (users/{uid}).
+  const eraseCloud = useCallback(async (uid) => {
+    for (const sub of ['items', 'photos']) {
+      const snap = await getDocs(collection(db, 'users', uid, sub));
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of snap.docs.slice(i, i + 400)) batch.delete(d.ref);
+        await batch.commit();
+      }
+    }
+    await deleteDoc(doc(db, 'users', uid));
+  }, []);
+
+  // Pause de la sauvegarde pendant un effacement (aucun envoi ne doit recréer ce qui vient d'être supprimé).
+  const pause = () => {
+    ready.current = false;
+    clearTimeout(timer.current);
+  };
+
+  // « Réinitialiser » : tout effacer, sur ce téléphone et dans le compte en ligne (le compte reste, vide).
+  const resetAll = useCallback(async () => {
+    pause();
+    try {
+      if (user && verified) await eraseCloud(user.uid);
+      await eraseLocal();
+    } finally {
+      sent.current = { items: {}, profile: null, photos: new Set() };
+      if (user && verified) ready.current = true; // sauvegarde reprise sur un compte vide
+    }
+  }, [user, verified, eraseCloud, eraseLocal]);
+
+  // « Supprimer mon compte » : identité reconfirmée, données en ligne supprimées, compte supprimé, puis données de ce
+  // téléphone effacées. `password` : comptes e-mail (erreur « needs-password » s'il manque).
+  const deleteAccount = useCallback(async (password) => {
+    if (!user) return;
+    await confirmIdentity(password);
+    pause();
+    try {
+      await eraseCloud(user.uid);
+      await deleteAuthAccount();
+    } catch (e) {
+      if (verified) ready.current = true; // compte toujours là : la sauvegarde reprend
+      throw e;
+    }
+    await eraseLocal();
+    await AsyncStorage.setItem(OWNER_KEY, GUEST).catch(() => {});
+    sent.current = { items: {}, profile: null, photos: new Set() };
+  }, [user, verified, eraseCloud, eraseLocal]);
+
   // Connexion : fusion du téléphone et du compte, puis premier envoi.
   useEffect(() => {
     ready.current = false;
@@ -217,16 +280,7 @@ export function SyncProvider({ children }) {
       }
       if (cancelled) return;
       if (mode === 'erase') {
-        // Photos des cartes « Autres » et de l'avatar saisies sur ce téléphone : effacées avec le reste.
-        for (const item of Object.values(getState().items)) {
-          if (isLocalFile(item.image)) try { new File(item.image).delete(); } catch { /* déjà absente */ }
-        }
-        if (settingsRef.current.avatar?.type === 'photo') try { new File(settingsRef.current.avatar.uri).delete(); } catch { /* déjà absente */ }
-        applySync(() => ({ items: {}, history: [], pricesUpdatedAt: null, deleted: {} }));
-        const cleared = { pseudo: '', avatar: null, followed: [], wishlist: {}, alerts: {}, collectionWatch: { enabled: false, percent: 20, minPrice: 5 }, updatedAt: 0 };
-        updateSettings(cleared, { fromSync: true });
-        settingsRef.current = { ...settingsRef.current, ...cleared };
-        await new Promise((r) => setTimeout(r, 300)); // laisse React appliquer l'effacement
+        await eraseLocal();
         if (cancelled) return;
       }
       const [profileSnap, itemsSnap, photosSnap] = await Promise.all([
@@ -326,7 +380,7 @@ export function SyncProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [user, verified, loaded, settingsLoaded, getState, applySync, updateSettings, refreshPrices, push, run]);
+  }, [user, verified, loaded, settingsLoaded, getState, applySync, updateSettings, refreshPrices, push, run, eraseLocal]);
 
   // Chaque changement (collection ou profil) : envoi groupé quelques secondes plus tard.
   useEffect(() => {
@@ -340,7 +394,7 @@ export function SyncProvider({ children }) {
 
   // ready n’est lu que dans syncNow (au toucher), jamais pendant le rendu.
   // eslint-disable-next-line react-hooks/refs
-  return createElement(SyncContext.Provider, { value: { user, verified, checkVerified, status, syncNow } }, children);
+  return createElement(SyncContext.Provider, { value: { user, verified, checkVerified, status, syncNow, resetAll, deleteAccount } }, children);
 }
 
 export const useSync = () => useContext(SyncContext);

@@ -14,7 +14,7 @@ import { GAME_ICONS } from '../lib/gameIcons';
 import { scanFeedback } from '../lib/scanFeedback';
 import { CURRENCIES, PRICE_SOURCES, formatPrice } from '../lib/prices';
 import { colors, radius } from '../lib/theme';
-import AccountSection from './AccountSection';
+import AccountSection, { DataActions } from './AccountSection';
 import { APP_LANGS, plural, t, useI18n } from '../lib/i18n';
 
 // La photo d'avatar est copiée dans l'espace de l'appli (le cache peut être vidé par le système).
@@ -139,6 +139,8 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
             <NavRow icon="settings-outline" label={t('Réglages')} onPress={() => setPage('settings')} />
             <NavRow icon="language-outline" label={t('Langue')} value={APP_LANGS[appLang]} onPress={() => setPage('language')} />
           </View>
+          {/* Tout effacer (téléphone et compte en ligne) ; supprimer le compte. */}
+          <DataActions />
           </>
           ) : page === 'language' ? (
           <>
@@ -181,7 +183,6 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
                 <Chip key={k} label={t(label)} active={(settings.currency || 'EUR') === k} onPress={() => update({ currency: k })} />
               ))}
             </View>
-            <Text style={styles.muted}>{t('Tous les prix sont convertis au taux de change du jour.')}</Text>
           </Section>
 
           <Section title={t('Scan')}>
@@ -196,7 +197,6 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
               <Chip label={t('Activée')} active={settings.scanVibrate !== false} onPress={() => { update({ scanVibrate: true }); scanFeedback(12, { sound: false, vibrate: true }); }} />
               <Chip label={t('Désactivée')} active={settings.scanVibrate === false} onPress={() => update({ scanVibrate: false })} />
             </View>
-            <Text style={styles.muted}>{t('Plus la carte vaut cher, plus le son est riche : moins de 1 €, de 1 à 10 €, 10 € et plus.')}</Text>
           </Section>
 
           <Section title={t('Cartes')}>

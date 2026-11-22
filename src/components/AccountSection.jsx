@@ -177,7 +177,93 @@ export default function AccountSection() {
   );
 }
 
+// Boutons du menu (sous « Langue ») : tout effacer (téléphone et compte en ligne), supprimer le compte.
+export function DataActions() {
+  const { user, verified, resetAll, deleteAccount } = useSync();
+  const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState(null); // null : champ caché ; texte : mot de passe demandé (compte e-mail)
+  const [message, setMessage] = useState(null);
+  if (user === undefined) return null;
+  const online = !!user && verified;
+
+  const act = async (fn, done) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await fn();
+      setMessage({ text: done });
+      return true;
+    } catch (e) {
+      if (e?.code === 'needs-password') setPassword('');
+      else setMessage({ error: true, text: authErrorMessage(e) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const askReset = () => Alert.alert(
+    t('Tout effacer ?'),
+    online
+      ? t('Ta collection, ta liste de souhaits, tes alertes et ton profil seront effacés de ce téléphone et de ton compte en ligne. C’est définitif.')
+      : t('Ta collection, ta liste de souhaits, tes alertes et ton profil seront effacés de ce téléphone. C’est définitif.'),
+    [
+      { text: t('Annuler'), style: 'cancel' },
+      { text: t('Tout effacer'), style: 'destructive', onPress: () => act(resetAll, t('Toutes tes données ont été effacées.')) },
+    ],
+  );
+  const remove = async (pw) => {
+    if (await act(() => deleteAccount(pw), t('Ton compte et toutes ses données ont été supprimés.'))) setPassword(null);
+  };
+  const askDelete = () => Alert.alert(
+    t('Supprimer ton compte ?'),
+    t('Ton compte et toutes ses données en ligne seront supprimés définitivement, ainsi que les données de ce téléphone. Cette action est irréversible.'),
+    [
+      { text: t('Annuler'), style: 'cancel' },
+      { text: t('Supprimer mon compte'), style: 'destructive', onPress: () => remove() },
+    ],
+  );
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable style={styles.danger} onPress={askReset} disabled={busy}>
+        <Ionicons name="refresh-circle-outline" size={20} color={colors.danger} />
+        <Text style={styles.dangerText}>{online ? t('Réinitialiser mon compte') : t('Réinitialiser mes données')}</Text>
+      </Pressable>
+      {user ? (
+        <Pressable style={styles.danger} onPress={askDelete} disabled={busy}>
+          <Ionicons name="trash-outline" size={20} color={colors.danger} />
+          <Text style={styles.dangerText}>{t('Supprimer mon compte')}</Text>
+        </Pressable>
+      ) : null}
+      {password !== null ? (
+        <View style={styles.block}>
+          <Text style={styles.muted}>{t('Pour supprimer ton compte, confirme ton mot de passe.')}</Text>
+          <TextInput
+            style={styles.input}
+            value={password}
+            onChangeText={setPassword}
+            placeholder={t('Mot de passe')}
+            placeholderTextColor={colors.muted}
+            secureTextEntry
+            autoComplete="current-password"
+          />
+          <Pressable style={[styles.primary, { backgroundColor: colors.danger }]} disabled={busy || !password} onPress={() => remove(password)}>
+            <Text style={[styles.primaryText, { color: '#fff' }]}>{t('Supprimer définitivement')}</Text>
+          </Pressable>
+          <Pressable onPress={() => setPassword(null)}>
+            <Text style={[styles.muted, { textAlign: 'center' }]}>{t('Annuler')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {busy ? <ActivityIndicator color={colors.accent} /> : null}
+      {message ? <Text style={[styles.muted, message.error && { color: colors.danger }]}>{message.text}</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  danger: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: ITEM_BG, borderRadius: radius, padding: 14, borderWidth: 1, borderColor: 'rgba(255, 107, 107, 0.35)' },
+  dangerText: { color: colors.danger, fontWeight: '700', fontSize: 16, flex: 1 },
   block: { backgroundColor: ITEM_BG, borderRadius: radius, padding: 12, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { color: colors.text, fontWeight: '700' },

@@ -2,7 +2,7 @@
 // La configuration vient de google-services.json (fichier du projet Firebase, à la racine) : rien d'autre à renseigner.
 import { initializeApp } from 'firebase/app';
 import {
-  GoogleAuthProvider, createUserWithEmailAndPassword, getReactNativePersistence, initializeAuth,
+  EmailAuthProvider, GoogleAuthProvider, createUserWithEmailAndPassword, deleteUser, reauthenticateWithCredential, getReactNativePersistence, initializeAuth,
   onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithCredential, signInWithEmailAndPassword, signOut as fbSignOut,
 } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
@@ -69,6 +69,35 @@ export async function signOut() {
   await fbSignOut(auth);
 }
 
+// Compte Google ?
+export const isGoogleUser = (user) => !!user?.providerData?.some((p) => p.providerId === 'google.com');
+
+// Identité reconfirmée (Firebase l'exige pour supprimer un compte connecté depuis plus de quelques minutes) :
+// Google sans saisie si possible (sinon choix du compte), e-mail avec le mot de passe. Erreur « needs-password »
+// quand le mot de passe est nécessaire et pas encore donné.
+const RECENT = 4 * 60 * 1000;
+export async function confirmIdentity(password) {
+  const user = auth.currentUser;
+  if (!user) throw new Error(t('Aucun compte connecté.'));
+  if (isGoogleUser(user)) {
+    let res = await GoogleSignin.signInSilently().catch(() => null);
+    if (res?.type !== 'success') res = await GoogleSignin.signIn();
+    if (res?.type !== 'success') throw Object.assign(new Error(t('Suppression annulée.')), { code: 'cancelled' });
+    await reauthenticateWithCredential(user, GoogleAuthProvider.credential(res.data.idToken));
+    return;
+  }
+  const last = Date.parse(user.metadata?.lastSignInTime || '') || 0;
+  if (!password && Date.now() - last < RECENT) return;
+  if (!password) throw Object.assign(new Error(t('Mot de passe nécessaire.')), { code: 'needs-password' });
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+}
+
+// Suppression définitive du compte (identité confirmée juste avant), puis déconnexion de Google.
+export async function deleteAuthAccount() {
+  await deleteUser(auth.currentUser);
+  await GoogleSignin.signOut().catch(() => {});
+}
+
 // Messages d'erreur Firebase en clair.
 export function authErrorMessage(e) {
   const code = e?.code || '';
@@ -77,6 +106,8 @@ export function authErrorMessage(e) {
   if (code.includes('email-already-in-use')) return t('Un compte existe déjà avec cet e-mail : connecte-toi.');
   if (code.includes('weak-password')) return t('Mot de passe trop court (6 caractères minimum).');
   if (code.includes('too-many-requests')) return t('Trop d’essais : réessaie dans quelques minutes.');
+  if (code.includes('requires-recent-login')) return t('Pour ta sécurité, reconnecte-toi puis recommence.');
+  if (code === 'needs-password' || code === 'cancelled') return e.message;
   if (code.includes('network')) return t('Pas de connexion internet.');
   if (code.includes('DEVELOPER_ERROR') || String(e?.message).includes('DEVELOPER_ERROR')) return t('Connexion Google mal configurée (empreinte SHA de l’appli manquante dans Firebase).');
   return e?.message || t('Erreur inconnue.');
