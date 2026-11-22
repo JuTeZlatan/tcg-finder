@@ -314,10 +314,11 @@ export function SyncProvider({ children }) {
           });
         }
       }
-      if (incoming.some((r) => !r.deleted && r.tcg !== 'custom')) refreshPrices();
       // laisse React appliquer la fusion avant le premier envoi
       await new Promise((r) => setTimeout(r, 300));
       if (cancelled) return;
+      // Cartes reçues : prix du catalogue recalculés (non gardés en ligne), une fois la fusion appliquée.
+      if (incoming.some((r) => !r.deleted && r.tcg !== 'custom')) refreshPrices();
       await push(uid);
       await AsyncStorage.setItem(OWNER_KEY, uid).catch(() => {}); // données du téléphone = celles de ce compte
       ready.current = true;

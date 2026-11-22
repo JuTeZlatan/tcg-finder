@@ -76,7 +76,9 @@ export function CollectionProvider({ children }) {
       const value = Object.values(next.items).reduce((s, i) => s + (i.price || 0) * i.qty, 0);
       const history = next.history.filter((h) => h.date !== today());
       history.push({ date: today(), value: Math.round(value * 100) / 100 });
-      return { ...next, history: history.slice(-365) };
+      const out = { ...next, history: history.slice(-365) };
+      stateRef.current = out; // lu aussitôt par les actions (mise à jour des prix juste après une synchronisation)
+      return out;
     });
   }, []);
 
@@ -204,7 +206,9 @@ export function CollectionProvider({ children }) {
     const stale = !state.pricesUpdatedAt || Date.now() - state.pricesUpdatedAt > 24 * 3600 * 1000;
     // Cartes dont la langue n'a plus de version (traduction maison retirée) : nom officiel à reprendre tout de suite.
     const renamed = Object.values(state.items).some((i) => i.tcg !== 'custom' && getTcg(i.tcg) && dataLang(getTcg(i.tcg), i.lang) !== i.lang && !i.officialName);
-    if (Object.keys(state.items).length && (stale || renamed)) refreshPrices();
+    // Cartes jamais chiffrées (reçues du compte en ligne, qui ne garde pas les prix) : calculées tout de suite.
+    const unpriced = Object.values(state.items).some((i) => i.tcg !== 'custom' && !i.priceAt);
+    if (Object.keys(state.items).length && (stale || renamed || unpriced)) refreshPrices();
   }, [loaded, state.items, state.pricesUpdatedAt, refreshPrices]);
 
   const items = useMemo(() => Object.values(state.items), [state.items]);
