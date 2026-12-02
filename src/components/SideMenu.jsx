@@ -9,7 +9,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../lib/settings';
 import { useCollection, summarize } from '../lib/collection';
-import { CARD_LANGS, LANG_NAMES, useCardLang } from '../lib/cardLang';
+import { CARD_LANGS, LANG_ENDONYMS, useCardLang } from '../lib/cardLang';
 import { GAME_ICONS } from '../lib/gameIcons';
 import { scanFeedback } from '../lib/scanFeedback';
 import { CURRENCIES, PRICE_SOURCES, formatPrice } from '../lib/prices';
@@ -204,7 +204,7 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
             <View style={[styles.chipRow, styles.wrapRow]}>
               {CARD_LANGS.map((l) => (
                 <View key={l} style={styles.langCell}>
-                  <Chip label={t(LANG_NAMES[l])} active={cardLang === l} onPress={() => setCardLang(l)} />
+                  <Chip label={LANG_ENDONYMS[l]} active={cardLang === l} onPress={() => setCardLang(l)} />
                 </View>
               ))}
             </View>

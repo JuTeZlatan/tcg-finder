@@ -463,6 +463,19 @@ export default function ScanScreen() {
   );
 }
 
+// Carte scannée déjà dans la collection (même carte, même langue) : nombre d'exemplaires possédés.
+function OwnedBadge({ c }) {
+  const { items } = useCollection();
+  const owned = ownedQty(items, c.tcgId, c.id, c.lang);
+  if (!owned) return null;
+  return (
+    <View style={styles.ownedRow}>
+      <Ionicons name="albums" size={13} color={colors.success} />
+      <Text style={styles.ownedText} numberOfLines={1}>{t('Déjà dans ta collection (×{n})', { n: owned })}</Text>
+    </View>
+  );
+}
+
 // Rafale : bande en bas de l'écran avec la dernière carte ajoutée (image, nom, prix, langue).
 function LastScanned({ card, count, onPress }) {
   const tcg = getTcg(card.tcgId);
@@ -477,6 +490,7 @@ function LastScanned({ card, count, onPress }) {
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.stripName} numberOfLines={1}>✓ {card.name}</Text>
         <Text style={styles.stripMeta} numberOfLines={1}>{tcg?.name} · {card.number}</Text>
+        <OwnedBadge c={card} />
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
         <Text style={styles.stripPrice}>{info.loading ? '…' : info.data ? formatPrice(info.data.value, 'EUR') : '—'}</Text>
@@ -746,6 +760,7 @@ function BatchRow({ row, onChange, onRemove }) {
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={styles.batchName} numberOfLines={2}>{card?.name || c.name}</Text>
         <Text style={styles.altMeta} numberOfLines={1}>{tcg?.name} · {c.number}</Text>
+        <OwnedBadge c={c} />
         <LangPicker c={c} onPick={setLang} />
         {/* Choix de version seulement quand la carte en a plusieurs (normale, foil, reverse…). */}
         {card && finishesOf(card.prices).length > 1 ? (
@@ -839,6 +854,8 @@ const styles = StyleSheet.create({
   stripName: { color: colors.text, fontWeight: '700' },
   stripMeta: { color: colors.muted, fontSize: 12 },
   stripPrice: { color: colors.accent, fontWeight: '800' },
+  ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  ownedText: { color: colors.success, fontWeight: '700', fontSize: 12, flexShrink: 1 },
   stripLang: { color: colors.muted, fontWeight: '700', fontSize: 11, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 5 },
   stripCount: { color: '#1A1A1A', backgroundColor: colors.success, fontWeight: '800', minWidth: 24, height: 24, lineHeight: 24, textAlign: 'center', borderRadius: 12, overflow: 'hidden' },
 });

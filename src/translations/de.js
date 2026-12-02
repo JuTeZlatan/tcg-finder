@@ -581,4 +581,5 @@ export default {
   "Réinitialiser mes données": "Meine Daten zurücksetzen",
   "Pour supprimer ton compte, confirme ton mot de passe.": "Bestätige dein Passwort, um dein Konto zu löschen.",
   "Supprimer définitivement": "Endgültig löschen",
+  "Déjà dans ta collection (×{n})": "Schon in deiner Sammlung (×{n})",
 };

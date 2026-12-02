@@ -8,6 +8,11 @@ export const CARD_LANGS = ['fr', 'en', 'de', 'it', 'es', 'ja', 'zh', 'ko'];
 export const LANG_NAMES = {
   fr: 'Français', en: 'Anglais', de: 'Allemand', it: 'Italien', es: 'Espagnol', ja: 'Japonais', zh: 'Chinois', ko: 'Coréen',
 };
+// Nom de chaque langue dans cette langue même (choix de la langue des cartes dans le menu), quelle que soit la langue de
+// l'appli.
+export const LANG_ENDONYMS = {
+  fr: 'Français', en: 'English', de: 'Deutsch', it: 'Italiano', es: 'Español', ja: '日本語', zh: '中文', ko: '한국어',
+};
 const STORAGE_KEY = 'cardLang';
 
 const CardLangContext = createContext(null);

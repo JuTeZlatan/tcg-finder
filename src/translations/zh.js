@@ -581,4 +581,5 @@ export default {
   "Réinitialiser mes données": "重置我的数据",
   "Pour supprimer ton compte, confirme ton mot de passe.": "要删除账户，请确认你的密码。",
   "Supprimer définitivement": "永久删除",
+  "Déjà dans ta collection (×{n})": "已在你的收藏中（×{n}）",
 };
