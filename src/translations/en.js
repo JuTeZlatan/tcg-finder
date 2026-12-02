@@ -584,4 +584,7 @@ export default {
   "Déjà dans ta collection (×{n})": "Already in your collection (×{n})",
   "Effacement en ligne incomplet : réessaie.": "Online erase incomplete: try again.",
   "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "All your data has been erased (online: {n} cards deleted).",
+  "Tout supprimer": "Delete all",
+  "Tout supprimer ?": "Delete all?",
+  "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "The scanned cards will be removed from the list without being added to your collection.",
 };

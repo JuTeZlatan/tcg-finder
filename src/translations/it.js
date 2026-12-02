@@ -584,4 +584,7 @@ export default {
   "Déjà dans ta collection (×{n})": "Già nella tua collezione (×{n})",
   "Effacement en ligne incomplet : réessaie.": "Cancellazione online incompleta: riprova.",
   "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "Tutti i tuoi dati sono stati cancellati (online: {n} carte eliminate).",
+  "Tout supprimer": "Elimina tutto",
+  "Tout supprimer ?": "Eliminare tutto?",
+  "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "Le carte scansionate verranno rimosse dalla lista senza essere aggiunte alla tua collezione.",
 };

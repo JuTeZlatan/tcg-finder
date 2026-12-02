@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -164,7 +164,8 @@ export default function ScanScreen() {
     // Cartes trouvées par l'image (index) ; une image nettement reconnue suffit à dire qu'une carte est là.
     const visual = visualCandidates(matches, langRef.current);
     const seenByImage = visual.length > 0 && visual[0].visual >= IMAGE_MIN;
-    const frame = { text, hasCode, card: found || hasCard(cardText, hasCode) || seenByImage, fp: found ? fingerprint : null, visual };
+    const readable = hasCard(cardText, hasCode); // code ou vrai texte de carte lu (pas un simple rectangle du décor)
+    const frame = { text, hasCode, readable, card: found || readable || seenByImage, fp: found ? fingerprint : null, visual };
     const list = waiters.current;
     waiters.current = [];
     list.forEach((resolve) => resolve(frame));
@@ -261,6 +262,7 @@ export default function ScanScreen() {
           if (stop) break;
           if (!frame) continue;
           const { text, hasCode, card, fp, visual } = frame;
+          const readable = frame.readable ?? card;
           const m = memory.current;
           if (!card) {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
@@ -300,9 +302,18 @@ export default function ScanScreen() {
             } else {
               // Meilleur résultat obtenu pour cette carte : si elle reste devant la caméra sans atteindre 90 %, il est
               // ajouté « à vérifier » (avec ses autres possibilités) plutôt que jamais, comme en mode une carte.
-              if (!m.best || confidence > m.best.confidence) m.best = { result, confidence, code: cardCode };
-              const sure = settle(confidence, result.tie, agreeCard);
-              if (sure || (m.frames >= GIVE_UP_FRAMES && m.best.confidence >= MIN_KEEP)) {
+              // Preuve réelle d'une carte : code ou texte de carte lu, ou illustration nettement reconnue. Sans elle
+              // (meuble, mur, objet devant la caméra), une vague ressemblance d'image n'ajoute jamais rien.
+              const textual = hasCode || readable;
+              const strong = textual || (best.visual ?? 0) >= IMAGE_MIN;
+              // Le meilleur résultat « à vérifier » ne vient que d'une image où la carte a été lue (code ou texte).
+              if (textual && (!m.best || confidence > m.best.confidence)) m.best = { result, confidence, code: cardCode };
+              // Reconnue par l'image seule : la même carte doit être retrouvée sur 3 images de suite. Une carte vient
+              // d'être ajoutée et le cadre n'a pas été vidé : une autre n'est ajoutée que si son code est lu ou si elle
+              // est retrouvée 3 fois (jamais en boucle sur le même décor).
+              const sure = strong && settle(confidence, result.tie, agreeCard) && ((textual && !m.present) || !!code || agreeCard >= 3);
+              const giveUp = !m.present && m.frames >= GIVE_UP_FRAMES && m.best?.confidence >= MIN_KEEP;
+              if (sure || giveUp) {
                 const pick = sure ? { result, confidence, code: cardCode } : m.best;
                 const list = applyLanguage(pick.result.candidates, pickLanguage(m.votes));
                 const cardTexts = (m.texts || []).join(' ');
@@ -694,6 +705,17 @@ function BatchReview({ batch, setBatch, onBack, onDone }) {
         <Pressable style={styles.primary} onPress={addAll}>
           <Ionicons name="albums" size={20} color="#1A1A1A" />
           <Text style={styles.primaryText}>{plural(batch.length, 'Ajouter {n} carte à ma collection', 'Ajouter les {n} cartes à ma collection')}</Text>
+        </Pressable>
+      ) : null}
+      {batch.length ? (
+        // Liste entière vidée (avec confirmation) : rien n'est ajouté à la collection.
+        <Pressable
+          style={styles.secondary}
+          onPress={() => Alert.alert(t('Tout supprimer ?'), t('Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.'), [
+            { text: t('Annuler'), style: 'cancel' },
+            { text: t('Tout supprimer'), style: 'destructive', onPress: () => setBatch([]) },
+          ])}>
+          <Text style={[styles.secondaryText, { color: colors.danger }]}>{t('Tout supprimer')}</Text>
         </Pressable>
       ) : null}
     </ScrollView>

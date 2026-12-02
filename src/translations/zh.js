@@ -584,4 +584,7 @@ export default {
   "Déjà dans ta collection (×{n})": "已在你的收藏中（×{n}）",
   "Effacement en ligne incomplet : réessaie.": "在线删除未完成：请重试。",
   "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "你的所有数据已删除（在线：已删除 {n} 张卡牌）。",
+  "Tout supprimer": "全部删除",
+  "Tout supprimer ?": "全部删除？",
+  "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "已扫描的卡牌将从列表中移除，不会加入你的收藏。",
 };

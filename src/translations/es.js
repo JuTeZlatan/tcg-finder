@@ -584,4 +584,7 @@ export default {
   "Déjà dans ta collection (×{n})": "Ya en tu colección (×{n})",
   "Effacement en ligne incomplet : réessaie.": "Borrado en línea incompleto: inténtalo de nuevo.",
   "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "Todos tus datos se han borrado (en línea: {n} cartas eliminadas).",
+  "Tout supprimer": "Borrar todo",
+  "Tout supprimer ?": "¿Borrar todo?",
+  "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "Las cartas escaneadas se quitarán de la lista sin añadirse a tu colección.",
 };
