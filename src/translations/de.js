@@ -582,4 +582,6 @@ export default {
   "Pour supprimer ton compte, confirme ton mot de passe.": "Bestätige dein Passwort, um dein Konto zu löschen.",
   "Supprimer définitivement": "Endgültig löschen",
   "Déjà dans ta collection (×{n})": "Schon in deiner Sammlung (×{n})",
+  "Effacement en ligne incomplet : réessaie.": "Online-Löschung unvollständig: versuche es erneut.",
+  "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "Alle deine Daten wurden gelöscht (online: {n} Karten gelöscht).",
 };

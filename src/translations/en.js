@@ -582,4 +582,6 @@ export default {
   "Pour supprimer ton compte, confirme ton mot de passe.": "To delete your account, confirm your password.",
   "Supprimer définitivement": "Delete permanently",
   "Déjà dans ta collection (×{n})": "Already in your collection (×{n})",
+  "Effacement en ligne incomplet : réessaie.": "Online erase incomplete: try again.",
+  "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "All your data has been erased (online: {n} cards deleted).",
 };

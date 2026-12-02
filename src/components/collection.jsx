@@ -18,14 +18,18 @@ export function LangBadge({ lang }) {
   return <Text style={styles.langOnImage}>{String(lang).toUpperCase()}</Text>;
 }
 
-export function StatTile({ label, value, sub, accent }) {
-  return (
-    <View style={styles.stat}>
+// `onPress` : tuile touchable (ex. carte la plus chère → sa fiche).
+export function StatTile({ label, value, sub, accent, onPress }) {
+  const content = (
+    <>
       <Text style={styles.statLabel}>{label}</Text>
       <Text style={[styles.statValue, accent && { color: accent }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       {sub ? <Text style={styles.statSub}>{sub}</Text> : null}
-    </View>
+    </>
   );
+  return onPress
+    ? <Pressable style={({ pressed }) => [styles.stat, pressed && { opacity: 0.7 }]} onPress={onPress}>{content}</Pressable>
+    : <View style={styles.stat}>{content}</View>;
 }
 
 export function ProgressBar({ value, color = colors.accent, height = 6 }) {

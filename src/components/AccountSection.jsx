@@ -190,8 +190,8 @@ export function DataActions() {
     setBusy(true);
     setMessage(null);
     try {
-      await fn();
-      setMessage({ text: done });
+      const result = await fn();
+      setMessage({ text: typeof done === 'function' ? done(result) : done });
       return true;
     } catch (e) {
       if (e?.code === 'needs-password') setPassword('');
@@ -208,7 +208,9 @@ export function DataActions() {
       : t('Ta collection, ta liste de souhaits, tes alertes et ton profil seront effacés de ce téléphone. C’est définitif.'),
     [
       { text: t('Annuler'), style: 'cancel' },
-      { text: t('Tout effacer'), style: 'destructive', onPress: () => act(resetAll, t('Toutes tes données ont été effacées.')) },
+      { text: t('Tout effacer'), style: 'destructive', onPress: () => act(resetAll, (n) => (n == null
+        ? t('Toutes tes données ont été effacées.')
+        : t('Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).', { n }))) },
     ],
   );
   const remove = async (pw) => {

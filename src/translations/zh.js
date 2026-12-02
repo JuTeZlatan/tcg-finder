@@ -582,4 +582,6 @@ export default {
   "Pour supprimer ton compte, confirme ton mot de passe.": "要删除账户，请确认你的密码。",
   "Supprimer définitivement": "永久删除",
   "Déjà dans ta collection (×{n})": "已在你的收藏中（×{n}）",
+  "Effacement en ligne incomplet : réessaie.": "在线删除未完成：请重试。",
+  "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "你的所有数据已删除（在线：已删除 {n} 张卡牌）。",
 };

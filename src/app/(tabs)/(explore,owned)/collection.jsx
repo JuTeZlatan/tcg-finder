@@ -109,7 +109,7 @@ export default function CollectionScreen() {
 
       <View style={styles.statsRow}>
         <StatTile label={t('Valeur moyenne')} value={formatPrice(total.unique ? total.value / total.cards : 0, 'EUR')} sub={t('par carte')} />
-        <StatTile label={t('Carte la plus chère')} value={top[0] ? formatPrice(top[0].price, 'EUR') : '—'} sub={top[0]?.name} />
+        <StatTile label={t('Carte la plus chère')} value={top[0] ? formatPrice(top[0].price, 'EUR') : '—'} sub={top[0]?.name} onPress={top[0] ? () => openItem(top[0]) : undefined} />
       </View>
 
       <View style={styles.card}>

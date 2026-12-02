@@ -11,7 +11,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, setDoc, writeBatch } from 'firebase/firestore';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
 import { confirmIdentity, db, deleteAuthAccount, isVerified, onUser } from './firebase';
@@ -70,6 +70,8 @@ async function restorePhoto(uid, name, folder) {
 // Propriétaire des données du téléphone : identifiant du compte, « guest » (utilisées sans compte), absent (appli
 // antérieure à ce choix, déjà connectée : données considérées comme celles du compte).
 const OWNER_KEY = 'data.owner';
+// Dernière réinitialisation du compte déjà appliquée sur ce téléphone (date, voir resetAt dans users/{uid}).
+const RESET_KEY = 'data.resetSeen';
 const GUEST = 'guest';
 
 // Données saisies sur le téléphone (cartes, liste de souhaits, alertes, sorties suivies, profil).
@@ -120,6 +122,10 @@ export function SyncProvider({ children }) {
   const [status, setStatus] = useState({ state: 'idle', at: null, error: null });
   const ready = useRef(false); // fusion initiale terminée : les envois peuvent commencer
   const sent = useRef({ items: {}, profile: null, photos: new Set() }); // dernier état envoyé
+  // Date de la dernière réinitialisation du compte (gardée dans sa fiche : les autres téléphones effacent alors leur copie
+  // au lieu de la renvoyer) ; sauvegarde en cours (attendue avant un effacement).
+  const resetAt = useRef(0);
+  const busy = useRef(Promise.resolve());
   const timer = useRef(null);
   const settingsRef = useRef(settings);
   useEffect(() => {
@@ -161,7 +167,7 @@ export function SyncProvider({ children }) {
       writes.push([doc(db, 'users', uid, 'items', id), { key, deleted: true, updatedAt: at }]);
       nextItems[id] = `deleted:${at}`;
     }
-    const profile = { ...profilePayload(settingsRef.current), history: s.history };
+    const profile = { ...profilePayload(settingsRef.current), history: s.history, resetAt: resetAt.current || null };
     const profileJson = JSON.stringify(profile);
     if (profileJson !== sent.current.profile) writes.push([doc(db, 'users', uid), profile]);
     if (settingsRef.current.avatar?.type === 'photo') writes.push(['photo', settingsRef.current.avatar.uri]);
@@ -190,7 +196,9 @@ export function SyncProvider({ children }) {
   const run = useCallback(async (uid, job) => {
     setStatus((s) => ({ ...s, state: 'syncing', error: null }));
     try {
-      await job();
+      const p = job();
+      busy.current = p.catch(() => {});
+      await p;
       setStatus({ state: 'ok', at: Date.now(), error: null });
     } catch (e) {
       setStatus({ state: 'error', at: Date.now(), error: e?.code === 'permission-denied' ? t('Accès refusé par Firebase (règles Firestore).') : e?.message || t('Erreur') });
@@ -211,17 +219,32 @@ export function SyncProvider({ children }) {
     await new Promise((r) => setTimeout(r, 300)); // laisse React appliquer l'effacement
   }, [getState, applySync, updateSettings]);
 
-  // Toutes les données du compte en ligne supprimées : cartes, photos, puis la fiche du compte (users/{uid}).
-  const eraseCloud = useCallback(async (uid) => {
+  // Toutes les données du compte en ligne supprimées : cartes, photos, puis la fiche du compte (users/{uid}), remplacée
+  // par le seul repère de réinitialisation (`mark`) quand le compte est gardé. Vérifié : plus aucune carte en ligne.
+  // Listes lues sur le serveur (jamais dans le cache du téléphone, qui peut être incomplet). Renvoie le nombre de cartes
+  // supprimées en ligne.
+  const eraseCloud = useCallback(async (uid, { mark = false } = {}) => {
+    let cards = 0;
     for (const sub of ['items', 'photos']) {
-      const snap = await getDocs(collection(db, 'users', uid, sub));
+      const snap = await getDocsFromServer(collection(db, 'users', uid, sub));
+      if (sub === 'items') cards = snap.docs.filter((d) => !d.data().deleted).length;
       for (let i = 0; i < snap.docs.length; i += 400) {
         const batch = writeBatch(db);
         for (const d of snap.docs.slice(i, i + 400)) batch.delete(d.ref);
         await batch.commit();
       }
     }
-    await deleteDoc(doc(db, 'users', uid));
+    if (mark) {
+      const at = Date.now();
+      await setDoc(doc(db, 'users', uid), { resetAt: at });
+      resetAt.current = at;
+      await AsyncStorage.setItem(RESET_KEY, String(at)).catch(() => {});
+    } else {
+      await deleteDoc(doc(db, 'users', uid));
+    }
+    const left = await getDocsFromServer(collection(db, 'users', uid, 'items'));
+    if (!left.empty) throw new Error(t('Effacement en ligne incomplet : réessaie.'));
+    return cards;
   }, []);
 
   // Pause de la sauvegarde pendant un effacement (aucun envoi ne doit recréer ce qui vient d'être supprimé).
@@ -233,9 +256,12 @@ export function SyncProvider({ children }) {
   // « Réinitialiser » : tout effacer, sur ce téléphone et dans le compte en ligne (le compte reste, vide).
   const resetAll = useCallback(async () => {
     pause();
+    await busy.current; // sauvegarde déjà lancée : terminée avant d'effacer (elle ne renverra rien après)
+    let online = null; // cartes supprimées en ligne (null : pas de compte)
     try {
-      if (user && verified) await eraseCloud(user.uid);
+      if (user && verified) online = await eraseCloud(user.uid, { mark: true });
       await eraseLocal();
+      return online;
     } finally {
       sent.current = { items: {}, profile: null, photos: new Set() };
       if (user && verified) ready.current = true; // sauvegarde reprise sur un compte vide
@@ -248,6 +274,7 @@ export function SyncProvider({ children }) {
     if (!user) return;
     await confirmIdentity(password);
     pause();
+    await busy.current;
     try {
       await eraseCloud(user.uid);
       await deleteAuthAccount();
@@ -291,8 +318,27 @@ export function SyncProvider({ children }) {
       if (cancelled) return;
       for (const p of photosSnap.docs) sent.current.photos.add(decodeURIComponent(p.id));
 
+      // Compte réinitialisé depuis un autre téléphone (ou avant une réinstallation) : la copie de ce téléphone date
+      // d'avant, elle est effacée au lieu d'être renvoyée. Cartes en ligne antérieures à la réinitialisation (renvoyées
+      // par une ancienne copie) : supprimées.
+      const markedAt = profileSnap.exists() ? profileSnap.data().resetAt || 0 : 0;
+      resetAt.current = markedAt;
+      const seen = Number(await AsyncStorage.getItem(RESET_KEY).catch(() => 0)) || 0;
+      if (markedAt > seen && mode !== 'transfer') {
+        await eraseLocal();
+        await AsyncStorage.setItem(RESET_KEY, String(markedAt)).catch(() => {});
+        if (cancelled) return;
+      }
+      const stale = itemsSnap.docs.filter((d) => markedAt && (d.data().updatedAt || d.data().addedAt || 0) < markedAt);
+      for (let i = 0; i < stale.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of stale.slice(i, i + 400)) batch.delete(d.ref);
+        await batch.commit();
+      }
+      const staleIds = new Set(stale.map((d) => d.id));
+
       // Cartes : la version la plus récente de chaque carte l'emporte.
-      const remote = itemsSnap.docs.map((d) => [d.id, d.data()]);
+      const remote = itemsSnap.docs.filter((d) => !staleIds.has(d.id)).map((d) => [d.id, d.data()]);
       const local = getState();
       const incoming = [];
       for (const [id, r] of remote) {

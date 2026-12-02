@@ -582,4 +582,6 @@ export default {
   "Pour supprimer ton compte, confirme ton mot de passe.": "Per eliminare il tuo account, conferma la password.",
   "Supprimer définitivement": "Elimina definitivamente",
   "Déjà dans ta collection (×{n})": "Già nella tua collezione (×{n})",
+  "Effacement en ligne incomplet : réessaie.": "Cancellazione online incompleta: riprova.",
+  "Toutes tes données ont été effacées (en ligne : {n} cartes supprimées).": "Tutti i tuoi dati sono stati cancellati (online: {n} carte eliminate).",
 };
