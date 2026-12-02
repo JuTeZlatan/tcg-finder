@@ -4,11 +4,11 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View, useWindowDimens
 import QuickImage from '../../../../components/QuickImage';
 import { getTcg, dataLang, langNote } from '../../../../api';
 import { useAsync } from '../../../../lib/useAsync';
-import { CARD_LANGS, useCardLang } from '../../../../lib/cardLang';
+import { CARD_LANGS, useGameLang } from '../../../../lib/cardLang';
 import { colors, radius } from '../../../../lib/theme';
 import LangToggle from '../../../../components/LangToggle';
 import { Loading, ErrorView } from '../../../../components/Status';
-import { plural, t } from '../../../../lib/i18n';
+import { plural, t, useI18n } from '../../../../lib/i18n';
 import { compareText } from '../../../../lib/compare';
 
 const GAP = 10;
@@ -18,12 +18,18 @@ const GAP = 10;
 export default function TcgScreen() {
   const { tcg: tcgId } = useLocalSearchParams();
   const tcg = getTcg(tcgId);
-  const { cardLang } = useCardLang();
+  const { cardLang, baseLang } = useGameLang(tcgId);
   const lang = dataLang(tcg, cardLang);
-  // Jeu affiché en anglais faute de cartes dans la langue choisie (Riftbound, Cyberpunk en français) : cette langue reste
-  // proposée et sélectionnée (les cartes s'ajoutent dans cette langue), avec les cartes anglaises à l'écran.
-  const toggleLangs = tcg.englishFallback && !tcg.languages.includes(cardLang)
-    ? CARD_LANGS.filter((l) => l === cardLang || tcg.languages.includes(l))
+  // Jeu affiché en anglais faute de cartes dans certaines langues (Riftbound, Cyberpunk en français) : ces langues restent
+  // proposées (les cartes s'ajoutent dans cette langue, avec les cartes anglaises à l'écran) — la langue de l'appli et
+  // celle choisie, même après être passé à l'anglais ou au chinois (l'onglet ne disparaît plus).
+  const { appLang } = useI18n();
+  const [picked, setPicked] = useState(() => new Set([cardLang]));
+  useEffect(() => {
+    setPicked((p) => (p.has(cardLang) ? p : new Set([...p, cardLang]))); // eslint-disable-line react-hooks/set-state-in-effect -- langues déjà choisies sur cet écran
+  }, [cardLang]);
+  const toggleLangs = tcg.englishFallback
+    ? CARD_LANGS.filter((l) => tcg.languages.includes(l) || l === appLang || l === baseLang || picked.has(l))
     : tcg.languages;
   const [tab, setTab] = useState('sets');
   const showCharacters = tab === 'characters' && !!tcg.getCharacters;
@@ -75,7 +81,7 @@ export default function TcgScreen() {
 
   const header = (
     <View style={styles.header}>
-      {toggleLangs.length > 1 ? <LangToggle langs={toggleLangs} shown={lang} note={langNote(tcg, cardLang)} /> : null}
+      {toggleLangs.length > 1 ? <LangToggle tcgId={tcg.id} langs={toggleLangs} shown={lang} note={langNote(tcg, cardLang)} /> : null}
       <View style={styles.searchRow}>
         <TextInput
           style={[styles.input, { flex: 1 }]}

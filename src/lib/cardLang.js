@@ -27,12 +27,24 @@ export function CardLangProvider({ children }) {
       .catch(() => {});
   }, []);
 
+  // Langue choisie à l'intérieur d'un jeu (onglets « Cartes en » de son écran) : ne vaut que pour ce jeu et ne change pas
+  // le réglage de base ; un nouveau réglage de base la remplace.
+  const [gameLangs, setGameLangs] = useState({});
   const setCardLang = (lang) => {
     setState(lang);
+    setGameLangs({});
     AsyncStorage.setItem(STORAGE_KEY, lang).catch(() => {});
   };
+  const setGameLang = (tcgId, lang) => setGameLangs((g) => ({ ...g, [tcgId]: lang }));
 
-  return createElement(CardLangContext.Provider, { value: { cardLang, setCardLang } }, children);
+  return createElement(CardLangContext.Provider, { value: { cardLang, setCardLang, gameLangs, setGameLang } }, children);
 }
 
+// Réglage de base (Réglages, accueil d'Explorer).
 export const useCardLang = () => useContext(CardLangContext);
+// Langue des cartes dans l'écran d'un jeu (et ses extensions, personnages, fiches) : celle choisie dans ce jeu, sinon le
+// réglage de base. `setCardLang` ne change que ce jeu ; `baseLang` : le réglage de base.
+export function useGameLang(tcgId) {
+  const { cardLang, gameLangs, setGameLang } = useContext(CardLangContext);
+  return { cardLang: gameLangs[tcgId] ?? cardLang, baseLang: cardLang, setCardLang: (lang) => setGameLang(tcgId, lang) };
+}

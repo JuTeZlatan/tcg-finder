@@ -9,7 +9,7 @@ import { colors, radius } from '../lib/theme';
 import { Loading, ErrorView } from './Status';
 import { QuickAdd } from './collection';
 import { copyLang } from '../api';
-import { useCardLang } from '../lib/cardLang';
+import { useGameLang } from '../lib/cardLang';
 import { useCollection } from '../lib/collection';
 import { useSettings } from '../lib/settings';
 import { wishKey } from '../lib/wishlist';
@@ -27,7 +27,7 @@ const PADDING = 16;
 export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra }) {
   const cards = useAsync(load, deps);
   // « + » : exemplaire dans la langue choisie, même si les données affichées sont anglaises (Riftbound en français).
-  const own = copyLang(tcg, useCardLang().cardLang);
+  const own = copyLang(tcg, useGameLang(tcg.id).cardLang);
   const [filter, setFilter] = useState('');
   const { settings, update } = useSettings();
   // Tri : celui des réglages (lus parfois après le premier affichage) tant qu'on n'en choisit pas un autre ici.

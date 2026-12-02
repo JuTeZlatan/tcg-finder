@@ -4,7 +4,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimens
 import { Image } from 'expo-image';
 import { getTcg, dataLang, copyLang } from '../../../../../api';
 import { useAsync } from '../../../../../lib/useAsync';
-import { useCardLang } from '../../../../../lib/cardLang';
+import { useGameLang } from '../../../../../lib/cardLang';
 import { PRICE_SOURCES, averagePrice, formatPrice, getUsdToEur, isRecentSet, isShownSource } from '../../../../../lib/prices';
 import { useSettings } from '../../../../../lib/settings';
 import { fieldLabel, fieldValue, priceLabel, sourceLabel } from '../../../../../lib/labels';
@@ -27,7 +27,7 @@ export default function CardScreen() {
   const { tcg: tcgId, cardId, setId, finish: finishParam, lang: langParam } = useLocalSearchParams();
   const tcg = getTcg(tcgId);
   // Ouverte depuis la collection : langue de l'exemplaire ; sinon la langue des cartes choisie dans l'appli.
-  const { cardLang } = useCardLang();
+  const { cardLang } = useGameLang(tcgId);
   const lang = dataLang(tcg, langParam || cardLang); // données affichées
   const own = copyLang(tcg, langParam || cardLang); // langue de l'exemplaire (collection, gradées, souhaits)
   const card = useAsync(() => tcg.getCard(cardId, setId || null, lang), [tcg.id, cardId, setId, lang]);

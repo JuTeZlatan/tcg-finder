@@ -1,12 +1,13 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CARD_LANGS, LANG_NAMES, useCardLang } from '../lib/cardLang';
+import { CARD_LANGS, LANG_NAMES, useGameLang } from '../lib/cardLang';
 import { t } from '../lib/i18n';
 import { colors } from '../lib/theme';
 
 // `langs` : langues proposées (dans l'écran d'un jeu, seulement celles qui existent pour ce jeu) ; par défaut toutes.
 // Si la langue choisie n'y est pas, c'est la langue réellement affichée (`shown`, l'anglais) qui est mise en avant.
-export default function LangToggle({ note, langs = CARD_LANGS, shown }) {
-  const { cardLang, setCardLang } = useCardLang();
+// `tcgId` : la langue choisie ne vaut que pour ce jeu (le réglage de base ne change pas).
+export default function LangToggle({ tcgId, note, langs = CARD_LANGS, shown }) {
+  const { cardLang, setCardLang } = useGameLang(tcgId);
   const active = langs.includes(cardLang) ? cardLang : shown;
   return (
     <View style={styles.wrap}>
