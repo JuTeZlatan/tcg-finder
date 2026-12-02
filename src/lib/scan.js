@@ -254,7 +254,6 @@ export async function confirmLanguage(c, text, votes) {
   const asian = Object.keys(scores).filter((l) => ASIAN.has(l)).sort((a, b) => scores[b] - scores[a])[0];
   if (asian && scores[asian] >= 3) return asian;
   // Langues latines où la carte existe : nom (×2) et texte (×3) retrouvés dans ce qui a été lu.
-  const base = c.dataLang ?? c.lang;
   const latin = tcg.languages.filter((l) => !ASIAN.has(l));
   const fetchCard = tcg.getCard.fresh || tcg.getCard;
   const found = await Promise.all(latin.map(async (l) => {
@@ -270,9 +269,24 @@ export async function confirmLanguage(c, text, votes) {
   // Version identique à l'anglaise (données retombées sur l'anglais) : écartée.
   const en = found.find((x) => x?.l === 'en');
   const ok = found.filter((x) => x && (x === en || !en || `${x.name} ${x.text}` !== `${en.name} ${en.text}`));
+  const read = new Set(foldWords(text));
+  // Seulement des données anglaises (Riftbound, Cyberpunk : cartes françaises sans galerie officielle) : le texte lu
+  // est comparé au texte anglais de la carte, sans les mots de son nom (« Jinx » est aussi imprimé sur la carte
+  // française). Texte anglais retrouvé : carte anglaise ; sinon, les petits mots lus donnent sa langue.
+  if (ok.length === 1 && ok[0].l === 'en') {
+    const nameWords = new Set(foldWords(ok[0].name));
+    const enWords = [...new Set(foldWords(ok[0].text))].filter((w) => !nameWords.has(w));
+    const hits = enWords.filter((w) => read.has(w)).length;
+    const ratio = enWords.length ? hits / enWords.length : 0;
+    const other = Object.keys(scores).filter((l) => l !== 'en' && !ASIAN.has(l)).sort((x, y) => scores[y] - scores[x])[0];
+    const otherScore = other ? scores[other] : 0;
+    const enScore = scores.en || 0;
+    if (hits >= 3 && ratio >= 0.2 && hits * 0.5 + enScore > otherScore) return 'en';
+    if (other && otherScore >= 2 && otherScore > enScore + hits * 0.5) return tcg.englishFallback || tcg.languages.includes(other) ? other : null;
+    return null;
+  }
   // Mots propres à chaque version de la carte (absents de toutes les autres langues) : seuls ceux-là départagent
   // (noms propres, nombres, « Pokémon »… sont communs). Score : mots propres retrouvés dans le texte lu, + petits mots.
-  const read = new Set(foldWords(text));
   const tokens = ok.map((x) => new Set(foldWords(`${x.name} ${x.text}`)));
   const ranked = ok.map((x, i) => {
     const own = [...tokens[i]].filter((w) => !tokens.some((o, j) => j !== i && o.has(w)));
@@ -287,7 +301,7 @@ export async function confirmLanguage(c, text, votes) {
   const voted = pickLanguage(scores);
   const leader = a && a.s - (b?.s || 0) >= 0.5 ? a.l : null;
   if (voted && (tcg.englishFallback || tcg.languages.includes(voted)) && (!leader || leader === voted)) return voted;
-  return base && ok.length === 1 ? base : null;
+  return null; // rien de sûr : la langue lue jusque-là est gardée
 }
 
 // Indices de langue cumulés de plusieurs images d'une même carte (un texte court ou mal lu ne suffit pas seul).
