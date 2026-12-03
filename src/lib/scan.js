@@ -327,14 +327,9 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
     }
   }
   // Numéro et total lus sans code d'extension reconnu (Riftbound, Star Wars Unlimited, Naruto Mythos).
-  // Même format que Pokémon (« 025/198 ») : si un code a déjà donné des cartes, ou si le numéro a été lu comme un
-  // numéro Pokémon, les cartes de ces jeux ne sont gardées que si leur nom est aussi lu sur la carte filmée
-  // (sinon une carte Pokémon devenait une carte Riftbound au même numéro).
-  const strict = candidates.length > 0 || detections.some((d) => d.game === 'pokemon');
+  // Même format que Pokémon (« 025/198 ») : plusieurs jeux possibles, départagés par le nom (voir plus bas).
   for (const id of BY_NUMBER_GAMES) {
-    if (candidates.some((c) => c.tcgId === id)) continue;
-    const rows = await byNumberTotal(id, text, preferredLang).catch(() => []);
-    candidates.push(...(strict ? rows.filter((c) => nameScore(c.name, text) >= 0.5) : rows));
+    if (!candidates.some((c) => c.tcgId === id)) candidates.push(...(await byNumberTotal(id, text, preferredLang).catch(() => [])));
   }
   if (!candidates.length && !codesOnly) {
     candidates = await byName(text, preferredLang);
@@ -362,7 +357,14 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
       return !seen.has(k) && seen.add(k);
     })
     .slice(0, 12);
-  return { printed, detections, candidates: list, ...rate(list, text) };
+  // Code commun à plusieurs jeux (« 025/198 » : Pokémon, Riftbound, Star Wars, Naruto ; « P-003 » : One Piece,
+  // Dragon Ball) sans le nom de la carte lu : jamais sûr (pas d'ajout automatique), on continue à lire jusqu'au nom
+  // ou à une illustration nettement reconnue.
+  const rated = rate(list, text);
+  if (new Set(list.map((c) => c.tcgId)).size > 1 && list[0] && nameRead(list[0].name, text) < 0.5) {
+    rated.confidence = Math.min(rated.confidence, AMBIGUOUS);
+  }
+  return { printed, detections, candidates: list, ...rated };
 }
 
 // Fiabilité du résultat (0 → 1) :
@@ -371,6 +373,7 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
 // - − jusqu'à 0,1 si une autre carte (autre nom) est presque aussi probable ;
 // - deux versions de la même carte à égalité (illustration alternative…) : « tie », plafonné à 0,94 → deux choix.
 const UNIQUE_CODE = new Set(['lorcana', 'magic', 'yugioh']);
+const AMBIGUOUS = 0.55; // code commun à plusieurs jeux, nom non lu : sous le seuil des deux choix et de l'ajout « à vérifier »
 export const nameRead = (name, text) => {
   const latin = nameScore(name, text);
   if (latin || /[A-Za-z]/.test(name)) return latin;

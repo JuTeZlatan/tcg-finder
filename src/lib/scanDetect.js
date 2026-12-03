@@ -44,7 +44,11 @@ export function detectCodes(rawText) {
   for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(OP_SETS)})\\s?(${D}{2})(?:\\s?[-•.]\\s?|\\s)(${D}{3})\\b`, 'g'))) {
     add({ game: 'onepiece', code: `${canonical(m[1], OP_SETS)}${toDigits(m[2])}-${toDigits(m[3])}` });
   }
-  for (const m of t.matchAll(new RegExp(`\\bP\\s?-\\s?(${D}{3})\\b`, 'g'))) add({ game: 'onepiece', code: `P-${toDigits(m[1])}` });
+  // Promos « P-003 » : même format chez One Piece et Dragon Ball Super Masters (départagés par le nom).
+  for (const m of t.matchAll(new RegExp(`\\bP\\s?-\\s?(${D}{3})\\b`, 'g'))) {
+    add({ game: 'onepiece', code: `P-${toDigits(m[1])}` });
+    add({ game: 'dbsmasters', code: `P-${toDigits(m[1])}` });
+  }
 
   // Dragon Ball Super Fusion World : FB01-001, FS01-01, SB01-001, FP01-001
   for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(FW_SETS)})\\s?(${D}{2})(?:\\s?[-•.]\\s?|\\s)(${D}{2,3})\\b`, 'g'))) {
@@ -88,7 +92,8 @@ export function detectCodes(rawText) {
   // Yu-Gi-Oh! (ignoré si un code One Piece / Riftbound a déjà été trouvé : formats voisins)
   if (!found.some((f) => ['onepiece', 'riftbound', 'dbsfw', 'dbsmasters'].includes(f.game))) {
     for (const m of t.matchAll(new RegExp(`\\b([A-Z0-9]{2,5})-(EN|FR|DE|IT|PT|SP|JP|KR|E|F|G|I|S|P)?(${D}{3})\\b`, 'g'))) {
-      if (!/[A-Z]/.test(m[1]) || /^(OP|ST|EB|PRB)\d*$/.test(m[1])) continue;
+      // « OP09-119 » est un code One Piece, mais « OP21-EN001 » (avec la langue) un pack Yu-Gi-Oh!.
+      if (!/[A-Z]/.test(m[1]) || (/^(OP|ST|EB|PRB)\d*$/.test(m[1]) && !m[2])) continue;
       const langCode = m[2] || '';
       add({ game: 'yugioh', prefix: m[1], num: toDigits(m[3]), lang: YGO_LANGS[langCode] || 'en', code: `${m[1]}-${langCode}${toDigits(m[3])}` });
     }
