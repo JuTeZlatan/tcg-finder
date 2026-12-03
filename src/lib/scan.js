@@ -365,7 +365,7 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
 // - − jusqu'à 0,1 si une autre carte (autre nom) est presque aussi probable ;
 // - deux versions de la même carte à égalité (illustration alternative…) : « tie », plafonné à 0,94 → deux choix.
 const UNIQUE_CODE = new Set(['lorcana', 'magic', 'yugioh']);
-const nameRead = (name, text) => {
+export const nameRead = (name, text) => {
   const latin = nameScore(name, text);
   if (latin || /[A-Za-z]/.test(name)) return latin;
   return String(text).replace(/\s/g, '').includes(String(name).replace(/\s/g, '')) ? 1 : 0; // japonais, chinois

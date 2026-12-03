@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../api';
-import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, confirmLanguage, fromImage, identify, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
+import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, confirmLanguage, fromImage, identify, nameRead, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
 import { prepareVisualIndex, visualCandidates, withImages } from '../../lib/visualIndex';
 import { available as LIVE, CardScannerView } from '../../../modules/card-vision';
 import { discard, readCard, readCardQuick } from '../../lib/scanImage';
@@ -270,6 +270,12 @@ export default function ScanScreen() {
             m.pending = null;
             if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, best: null, richest: null, votes: null, texts: null });
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
+          } else if (!hasCode && !readable) {
+            // Ni code ni texte de carte lu (meuble, mur, carte trop loin) : aucune recherche, rien n'est ajouté. Une
+            // ressemblance d'image seule (couleurs) ne prouve jamais qu'une carte est là.
+            m.empty = 0;
+            m.pending = null;
+            setLook(m.present ? 'added' : 'none');
           } else {
             m.empty = 0;
             m.frames += 1; // images de cette carte (pas encore ajoutée)
@@ -302,16 +308,13 @@ export default function ScanScreen() {
             } else {
               // Meilleur résultat obtenu pour cette carte : si elle reste devant la caméra sans atteindre 90 %, il est
               // ajouté « à vérifier » (avec ses autres possibilités) plutôt que jamais, comme en mode une carte.
-              // Preuve réelle d'une carte : code ou texte de carte lu, ou illustration nettement reconnue. Sans elle
-              // (meuble, mur, objet devant la caméra), une vague ressemblance d'image n'ajoute jamais rien.
-              const textual = hasCode || readable;
-              const strong = textual || (best.visual ?? 0) >= IMAGE_MIN;
-              // Le meilleur résultat « à vérifier » ne vient que d'une image où la carte a été lue (code ou texte).
-              if (textual && (!m.best || confidence > m.best.confidence)) m.best = { result, confidence, code: cardCode };
-              // Reconnue par l'image seule : la même carte doit être retrouvée sur 3 images de suite. Une carte vient
-              // d'être ajoutée et le cadre n'a pas été vidé : une autre n'est ajoutée que si son code est lu ou si elle
-              // est retrouvée 3 fois (jamais en boucle sur le même décor).
-              const sure = strong && settle(confidence, result.tie, agreeCard) && ((textual && !m.present) || !!code || agreeCard >= 3);
+              // Carte trouvée par l'image seule (aucun code lu) : retenue seulement si son nom est aussi lu sur la
+              // carte filmée (les couleurs seules désignent souvent une mauvaise carte).
+              const named = !!code || best.why !== 'image' || nameRead(best.name, [text, ...(m.texts || [])].join(' ')) >= 0.5;
+              if (named && (!m.best || confidence > m.best.confidence)) m.best = { result, confidence, code: cardCode };
+              // Une carte vient d'être ajoutée et le cadre n'a pas été vidé : une autre n'est ajoutée que si son code
+              // est lu ou si elle est retrouvée sur 3 images de suite (jamais en boucle).
+              const sure = named && settle(confidence, result.tie, agreeCard) && (!m.present || !!code || agreeCard >= 3);
               const giveUp = !m.present && m.frames >= GIVE_UP_FRAMES && m.best?.confidence >= MIN_KEEP;
               if (sure || giveUp) {
                 const pick = sure ? { result, confidence, code: cardCode } : m.best;
