@@ -327,8 +327,14 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
     }
   }
   // Numéro et total lus sans code d'extension reconnu (Riftbound, Star Wars Unlimited, Naruto Mythos).
+  // Même format que Pokémon (« 025/198 ») : si un code a déjà donné des cartes, ou si le numéro a été lu comme un
+  // numéro Pokémon, les cartes de ces jeux ne sont gardées que si leur nom est aussi lu sur la carte filmée
+  // (sinon une carte Pokémon devenait une carte Riftbound au même numéro).
+  const strict = candidates.length > 0 || detections.some((d) => d.game === 'pokemon');
   for (const id of BY_NUMBER_GAMES) {
-    if (!candidates.some((c) => c.tcgId === id)) candidates.push(...(await byNumberTotal(id, text, preferredLang).catch(() => [])));
+    if (candidates.some((c) => c.tcgId === id)) continue;
+    const rows = await byNumberTotal(id, text, preferredLang).catch(() => []);
+    candidates.push(...(strict ? rows.filter((c) => nameScore(c.name, text) >= 0.5) : rows));
   }
   if (!candidates.length && !codesOnly) {
     candidates = await byName(text, preferredLang);

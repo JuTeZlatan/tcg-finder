@@ -65,10 +65,12 @@ const NAME_AFTER = 3; // rafale : carte vue sans code exploitable pendant 3 imag
 const NAME_EVERY = 4; // … puis toutes les 4 images
 const GIVE_UP_FRAMES = 10; // carte restée 10 images sans atteindre 90 % : meilleur résultat ajouté « à vérifier »
 const MIN_KEEP = 0.6; // … s'il est au moins plausible (sinon on continue à chercher)
-// Même carte relue avec un caractère différent (« OP09-119 » / « OP09-118 » sur une carte du même nom).
-const misread = (a, b) => a.length === b.length && [...a].filter((ch, i) => ch !== b[i]).length <= 1;
+// Carte déjà ajoutée toujours dans le cadre : même code, ou même nom (code relu un peu différemment, autre version
+// trouvée d'une image à l'autre). Pour un 2e exemplaire, la carte est retirée du cadre puis représentée.
 const sameCard = (present, code, name) =>
-  present.code === code || (misread(present.code, code) && present.name.toLowerCase() === String(name).toLowerCase());
+  present.code === code || present.name.toLowerCase() === String(name).toLowerCase();
+// Après un ajout, une autre carte n'est acceptée qu'après ce délai (la carte ajoutée est souvent encore relue).
+const AFTER_ADD = 1500;
 
 // Fiche d'une carte reconnue : dans la langue de ses données, à défaut en anglais (carte absente de cette langue,
 // ex. après un changement de langue).
@@ -313,8 +315,10 @@ export default function ScanScreen() {
               const named = !!code || best.why !== 'image' || nameRead(best.name, [text, ...(m.texts || [])].join(' ')) >= 0.5;
               if (named && (!m.best || confidence > m.best.confidence)) m.best = { result, confidence, code: cardCode };
               // Une carte vient d'être ajoutée et le cadre n'a pas été vidé : une autre n'est ajoutée que si son code
-              // est lu ou si elle est retrouvée sur 3 images de suite (jamais en boucle).
-              const sure = named && settle(confidence, result.tie, agreeCard) && (!m.present || !!code || agreeCard >= 3);
+              // est relu à l'identique sur 3 images de suite, et pas dans la seconde et demie qui suit l'ajout (la
+              // carte ajoutée, encore devant la caméra, donne parfois un autre code ou une autre carte).
+              const sure = named && settle(confidence, result.tie, agreeCard)
+                && (!m.present || (!!code && agreeCard >= 3 && Date.now() - m.present.at > AFTER_ADD));
               const giveUp = !m.present && m.frames >= GIVE_UP_FRAMES && m.best?.confidence >= MIN_KEEP;
               if (sure || giveUp) {
                 const pick = sure ? { result, confidence, code: cardCode } : m.best;
@@ -322,7 +326,7 @@ export default function ScanScreen() {
                 const cardTexts = (m.texts || []).join(' ');
                 const cardVotes = m.votes;
                 const twoChoices = pick.confidence < SURE && list.length > 1;
-                Object.assign(m, { present: { code: pick.code, name: list[0].name }, pending: null, frames: 0, best: null, richest: null, votes: null, texts: null });
+                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, best: null, richest: null, votes: null, texts: null });
                 const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
                 setBatch((rows) => [...rows, row]);
                 // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
