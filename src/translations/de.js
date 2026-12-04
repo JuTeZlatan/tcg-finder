@@ -587,4 +587,7 @@ export default {
   "Tout supprimer": "Alle löschen",
   "Tout supprimer ?": "Alle löschen?",
   "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "Die gescannten Karten werden aus der Liste entfernt, ohne zu deiner Sammlung hinzugefügt zu werden.",
+  "Flash": "Blitz",
+  "Cartes une par une, code en bas bien net.": "Karten einzeln, Code unten gut lesbar.",
+  "Carte bien éclairée, code en bas net, puis le bouton.": "Karte gut beleuchtet, Code unten scharf, dann die Taste.",
 };

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
-import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import CardImage from '../../components/CardImage';
@@ -143,8 +143,17 @@ export default function ScanScreen() {
   useEffect(() => { langRef.current = cardLang; }, [cardLang]);
   // Scan en rafale : chaque carte lue rejoint une liste, vérifiée puis ajoutée d'un coup.
   const [mode, setMode] = useState('single'); // single | batch
+  // Glisser le doigt sur l'écran de scan : vers la gauche → rafale, vers la droite → une carte (comme les onglets
+  // en haut). Seulement un geste nettement horizontal : les touchers des boutons ne sont pas gênés.
+  const idle = state.step === 'camera'; // pas pendant une lecture
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => idle && Math.abs(g.dx) > 24 && Math.abs(g.dx) > 2 * Math.abs(g.dy),
+    onPanResponderRelease: (_, g) => {
+      if (Math.abs(g.dx) >= 60) setMode(g.dx < 0 ? 'batch' : 'single');
+    },
+  }), [idle]);
   const [batch, setBatch] = useState([]);
-  const [auto, setAuto] = useState(true); // rafale : lecture automatique en continu (pause possible)
+
   // Position de l'aperçu et du cadre à l'écran : la photo est recadrée sur la carte avant la lecture.
   const layout = useRef({ view: null, frame: null });
   const onViewLayout = useCallback((e) => { layout.current.view = e.nativeEvent.layout; }, []);
@@ -252,7 +261,7 @@ export default function ScanScreen() {
     Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
   }, [batch.length]);
-  const running = mode === 'batch' && auto && focused && ready && state.step === 'camera';
+  const running = mode === 'batch' && focused && ready && state.step === 'camera';
   useEffect(() => {
     if (!running) return undefined;
     let stop = false;
@@ -391,9 +400,9 @@ export default function ScanScreen() {
   // Bandeau du bas : carte la plus récente encore dans la liste (version choisie), rien si la liste est vide.
   const lastRow = batch[batch.length - 1];
   // Rafale : cadre vert dès qu'une carte est ajoutée, blanc quand une carte est vue mais pas encore lue.
-  const cornerTint = batchMode && auto ? { borderColor: look === 'added' ? colors.success : look === 'card' ? colors.text : colors.accent } : null;
+  const cornerTint = batchMode ? { borderColor: look === 'added' ? colors.success : look === 'card' ? colors.text : colors.accent } : null;
   return (
-    <View style={styles.page} onLayout={onViewLayout}>
+    <View style={styles.page} onLayout={onViewLayout} {...swipe.panHandlers}>
       {focused && LIVE ? (
         <CardScannerView
           ref={scanner}
@@ -419,6 +428,12 @@ export default function ScanScreen() {
         />
       ) : null}
       <View style={styles.overlay} pointerEvents="box-none">
+        {/* Rafale : flash en haut à droite (pas de rangée de boutons en bas). */}
+        {batchMode ? (
+          <Pressable style={[styles.sideBtn, styles.torchTop]} onPress={() => setTorch((tg) => !tg)} hitSlop={6} accessibilityLabel={t('Flash')}>
+            <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
+          </Pressable>
+        ) : null}
         <View style={styles.modeRow}>
           {[['single', t('Une carte')], ['batch', t('En rafale')]].map(([k, label]) => (
             <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => setMode(k)}>
@@ -427,10 +442,7 @@ export default function ScanScreen() {
           ))}
         </View>
         <Text style={styles.hint}>
-          {LIVE
-            ? (batchMode ? t('Montre les cartes une par une : elles sont repérées, lues et ajoutées toutes seules.') : t('Montre la carte, bien éclairée, puis touche le bouton.'))
-            : batchMode ? t('Présente les cartes une par une dans le cadre : elles sont lues et ajoutées toutes seules.') : t('Cadre la carte entière, bien éclairée.')}
-          {'\n'}{t('Le code en bas (ex. OP09-119, 004/084) doit être net.')}
+          {batchMode ? t('Cartes une par une, code en bas bien net.') : t('Carte bien éclairée, code en bas net, puis le bouton.')}
         </Text>
         {/* Cadre de visée seulement sans caméra en direct (la photo est recadrée dessus) ; avec la caméra en direct, la
             carte est repérée seule et l'espace libre laisse la place au bandeau et aux boutons, même sur petit écran. */}
@@ -446,34 +458,24 @@ export default function ScanScreen() {
           {batchMode && lastRow ? (
             <LastScanned card={{ ...lastRow.candidates[lastRow.selected], twoChoices: lastRow.twoChoices }} count={batch.length} onPress={() => setState({ step: 'batch' })} />
           ) : null}
-          <View style={styles.controls}>
-            <Pressable style={styles.sideBtn} onPress={() => setTorch((tg) => !tg)}>
-              <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
-            </Pressable>
-            {batchMode ? (
-              // Rafale : le bouton met en pause / relance la lecture automatique.
-              <Pressable style={[styles.shutter, !ready && { opacity: 0.5 }]} onPress={() => setAuto((a) => !a)} disabled={!ready} accessibilityLabel={auto ? t('Pause') : t('Reprendre')}>
-                <Ionicons name={auto ? 'pause' : 'play'} size={34} color="#1A1A1A" />
+          {/* Rafale : ni déclencheur ni bouton de liste (la lecture est continue ; la liste s'ouvre en touchant la
+              dernière carte scannée), l'état de la lecture descend tout en bas. */}
+          {batchMode ? null : (
+            <View style={styles.controls}>
+              <Pressable style={styles.sideBtn} onPress={() => setTorch((tg) => !tg)}>
+                <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
               </Pressable>
-            ) : (
               <Pressable style={[styles.shutter, (!ready || state.step === 'analyzing') && { opacity: 0.5 }]} onPress={scan} disabled={!ready || state.step === 'analyzing'}>
                 {state.step === 'analyzing' ? <ActivityIndicator color="#1A1A1A" /> : <Ionicons name="scan" size={34} color="#1A1A1A" />}
               </Pressable>
-            )}
-            {batchMode ? (
-              <Pressable style={[styles.sideBtn, styles.listBtn]} onPress={() => setState({ step: 'batch' })} accessibilityLabel={t('Liste des cartes scannées')}>
-                <Ionicons name="list" size={22} color="#1A1A1A" />
-                <Text style={styles.listCount}>{batch.length}</Text>
-              </Pressable>
-            ) : (
-              // Mode une carte : espace vide pour centrer le déclencheur.
+              {/* espace vide pour centrer le déclencheur */}
               <View style={[styles.sideBtn, { backgroundColor: 'transparent' }]} />
-            )}
-          </View>
+            </View>
+          )}
           {state.step === 'analyzing' ? <Text style={styles.analyzing}>{t('Lecture de la carte…')}</Text> : null}
           {batchMode ? (
-            <Text style={styles.analyzing}>
-              {!auto ? t('Lecture en pause') : look === 'added' ? t('Carte ajoutée ✓ — présente la suivante') : look === 'card' ? t('Carte détectée, lecture du code…') : t('En attente d’une carte dans le cadre…')}
+            <Text style={[styles.hint, { alignSelf: 'center' }]}>
+              {look === 'added' ? t('Carte ajoutée ✓ — présente la suivante') : look === 'card' ? t('Carte détectée, lecture du code…') : t('En attente d’une carte dans le cadre…')}
             </Text>
           ) : null}
         </View>
@@ -872,8 +874,7 @@ const styles = StyleSheet.create({
   modeChipActive: { backgroundColor: colors.accent },
   modeText: { color: '#fff', fontWeight: '700' },
   modeTextActive: { color: '#1A1A1A' },
-  listBtn: { backgroundColor: colors.accent },
-  listCount: { position: 'absolute', top: -4, right: -4, minWidth: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', color: '#1A1A1A', fontWeight: '800', fontSize: 12, textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
+  torchTop: { position: 'absolute', top: 24, right: 16, width: 44, height: 44, borderRadius: 22 },
   langRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignSelf: 'flex-start' },
   langChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
   langChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },

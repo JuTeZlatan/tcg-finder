@@ -587,4 +587,7 @@ export default {
   "Tout supprimer": "Apagar tudo",
   "Tout supprimer ?": "Apagar tudo?",
   "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "As cartas digitalizadas serão removidas da lista sem serem adicionadas à tua coleção.",
+  "Flash": "Flash",
+  "Cartes une par une, code en bas bien net.": "Cartas uma a uma, código em baixo bem nítido.",
+  "Carte bien éclairée, code en bas net, puis le bouton.": "Carta bem iluminada, código em baixo nítido, depois o botão.",
 };

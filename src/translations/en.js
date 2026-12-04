@@ -587,4 +587,7 @@ export default {
   "Tout supprimer": "Delete all",
   "Tout supprimer ?": "Delete all?",
   "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "The scanned cards will be removed from the list without being added to your collection.",
+  "Flash": "Flash",
+  "Cartes une par une, code en bas bien net.": "Cards one at a time, code at the bottom in focus.",
+  "Carte bien éclairée, code en bas net, puis le bouton.": "Card well lit, code at the bottom in focus, then the button.",
 };

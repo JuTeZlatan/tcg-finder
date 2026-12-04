@@ -587,4 +587,7 @@ export default {
   "Tout supprimer": "全部删除",
   "Tout supprimer ?": "全部删除？",
   "Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.": "已扫描的卡牌将从列表中移除，不会加入你的收藏。",
+  "Flash": "闪光灯",
+  "Cartes une par une, code en bas bien net.": "逐张展示卡牌，底部编号保持清晰。",
+  "Carte bien éclairée, code en bas net, puis le bouton.": "卡牌光线充足、底部编号清晰，然后按下按钮。",
 };
