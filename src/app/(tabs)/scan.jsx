@@ -54,7 +54,8 @@ async function evaluate(first, fp, text, agree, visual) {
     const top = best.result.candidates?.[0];
     const same = top && byImage.candidates[0] && top.tcgId === byImage.candidates[0].tcgId && top.id === byImage.candidates[0].id;
     if (same) best = { result: best.result, confidence: Math.min(0.995, Math.max(best.confidence, byImage.confidence) + 0.03) };
-    else if (byImage.confidence > best.confidence) {
+    // (une carte trouvée par son code complet, extension comprise, n'est pas remplacée par une ressemblance d'image)
+    else if (byImage.confidence > best.confidence && !top?.setRead) {
       await withImages(byImage.candidates);
       best = { result: byImage, confidence: agreed(byImage, agree) };
     }
@@ -260,7 +261,7 @@ export default function ScanScreen() {
   // Liste vidée (cartes supprimées du récapitulatif) : on repart de zéro, la carte encore devant la caméra sera relue.
   useEffect(() => {
     if (batch.length) return;
-    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null });
+    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null, counts: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
   }, [batch.length]);
   const running = mode === 'batch' && focused && ready && state.step === 'camera';
@@ -280,7 +281,7 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else if (!hasCode && !readable) {
             // Ni code ni texte de carte lu (meuble, mur, carte trop loin) : aucune recherche, rien n'est ajouté. Une
@@ -306,7 +307,12 @@ export default function ScanScreen() {
               first = await identify(seen.text, cardLang, { votes: m.votes, context });
             }
             const code = codeOf(first);
-            const agree = code && m.pending?.code === code ? m.pending.agree + 1 : 1;
+            // Lectures de ce code sur cette carte, même non consécutives (une image floue ou un reflet de carte brillante
+            // entre deux bonnes lectures ne remet plus le compte à zéro) ; compté seulement s'il est lu plus souvent que
+            // tout autre code (un code mal lu une fois de temps en temps ne s'accumule pas jusqu'à un ajout).
+            if (code && m.present?.code !== code) m.counts = { ...m.counts, [code]: (m.counts?.[code] || 0) + 1 }; // (carte déjà ajoutée : pas comptée)
+            const reads = code ? m.counts?.[code] || 0 : 0;
+            const agree = reads && Object.entries(m.counts).every(([k, n]) => k === code || n < reads) ? reads : 1;
             // Carte déjà ajoutée toujours dans le cadre : inutile de comparer les images.
             const still = m.present && first.candidates[0] && sameCard(m.present, code, first.candidates[0].name);
             const { result, confidence } = still ? { result: first, confidence: 0 } : await evaluate(first, seen.fp, [seen.text, context].join('\n'), agree, visual);
@@ -337,7 +343,7 @@ export default function ScanScreen() {
                 const cardTexts = (m.texts || []).join(' ');
                 const cardVotes = m.votes;
                 const twoChoices = pick.confidence < SURE && list.length > 1;
-                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null });
+                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
                 const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
                 setBatch((rows) => [...rows, row]);
                 // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
