@@ -402,8 +402,8 @@ export default function ScanScreen() {
           torch={torch}
           // Analyse en continu (la carte est entourée dès qu'elle est vue) ; lue au toucher du bouton ou en rafale.
           analyzing={state.step === 'camera' || state.step === 'analyzing'}
-          // Cartes japonaises / chinoises lues aussi avec le réglage en français (une image sur trois).
-          scripts={['ja', 'zh', 'ko'].includes(cardLang) ? [cardLang, 'latin'] : ['latin', 'latin', 'ja']}
+          // Cartes japonaises / chinoises lues aussi avec le réglage en français (une image sur quatre).
+          scripts={['ja', 'zh', 'ko'].includes(cardLang) ? [cardLang, 'latin'] : ['latin', 'latin', 'latin', 'ja']}
           onFrame={onFrame}
           imageSearch={imageSearch}
         />

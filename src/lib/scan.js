@@ -43,7 +43,9 @@ async function onePiece(d, text, preferred) {
 async function riftbound(d, text, preferred) {
   const tcg = getTcg('riftbound');
   for (const lang of langOrder(preferred, 'riftbound')) {
-    const rows = await tcg.findCards((r) => r.number.toUpperCase().startsWith(d.code.toUpperCase()), lang);
+    // Extension non lue (« SP5/005 ») : numéro cherché dans toutes les extensions (« RAD-SP5/005 »).
+    const code = d.code.toUpperCase();
+    const rows = await tcg.findCards((r) => (d.set === null ? r.number.toUpperCase().endsWith(`-${code}`) : r.number.toUpperCase().startsWith(code)), lang);
     if (rows.length) return rows.map((r) => cand('riftbound', lang, r, 0.9 + 0.1 * nameScore(r.name, text), d.code));
   }
   return [];
@@ -390,7 +392,10 @@ function rate(list, text) {
   const [a, b] = list;
   if (!a) return { confidence: 0, tie: false };
   const byCode = !a.why.startsWith('nom');
-  let confidence = (byCode ? (UNIQUE_CODE.has(a.tcgId) ? 0.92 : 0.88) : 0.55) + 0.07 * nameRead(a.name, text);
+  // Code qui ne désigne qu'une seule carte, tous jeux confondus (« 085/064 ») : fiable dès qu'il est relu à l'identique
+  // sur une 2e image (+0,02, voir agreed), même si le nom n'est pas lisible (illustration pleine carte).
+  const only = byCode && list.length === 1 ? 0.93 : 0;
+  let confidence = Math.max(only, (byCode ? (UNIQUE_CODE.has(a.tcgId) ? 0.92 : 0.88) : 0.55)) + 0.07 * nameRead(a.name, text);
   let tie = false;
   if (b) {
     const gap = a.score - b.score;

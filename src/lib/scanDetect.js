@@ -66,6 +66,13 @@ export function detectCodes(rawText) {
     add({ game: 'riftbound', set, code: `${set}-${num}`, total: toDigits(m[3]) });
   }
 
+  // Riftbound, cartes spéciales : « RAD • SP5/005 » ou « SP5/005 » (extension pas toujours lue).
+  for (const m of t.matchAll(new RegExp(`(?:\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?)?\\b[S5]P\\s?(${D}{1,2})\\s?\\/\\s?(${D}{3})\\b`, 'g'))) {
+    const set = m[1] ? canonical(m[1], RIFT_SETS) : null;
+    const num = `SP${parseInt(toDigits(m[2]), 10)}/${toDigits(m[3])}`;
+    add({ game: 'riftbound', set, code: set ? `${set}-${num}` : num, total: toDigits(m[3]) });
+  }
+
   // Lorcana : numéro/total • langue • extension
   for (const m of t.matchAll(new RegExp(`\\b(${D}{1,3})\\s?\\/\\s?(${D}{2,3})\\s*[•.\\-]\\s*(EN|FR|DE|IT|ES|JA|ZH)\\s*[•.\\-]\\s*(${D}{1,2}|Q${D})\\b`, 'g'))) {
     const set = m[4].startsWith('Q') ? `Q${toDigits(m[4].slice(1))}` : String(parseInt(toDigits(m[4]), 10));
