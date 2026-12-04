@@ -10,7 +10,8 @@ const YGO = 'https://db.ygoprodeck.com/api/v7';
 // candidat : { tcgId, lang, setId, id, name, number, image, score, why }
 // lang : langue de l'exemplaire (imprimée) ; dataLang : langue des données chargées (anglais si le jeu n'a pas
 // de données dans cette langue, ex. Riftbound français).
-// setRead : extension imprimée lue et confirmée par le total (« PRE FR 121/131 ») : code complet, fiable.
+// setRead : code complet lu, extension comprise (« PRE FR 121/131 », « OP09-119 », « LOB-FR001 »…), propre à un seul
+// jeu (pas les promos « P-003 » communes à One Piece et Dragon Ball, ni un numéro sans extension) : fiable.
 const cand = (tcgId, lang, c, score, why, setRead = false) => ({
   tcgId, lang, dataLang: c.dataLang ?? dataLang(getTcg(tcgId), lang), setId: c.setId ?? null, id: c.id, name: c.name, number: c.number, image: c.image, setName: c.setName, score, why,
   ...(setRead ? { setRead } : {}),
@@ -37,7 +38,7 @@ async function onePiece(d, text, preferred) {
   const tcg = getTcg('onepiece');
   for (const lang of langOrder(preferred, 'onepiece')) {
     const rows = await tcg.findCards((r) => r.number === d.code, lang);
-    if (rows.length) return rows.map((r) => cand('onepiece', lang, r, 0.9 + 0.1 * (r.id.includes('_') ? 0 : 1), d.code));
+    if (rows.length) return rows.map((r) => cand('onepiece', lang, r, 0.9 + 0.1 * (r.id.includes('_') ? 0 : 1), d.code, !d.code.startsWith('P-')));
   }
   return [];
 }
@@ -48,7 +49,7 @@ async function riftbound(d, text, preferred) {
     // Extension non lue (« SP5/005 ») : numéro cherché dans toutes les extensions (« RAD-SP5/005 »).
     const code = d.code.toUpperCase();
     const rows = await tcg.findCards((r) => (d.set === null ? r.number.toUpperCase().endsWith(`-${code}`) : r.number.toUpperCase().startsWith(code)), lang);
-    if (rows.length) return rows.map((r) => cand('riftbound', lang, r, 0.9 + 0.1 * nameScore(r.name, text), d.code));
+    if (rows.length) return rows.map((r) => cand('riftbound', lang, r, 0.9 + 0.1 * nameScore(r.name, text), d.code, d.set !== null));
   }
   return [];
 }
@@ -91,7 +92,18 @@ async function byNumberTotal(tcgId, text, preferred) {
       const own = numberOfRow(r.number);
       return !!own && pairs.some(([n, total]) => own[0] === n && own[1] === total);
     }, lang);
-    if (rows.length) return rows.map((r) => cand(tcgId, lang, r, (setId ? 0.88 : 0.8) + 0.1 * nameScore(r.name, text), String(r.number)));
+    if (!rows.length) continue;
+    // Extension imprimée juste avant le numéro (« XYZ • 012/221 ») et présente dans le catalogue : retrouvée même si
+    // elle est plus récente que la liste connue de la lecture (nouvelle extension Riftbound, Naruto…).
+    const upper = String(text).toUpperCase();
+    const printedSet = (r) => {
+      const own = numberOfRow(r.number);
+      const prefix = String(r.number).toUpperCase().match(/^([A-Z0-9]{2,5})-/)?.[1];
+      return !!own && !!prefix && new RegExp(`\\b${prefix}\\s?[-•.]?\\s?0*${own[0]}[A-Z]?\\*?\\s?\\/`).test(upper);
+    };
+    const withSet = rows.filter(printedSet);
+    if (withSet.length) return withSet.map((r) => cand(tcgId, lang, r, 0.9 + 0.1 * nameScore(r.name, text), String(r.number), true));
+    return rows.map((r) => cand(tcgId, lang, r, (setId ? 0.88 : 0.8) + 0.1 * nameScore(r.name, text), String(r.number), !!setId));
   }
   return [];
 }
@@ -100,7 +112,7 @@ async function lorcana(d, text) {
   const tcg = getTcg('lorcana');
   const lang = dataLang(tcg, d.lang);
   const rows = await tcg.findCards((r) => String(r.setId) === d.set && r.number === d.number, lang);
-  return rows.map((r) => cand('lorcana', d.lang, { ...r, dataLang: lang }, 1, `${d.number}/${d.total} • ${d.lang.toUpperCase()} • ${d.set}`));
+  return rows.map((r) => cand('lorcana', d.lang, { ...r, dataLang: lang }, 1, `${d.number}/${d.total} • ${d.lang.toUpperCase()} • ${d.set}`, true));
 }
 
 async function magic(d, text, preferred) {
@@ -113,7 +125,7 @@ async function magic(d, text, preferred) {
   if (!c) return [];
   const lang = d.lang; // langue imprimée (le prix reste celui de l'impression anglaise)
   const image = c.image_uris?.normal ?? c.card_faces?.[0]?.image_uris?.normal;
-  return [cand('magic', lang, { id: c.id, name: c.name, number: c.collector_number, image, setId: c.set, setName: c.set_name }, 1, d.code)];
+  return [cand('magic', lang, { id: c.id, name: c.name, number: c.collector_number, image, setId: c.set, setName: c.set_name }, 1, d.code, true)];
 }
 
 async function yugioh(d) {
@@ -124,7 +136,7 @@ async function yugioh(d) {
       return [cand('yugioh', d.lang, {
         id: String(r.id), name: r.name, number: d.code, setId: r.set_name, setName: r.set_name,
         image: `https://images.ygoprodeck.com/images/cards_small/${r.id}.jpg`,
-      }, 1, `${d.code} · ${r.set_rarity}`)];
+      }, 1, `${d.code} · ${r.set_rarity}`, true)];
     }
   }
   return [];
@@ -202,7 +214,7 @@ async function pokemon(d, text, preferred, named = text) {
 // Dragon Ball Super (Fusion World, Masters) : catalogue anglais sur le téléphone, recherche par numéro exact.
 const dragonBall = (tcgId) => async (d, text) => {
   const rows = await getTcg(tcgId).findCards((r) => r.number.toUpperCase() === d.code, 'en');
-  return rows.map((r) => cand(tcgId, 'en', r, 0.9 + 0.1 * nameScore(r.name, text), d.code));
+  return rows.map((r) => cand(tcgId, 'en', r, 0.9 + 0.1 * nameScore(r.name, text), d.code, !d.code.startsWith('P-')));
 };
 
 const BY_GAME = { onepiece: onePiece, riftbound, lorcana, magic, yugioh, pokemon, dbsfw: dragonBall('dbsfw'), dbsmasters: dragonBall('dbsmasters') };
