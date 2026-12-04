@@ -35,6 +35,18 @@ const DBS_SETS = ['BT', 'TB', 'SD', 'EX', 'DB', 'XD', 'BE'];
 const YGO_LANGS = { EN: 'en', E: 'en', FR: 'fr', F: 'fr', DE: 'de', G: 'de', IT: 'it', I: 'it', SP: 'es', S: 'es', KR: 'ko', K: 'ko' };
 const MAGIC_LANGS = new Set(['EN', 'FR', 'DE', 'IT', 'ES', 'PT', 'JA', 'KO', 'RU', 'ZHS', 'ZHT', 'PH']);
 
+// Code d'extension imprimé sur les cartes Pokémon récentes (« SSP FR », « PRE EN ») → extension.
+export const POKEMON_SET_CODES = {
+  SVI: 'sv01', PAL: 'sv02', OBF: 'sv03', MEW: 'sv03.5', PAR: 'sv04', PAF: 'sv04.5', TEF: 'sv05', TWM: 'sv06', SFA: 'sv06.5',
+  SCR: 'sv07', SSP: 'sv08', PRE: 'sv08.5', JTG: 'sv09', DRI: 'sv10', BLK: 'sv10.5b', WHT: 'sv10.5w', MEG: 'me01', PFL: 'me02',
+  ASC: 'me02.5', POR: 'me03', CRI: 'me04', PBL: 'me05', SSH: 'swsh1', RCL: 'swsh2', DAA: 'swsh3', CPA: 'swsh3.5', VIV: 'swsh4', SHF: 'swsh4.5', BST: 'swsh5',
+  CRE: 'swsh6', EVS: 'swsh7', CEL: 'cel25', FST: 'swsh8', BRS: 'swsh9', ASR: 'swsh10', PGO: 'swsh10.5', LOR: 'swsh11',
+  SIT: 'swsh12', CRZ: 'swsh12.5',
+};
+
+// Une lettre près : « PRF » pour PRE.
+const nearPokemonSet = (code) => Object.keys(POKEMON_SET_CODES).some((k) => [...k].filter((ch, i) => ch !== code[i]).length <= 1);
+
 export function detectCodes(rawText) {
   const t = normalizeOcr(rawText);
   const found = [];
@@ -81,11 +93,18 @@ export function detectCodes(rawText) {
   const isLorcana = found.some((f) => f.game === 'lorcana');
 
   // Magic : code d'extension (au moins une lettre) • langue, + numéro de collection
+  let magicOnly = true; // une carte Magic trouvée exclut le format Pokémon (sauf code d'extension Pokémon, voir plus bas)
   if (!isLorcana) {
     // Pas au milieu d'un nom composé (« CHEF-DE-FER », « ROC-DE-FER » : « DE » n'y est pas la langue allemande).
     const setLang = [...t.matchAll(/(?<![A-Z0-9]-)\b([A-Z0-9]{3,5})\s*[•.\-]\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT|PH)\b(?!-)/g)]
       .find((m) => /[A-Z]/.test(m[1]) && MAGIC_LANGS.has(m[2]));
-    if (setLang) {
+    // Code d'extension Pokémon (« PRE•FR 121/131 », numéro/total) : pas une carte Magic. À une lettre près
+    // (« PRF•FR ») on garde les deux pistes (Magic « AER•FR 121/184 » existe aussi), départagées par le nom.
+    const pokemonTotal = /\d{1,3}\s?\/\s?\d{2,3}/.test(t);
+    if (setLang && pokemonTotal && POKEMON_SET_CODES[toLetters(setLang[1])]) {
+      magicOnly = false;
+    } else if (setLang) {
+      if (pokemonTotal && setLang[1].length === 3 && nearPokemonSet(toLetters(setLang[1]))) magicOnly = false;
       const num =
         t.match(new RegExp(`\\b[CURMSLTP]\\s?(${D}{3,4})\\b`))?.[1] ||
         t.match(new RegExp(`\\b(${D}{1,4})\\s?\\/\\s?${D}{2,4}\\s+[CURMSLTP]\\b`))?.[1] ||
@@ -108,7 +127,7 @@ export function detectCodes(rawText) {
   }
 
   // Pokémon : numéro/total (si aucun format plus précis n'a été trouvé)
-  if (!found.some((f) => ['lorcana', 'riftbound', 'magic'].includes(f.game))) {
+  if (!found.some((f) => ['lorcana', 'riftbound'].includes(f.game) || (f.game === 'magic' && magicOnly))) {
     for (const m of t.matchAll(new RegExp(`\\b([A-Z]{0,3}${D}{1,3})\\s?\\/\\s?([A-Z]{0,3}${D}{2,3})\\b`, 'g'))) {
       // Préfixe de lettres seulement s'il existe chez Pokémon (TG05, SV001…) ; sinon « O04 » est un « 004 » mal lu.
       const fix = (s) => {

@@ -2,7 +2,7 @@
 import { getTcg, dataLang } from '../api';
 import { getJSON } from '../api/http';
 import { imageMatchAvailable, refFingerprint, similarity as imageSimilarity } from './imageMatch';
-import { detectCodes, pickLanguage, languageScores, nameCandidates, nameScore, similarity, textOverlap, toLetters } from './scanDetect';
+import { detectCodes, pickLanguage, languageScores, nameCandidates, nameScore, similarity, textOverlap, toLetters, POKEMON_SET_CODES } from './scanDetect';
 
 const SCRYFALL = 'https://api.scryfall.com';
 const YGO = 'https://db.ygoprodeck.com/api/v7';
@@ -10,8 +10,10 @@ const YGO = 'https://db.ygoprodeck.com/api/v7';
 // candidat : { tcgId, lang, setId, id, name, number, image, score, why }
 // lang : langue de l'exemplaire (imprimée) ; dataLang : langue des données chargées (anglais si le jeu n'a pas
 // de données dans cette langue, ex. Riftbound français).
-const cand = (tcgId, lang, c, score, why) => ({
+// setRead : extension imprimée lue et confirmée par le total (« PRE FR 121/131 ») : code complet, fiable.
+const cand = (tcgId, lang, c, score, why, setRead = false) => ({
   tcgId, lang, dataLang: c.dataLang ?? dataLang(getTcg(tcgId), lang), setId: c.setId ?? null, id: c.id, name: c.name, number: c.number, image: c.image, setName: c.setName, score, why,
+  ...(setRead ? { setRead } : {}),
 });
 
 // Langue à essayer en premier : celle imprimée sur la carte si connue, sinon le réglage « Cartes en » ;
@@ -128,14 +130,6 @@ async function yugioh(d) {
   return [];
 }
 
-// Code d'extension imprimé sur les cartes Pokémon récentes (« SSP FR », « PRE EN ») → extension.
-const POKEMON_SET_CODES = {
-  SVI: 'sv01', PAL: 'sv02', OBF: 'sv03', MEW: 'sv03.5', PAR: 'sv04', PAF: 'sv04.5', TEF: 'sv05', TWM: 'sv06', SFA: 'sv06.5',
-  SCR: 'sv07', SSP: 'sv08', PRE: 'sv08.5', JTG: 'sv09', DRI: 'sv10', BLK: 'sv10.5b', WHT: 'sv10.5w', MEG: 'me01', PFL: 'me02',
-  ASC: 'me02.5', SSH: 'swsh1', RCL: 'swsh2', DAA: 'swsh3', CPA: 'swsh3.5', VIV: 'swsh4', SHF: 'swsh4.5', BST: 'swsh5',
-  CRE: 'swsh6', EVS: 'swsh7', CEL: 'cel25', FST: 'swsh8', BRS: 'swsh9', ASR: 'swsh10', PGO: 'swsh10.5', LOR: 'swsh11',
-  SIT: 'swsh12', CRZ: 'swsh12.5',
-};
 // Seulement au format imprimé, suivi de la langue (« PRE FR ») : « par » dans le texte d'une attaque n'est pas PAR.
 // Une lettre mal lue est tolérée (« PRF FR » → PRE ou PAF) : l'extension n'est alors retenue que si son nombre de
 // cartes est aussi le total imprimé (voir pokemon()).
@@ -145,8 +139,20 @@ const setCodesOf = (read) => {
   if (POKEMON_SET_CODES[code]) return [{ id: POKEMON_SET_CODES[code], exact: true }];
   return SET_CODE_LIST.filter((k) => [...k].filter((ch, i) => ch !== code[i]).length === 1).map((k) => ({ id: POKEMON_SET_CODES[k], exact: false }));
 };
-const pokemonSetCodes = (text) => [...String(text).toUpperCase().matchAll(/\b([A-Z0-9]{3})\s*[•.]?\s*(FR|EN|DE|IT|ES|PT)\b/g)]
-  .flatMap((m) => setCodesOf(m[1]));
+const readSetCodes = (text) => [...String(text).toUpperCase().matchAll(/\b([A-Z0-9]{3})\s*[•.\-]?\s*(FR|EN|DE|IT|ES|PT)\b/g)]
+  .map((m) => toLetters(m[1]));
+const pokemonSetCodes = (text) => readSetCodes(text).flatMap(setCodesOf);
+// Code officiel d'une extension (« CRI ») donné par TCGdex : les extensions sorties après la table ci-dessus sont
+// reconnues sans mise à jour de l'appli (une requête par extension, seulement si un code inconnu est lu).
+const abbreviations = new Map();
+const abbreviationOf = (id) => {
+  if (!abbreviations.has(id)) {
+    abbreviations.set(id, getJSON(`https://api.tcgdex.net/v2/en/sets/${encodeURIComponent(id)}`, { allowMissing: true })
+      .then((s) => s?.abbreviation?.official?.toUpperCase() || null)
+      .catch(() => { abbreviations.delete(id); return null; }));
+  }
+  return abbreviations.get(id);
+};
 
 async function pokemon(d, text, preferred, named = text) {
   const tcg = getTcg('pokemon');
@@ -160,9 +166,21 @@ async function pokemon(d, text, preferred, named = text) {
   for (const s of all.filter(trusted)) {
     const cards = await tcg.getCards(s.id, lang).catch(() => []);
     const hits = cards.filter((c) => sameNumber(String(c.number), d.number));
-    if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`));
+    if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`, true));
   }
   const sets = all.filter((s) => (total ? s.count === total : true)).slice(0, total ? 12 : 0);
+  // Code lu absent de la table (extension récente) : comparé au code officiel des extensions de même total.
+  const unknown = readSetCodes(named).filter((k) => !POKEMON_SET_CODES[k]);
+  if (unknown.length) {
+    for (const s of sets) {
+      // Une lettre mal lue tolérée (« LOI » pour LOT) : l'extension a déjà le total imprimé.
+      const abbr = await abbreviationOf(s.id);
+      if (!abbr || !unknown.some((k) => k.length === abbr.length && [...k].filter((ch, i) => ch !== abbr[i]).length <= 1)) continue;
+      const cards = await tcg.getCards(s.id, lang).catch(() => []);
+      const hits = cards.filter((c) => sameNumber(String(c.number), d.number));
+      if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`, true));
+    }
+  }
   const out = [];
   for (const s of sets) {
     const cards = await tcg.getCards(s.id, lang).catch(() => []);
@@ -503,7 +521,9 @@ export async function withVisual(result, fp, text) {
       const byName = a.why.startsWith('nom');
       confidence = Math.min(0.995, Math.max(confidence + 0.04, byName ? (nameRead(a.name, text) ? 0.95 : 0.9) : 0.95));
       if (byName) a.why = 'image';
-    } else if (a.visual < VISUAL_LOW && !(b?.visual > a.visual + VISUAL_GAP)) {
+    } else if (a.visual < VISUAL_LOW && !(b?.visual > a.visual + VISUAL_GAP) && !a.setRead && nameRead(a.name, text) < 0.5) {
+      // Illustration différente : doute, sauf code complet lu (extension + numéro + total) ou nom lu. Les cartes
+      // Dresseur (petite illustration, cadre commun) et les cartes brillantes pleine illustration se comparent mal.
       confidence -= 0.1;
     }
   }

@@ -309,7 +309,7 @@ export default function ScanScreen() {
             const agree = code && m.pending?.code === code ? m.pending.agree + 1 : 1;
             // Carte déjà ajoutée toujours dans le cadre : inutile de comparer les images.
             const still = m.present && first.candidates[0] && sameCard(m.present, code, first.candidates[0].name);
-            const { result, confidence } = still ? { result: first, confidence: 0 } : await evaluate(first, seen.fp, seen.text, agree, visual);
+            const { result, confidence } = still ? { result: first, confidence: 0 } : await evaluate(first, seen.fp, [seen.text, context].join('\n'), agree, visual);
             const { candidates = [] } = result;
             const best = candidates[0];
             // Carte reconnue par l'image seule (aucun code lu) : identifiée par la carte trouvée.
