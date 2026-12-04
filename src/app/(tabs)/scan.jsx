@@ -3,6 +3,7 @@ import { router, useIsFocused } from 'expo-router';
 import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
+import CardImage from '../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../api';
 import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, confirmLanguage, fromImage, identify, nameRead, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
@@ -587,7 +588,7 @@ function Result({ state, setState, onRetry }) {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
             {candidates.map((c, i) => (
               <Pressable key={`${c.tcgId}|${c.id}|${c.lang}`} onPress={() => setState({ ...state, selected: i })} style={[styles.alt, i === selected && styles.altActive]}>
-                {c.image ? <Image source={c.image} style={styles.altImg} contentFit="cover" /> : <View style={styles.altImg} />}
+                <AltThumb c={c} />
                 <Text style={styles.altName} numberOfLines={1}>{c.name}</Text>
                 <Text style={styles.altMeta} numberOfLines={1}>{getTcg(c.tcgId)?.name} · {c.number}</Text>
               </Pressable>
@@ -601,6 +602,16 @@ function Result({ state, setState, onRetry }) {
       </Pressable>
     </ScrollView>
   );
+}
+
+// Miniature d'une autre possibilité : image de la candidate, sinon (candidate trouvée par l'index des illustrations
+// ou au-delà des premières, sans image) celle de sa fiche, chargée comme sur l'écran principal.
+function AltThumb({ c }) {
+  const info = useAsync(async () => (c.image ? c.image : (await loadCard(getTcg(c.tcgId), c)).image), [c.tcgId, c.setId, c.id, c.lang, c.image]);
+  const source = c.image || info.data;
+  return source
+    ? <CardImage source={source} recyclingKey={source} style={styles.altImg} contentFit="cover" />
+    : <View style={styles.altImg} />;
 }
 
 // Carte reconnue : image, prix moyen et ajout direct à la collection.
