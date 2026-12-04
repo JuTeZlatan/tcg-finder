@@ -2,7 +2,7 @@
 import { getTcg, dataLang } from '../api';
 import { getJSON } from '../api/http';
 import { imageMatchAvailable, refFingerprint, similarity as imageSimilarity } from './imageMatch';
-import { detectCodes, pickLanguage, languageScores, nameCandidates, nameScore, similarity, textOverlap } from './scanDetect';
+import { detectCodes, pickLanguage, languageScores, nameCandidates, nameScore, similarity, textOverlap, toLetters } from './scanDetect';
 
 const SCRYFALL = 'https://api.scryfall.com';
 const YGO = 'https://db.ygoprodeck.com/api/v7';
@@ -136,8 +136,17 @@ const POKEMON_SET_CODES = {
   CRE: 'swsh6', EVS: 'swsh7', CEL: 'cel25', FST: 'swsh8', BRS: 'swsh9', ASR: 'swsh10', PGO: 'swsh10.5', LOR: 'swsh11',
   SIT: 'swsh12', CRZ: 'swsh12.5',
 };
-const pokemonSetCodes = (text) => [...new Set([...String(text).toUpperCase().matchAll(/\b([A-Z]{3})\b/g)]
-  .map((m) => POKEMON_SET_CODES[m[1]]).filter(Boolean))];
+// Seulement au format imprimé, suivi de la langue (« PRE FR ») : « par » dans le texte d'une attaque n'est pas PAR.
+// Une lettre mal lue est tolérée (« PRF FR » → PRE ou PAF) : l'extension n'est alors retenue que si son nombre de
+// cartes est aussi le total imprimé (voir pokemon()).
+const SET_CODE_LIST = Object.keys(POKEMON_SET_CODES);
+const setCodesOf = (read) => {
+  const code = toLetters(read);
+  if (POKEMON_SET_CODES[code]) return [{ id: POKEMON_SET_CODES[code], exact: true }];
+  return SET_CODE_LIST.filter((k) => [...k].filter((ch, i) => ch !== code[i]).length === 1).map((k) => ({ id: POKEMON_SET_CODES[k], exact: false }));
+};
+const pokemonSetCodes = (text) => [...String(text).toUpperCase().matchAll(/\b([A-Z0-9]{3})\s*[•.]?\s*(FR|EN|DE|IT|ES|PT)\b/g)]
+  .flatMap((m) => setCodesOf(m[1]));
 
 async function pokemon(d, text, preferred, named = text) {
   const tcg = getTcg('pokemon');
@@ -147,7 +156,8 @@ async function pokemon(d, text, preferred, named = text) {
   const all = await tcg.getSets(lang);
   // Extension lue (« SSP ») : cherchée d'abord, même si son total imprimé diffère du nombre de cartes connu.
   const coded = pokemonSetCodes(named);
-  for (const s of all.filter((x) => coded.includes(x.id))) {
+  const trusted = (s) => coded.some((c) => c.id === s.id && (c.exact || s.count === total));
+  for (const s of all.filter(trusted)) {
     const cards = await tcg.getCards(s.id, lang).catch(() => []);
     const hits = cards.filter((c) => sameNumber(String(c.number), d.number));
     if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`));
