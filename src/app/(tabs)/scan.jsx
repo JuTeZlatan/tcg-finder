@@ -153,6 +153,8 @@ export default function ScanScreen() {
     },
   }), [idle]);
   const [batch, setBatch] = useState([]);
+  // Modification d'une carte de la rafale (version choisie sous le bandeau ou dans la liste).
+  const patchRow = useCallback((key, p) => setBatch((b) => b.map((r) => (r.key === key ? { ...r, ...p } : r))), []);
 
   // Position de l'aperçu et du cadre à l'écran : la photo est recadrée sur la carte avant la lecture.
   const layout = useRef({ view: null, frame: null });
@@ -456,7 +458,7 @@ export default function ScanScreen() {
         )}
         <View style={{ width: '100%', gap: 10 }}>
           {batchMode && lastRow ? (
-            <LastScanned card={{ ...lastRow.candidates[lastRow.selected], twoChoices: lastRow.twoChoices }} count={batch.length} onPress={() => setState({ step: 'batch' })} />
+            <LastScanned row={lastRow} count={batch.length} onPress={() => setState({ step: 'batch' })} onChange={patchRow} />
           ) : null}
           {/* Rafale : ni déclencheur ni bouton de liste (la lecture est continue ; la liste s'ouvre en touchant la
               dernière carte scannée), l'état de la lecture descend tout en bas. */}
@@ -498,13 +500,45 @@ function OwnedBadge({ c }) {
 }
 
 // Rafale : bande en bas de l'écran avec la dernière carte ajoutée (image, nom, prix, langue).
-function LastScanned({ card, count, onPress }) {
+// Carte à plusieurs versions (normale, reverse, holo…) : choix directement sous le bandeau, sans ouvrir la liste.
+function LastScanned({ row, count, onPress, onChange }) {
+  const card = { ...row.candidates[row.selected], twoChoices: row.twoChoices };
   const tcg = getTcg(card.tcgId);
   const { priceSource } = useSettings().settings;
   const info = useAsync(async () => {
     const [full, fx] = await Promise.all([loadCard(tcg, card), getUsdToEur()]);
-    return averagePrice(full.prices, fx, { source: priceSource });
-  }, [card.tcgId, card.id, card.setId, card.lang, priceSource]);
+    return { prices: full.prices, fx };
+  }, [card.tcgId, card.id, card.setId, card.lang]);
+  const prices = info.data?.prices;
+  const priceOf = (finish) => (info.data ? averagePrice(prices, info.data.fx, { finish, source: priceSource }) : null);
+  const avg = priceOf(row.finish ?? null);
+  const finishes = prices ? finishesOf(prices) : [];
+  const pick = (f) => {
+    const stored = storedFinish(prices, f);
+    const p = priceOf(stored);
+    onChange(row.key, { finish: stored, finishName: stored ? finishLabel(prices, f) : null, price: p ? Math.round(p.value * 100) / 100 : null });
+  };
+  return (
+    <View style={{ gap: 6 }}>
+      <LastStrip card={card} count={count} onPress={onPress} price={info.loading ? '…' : avg ? formatPrice(avg.value, 'EUR') : '—'} />
+      {finishes.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.finishRow}>
+          {finishes.map((f) => {
+            const active = (row.finish ?? null) === storedFinish(prices, f);
+            return (
+              <Pressable key={f} onPress={() => pick(f)} hitSlop={4} style={[styles.finishChip, active && styles.finishChipActive]}>
+                <Text style={[styles.finishChipText, active && styles.finishChipTextActive]} numberOfLines={1}>{finishLabel(prices, f)}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
+function LastStrip({ card, count, onPress, price }) {
+  const tcg = getTcg(card.tcgId);
   return (
     <Pressable style={styles.strip} onPress={onPress}>
       {card.image ? <Image source={card.image} style={styles.stripImg} contentFit="cover" /> : <View style={styles.stripImg} />}
@@ -514,7 +548,7 @@ function LastScanned({ card, count, onPress }) {
         <OwnedBadge c={card} />
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
-        <Text style={styles.stripPrice}>{info.loading ? '…' : info.data ? formatPrice(info.data.value, 'EUR') : '—'}</Text>
+        <Text style={styles.stripPrice}>{price}</Text>
         <Text style={styles.stripLang}>{card.lang.toUpperCase()}</Text>
         {card.twoChoices ? <Text style={styles.stripCheck}>{t('À vérifier')}</Text> : null}
       </View>
@@ -891,6 +925,11 @@ const styles = StyleSheet.create({
   batchLink: { color: colors.accent, fontWeight: '700', fontSize: 13 },
   batchPrice: { color: colors.accent, fontWeight: '800' },
   strip: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, padding: 8, borderRadius: radius, backgroundColor: 'rgba(15,17,21,0.92)', borderWidth: 1, borderColor: colors.success },
+  finishRow: { gap: 8, paddingHorizontal: 16 },
+  finishChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(15,17,21,0.92)', borderWidth: 1, borderColor: colors.border },
+  finishChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  finishChipText: { color: colors.text, fontWeight: '700', fontSize: 13 },
+  finishChipTextActive: { color: '#1A1A1A' },
   stripImg: { width: 40, aspectRatio: 63 / 88, borderRadius: 4, backgroundColor: colors.surfaceAlt },
   stripName: { color: colors.text, fontWeight: '700' },
   stripMeta: { color: colors.muted, fontSize: 12 },
