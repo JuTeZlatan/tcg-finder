@@ -128,12 +128,31 @@ async function yugioh(d) {
   return [];
 }
 
+// Code d'extension imprimé sur les cartes Pokémon récentes (« SSP FR », « PRE EN ») → extension.
+const POKEMON_SET_CODES = {
+  SVI: 'sv01', PAL: 'sv02', OBF: 'sv03', MEW: 'sv03.5', PAR: 'sv04', PAF: 'sv04.5', TEF: 'sv05', TWM: 'sv06', SFA: 'sv06.5',
+  SCR: 'sv07', SSP: 'sv08', PRE: 'sv08.5', JTG: 'sv09', DRI: 'sv10', BLK: 'sv10.5b', WHT: 'sv10.5w', MEG: 'me01', PFL: 'me02',
+  ASC: 'me02.5', SSH: 'swsh1', RCL: 'swsh2', DAA: 'swsh3', CPA: 'swsh3.5', VIV: 'swsh4', SHF: 'swsh4.5', BST: 'swsh5',
+  CRE: 'swsh6', EVS: 'swsh7', CEL: 'cel25', FST: 'swsh8', BRS: 'swsh9', ASR: 'swsh10', PGO: 'swsh10.5', LOR: 'swsh11',
+  SIT: 'swsh12', CRZ: 'swsh12.5',
+};
+const pokemonSetCodes = (text) => [...new Set([...String(text).toUpperCase().matchAll(/\b([A-Z]{3})\b/g)]
+  .map((m) => POKEMON_SET_CODES[m[1]]).filter(Boolean))];
+
 async function pokemon(d, text, preferred, named = text) {
   const tcg = getTcg('pokemon');
   const lang = dataLang(tcg, preferred);
   const total = /^\d+$/.test(d.total) ? parseInt(d.total, 10) : null;
   const sameNumber = (a, b) => (/^\d+$/.test(a) && /^\d+$/.test(b) ? parseInt(a, 10) === parseInt(b, 10) : a.toUpperCase() === b.toUpperCase());
-  const sets = (await tcg.getSets(lang)).filter((s) => (total ? s.count === total : true)).slice(0, total ? 12 : 0);
+  const all = await tcg.getSets(lang);
+  // Extension lue (« SSP ») : cherchée d'abord, même si son total imprimé diffère du nombre de cartes connu.
+  const coded = pokemonSetCodes(named);
+  for (const s of all.filter((x) => coded.includes(x.id))) {
+    const cards = await tcg.getCards(s.id, lang).catch(() => []);
+    const hits = cards.filter((c) => sameNumber(String(c.number), d.number));
+    if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`));
+  }
+  const sets = all.filter((s) => (total ? s.count === total : true)).slice(0, total ? 12 : 0);
   const out = [];
   for (const s of sets) {
     const cards = await tcg.getCards(s.id, lang).catch(() => []);

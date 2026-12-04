@@ -82,7 +82,8 @@ export function detectCodes(rawText) {
 
   // Magic : code d'extension (au moins une lettre) • langue, + numéro de collection
   if (!isLorcana) {
-    const setLang = [...t.matchAll(/\b([A-Z0-9]{3,5})\s*[•.\-]\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT|PH)\b/g)]
+    // Pas au milieu d'un nom composé (« CHEF-DE-FER », « ROC-DE-FER » : « DE » n'y est pas la langue allemande).
+    const setLang = [...t.matchAll(/(?<![A-Z0-9]-)\b([A-Z0-9]{3,5})\s*[•.\-]\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT|PH)\b(?!-)/g)]
       .find((m) => /[A-Z]/.test(m[1]) && MAGIC_LANGS.has(m[2]));
     if (setLang) {
       const num =
