@@ -62,10 +62,8 @@ async function evaluate(first, fp, text, agree, visual) {
   return best;
 }
 const EMPTY_FRAMES = 2;
-const NAME_AFTER = 3; // rafale : carte vue sans code exploitable pendant 3 images → recherche par nom + illustration…
-const NAME_EVERY = 4; // … puis toutes les 4 images
-const GIVE_UP_FRAMES = 10; // carte restée 10 images sans atteindre 90 % : meilleur résultat ajouté « à vérifier »
-const MIN_KEEP = 0.6; // … s'il est au moins plausible (sinon on continue à chercher)
+const NAME_AFTER = 2; // rafale : carte vue sans code exploitable pendant 2 images → recherche par nom + illustration…
+const NAME_EVERY = 2; // … puis une image sur deux
 // Carte déjà ajoutée toujours dans le cadre : même code, ou même nom (code relu un peu différemment, autre version
 // trouvée d'une image à l'autre). Pour un 2e exemplaire, la carte est retirée du cadre puis représentée.
 const sameCard = (present, code, name) =>
@@ -246,12 +244,12 @@ export default function ScanScreen() {
   // Rafale : boucle de lecture tant que l'écran est affiché.
   // present : carte déjà ajoutée et toujours dans le cadre ({ code, name }) ;
   // pending : code en cours de lecture, pas encore assez sûr ({ code, agree : images d'accord }).
-  const memory = useRef({ pending: null, present: null, empty: 0, frames: 0, best: null, richest: null });
+  const memory = useRef({ pending: null, present: null, empty: 0, frames: 0, richest: null });
   const [look, setLook] = useState('none'); // none | card | added : retour visuel sur le cadre
   // Liste vidée (cartes supprimées du récapitulatif) : on repart de zéro, la carte encore devant la caméra sera relue.
   useEffect(() => {
     if (batch.length) return;
-    Object.assign(memory.current, { pending: null, present: null, frames: 0, best: null, richest: null });
+    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
   }, [batch.length]);
   const running = mode === 'batch' && auto && focused && ready && state.step === 'camera';
@@ -271,7 +269,7 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, best: null, richest: null, votes: null, texts: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null });
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else if (!hasCode && !readable) {
             // Ni code ni texte de carte lu (meuble, mur, carte trop loin) : aucune recherche, rien n'est ajouté. Une
@@ -284,14 +282,17 @@ export default function ScanScreen() {
             m.frames += 1; // images de cette carte (pas encore ajoutée)
             m.votes = addLanguageScores(m.votes, text); // indices de langue de cette carte
             m.texts = addText(m.texts, text);
-            if (!m.richest || text.length > m.richest.text.length) m.richest = { text, fp };
-            let first = hasCode ? await identify(text, cardLang, { codesOnly: true, votes: m.votes }) : { candidates: [] };
+            // Image la plus lisible (de préférence avec la carte repérée : son empreinte sert à comparer les illustrations).
+            if (!m.richest || (fp && !m.richest.fp) || (!!fp === !!m.richest.fp && text.length > m.richest.text.length)) m.richest = { text, fp };
+            // Textes des autres images de cette carte : le nom lu sur l'une confirme le code lu sur une autre.
+            const context = (m.texts || []).join('\n');
+            let first = hasCode ? await identify(text, cardLang, { codesOnly: true, votes: m.votes, context }) : { candidates: [] };
             let seen = { text, fp };
             // Aucun code exploitable : recherche par le nom puis comparaison des illustrations, sur l'image la plus
-            // lisible, toutes les quelques images (comme le mode une carte), pour une carte pas encore ajoutée.
-            if (LIVE && !m.present && !first.candidates.length && m.richest.fp && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
+            // lisible, une image sur deux, pour une carte pas encore ajoutée.
+            if (LIVE && !m.present && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
               seen = m.richest;
-              first = await identify(seen.text, cardLang, { votes: m.votes });
+              first = await identify(seen.text, cardLang, { votes: m.votes, context });
             }
             const code = codeOf(first);
             const agree = code && m.pending?.code === code ? m.pending.agree + 1 : 1;
@@ -309,25 +310,23 @@ export default function ScanScreen() {
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {
               setLook('added'); // même carte toujours dans le cadre (ou son code relu un peu différemment)
             } else {
-              // Meilleur résultat obtenu pour cette carte : si elle reste devant la caméra sans atteindre 90 %, il est
-              // ajouté « à vérifier » (avec ses autres possibilités) plutôt que jamais, comme en mode une carte.
               // Carte trouvée par l'image seule (aucun code lu) : retenue seulement si son nom est aussi lu sur la
               // carte filmée (les couleurs seules désignent souvent une mauvaise carte).
               const named = !!code || best.why !== 'image' || nameRead(best.name, [text, ...(m.texts || [])].join(' ')) >= 0.5;
-              if (named && (!m.best || confidence > m.best.confidence)) m.best = { result, confidence, code: cardCode };
+              // Ajout seulement à 95 % de certitude (jamais « à vérifier ») ; seule exception : deux versions de la
+              // même carte (même nom, illustration alternative) qu'aucune lecture ne départage, ajoutées avec le choix.
               // Une carte vient d'être ajoutée et le cadre n'a pas été vidé : une autre n'est ajoutée que si son code
               // est relu à l'identique sur 3 images de suite, et pas dans la seconde et demie qui suit l'ajout (la
               // carte ajoutée, encore devant la caméra, donne parfois un autre code ou une autre carte).
-              const sure = named && settle(confidence, result.tie, agreeCard)
+              const sure = named && (confidence >= SURE || (result.tie && confidence >= TWO_CHOICES))
                 && (!m.present || (!!code && agreeCard >= 3 && Date.now() - m.present.at > AFTER_ADD));
-              const giveUp = !m.present && m.frames >= GIVE_UP_FRAMES && m.best?.confidence >= MIN_KEEP;
-              if (sure || giveUp) {
-                const pick = sure ? { result, confidence, code: cardCode } : m.best;
+              if (sure) {
+                const pick = { result, confidence, code: cardCode };
                 const list = applyLanguage(pick.result.candidates, pickLanguage(m.votes));
                 const cardTexts = (m.texts || []).join(' ');
                 const cardVotes = m.votes;
                 const twoChoices = pick.confidence < SURE && list.length > 1;
-                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, best: null, richest: null, votes: null, texts: null });
+                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null });
                 const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
                 setBatch((rows) => [...rows, row]);
                 // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
@@ -340,7 +339,8 @@ export default function ScanScreen() {
                 feedback(list[0]);
                 setLook('added');
               } else {
-                m.pending = { code: cardCode, agree: agreeCard };
+                // (une carte trouvée par l'image seule, nom non lu, n'interrompt pas les images d'accord en cours)
+                if (named) m.pending = { code: cardCode, agree: agreeCard };
                 setLook('card'); // pas encore assez sûr : on continue à lire
               }
             }

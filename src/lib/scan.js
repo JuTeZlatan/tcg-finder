@@ -126,7 +126,7 @@ async function yugioh(d) {
   return [];
 }
 
-async function pokemon(d, text, preferred) {
+async function pokemon(d, text, preferred, named = text) {
   const tcg = getTcg('pokemon');
   const lang = dataLang(tcg, preferred);
   const total = /^\d+$/.test(d.total) ? parseInt(d.total, 10) : null;
@@ -141,7 +141,7 @@ async function pokemon(d, text, preferred) {
   }
   // Numéro introuvable par le total (ex. cartes secrètes) : recherche par nom + numéro.
   if (!out.length) {
-    for (const name of nameCandidates(text.split('\n')).slice(0, 2)) {
+    for (const name of nameCandidates(named.split('\n')).slice(0, 2)) {
       const res = await tcg.searchCards(name, lang).catch(() => []);
       for (const c of res.filter((c) => sameNumber(String(c.number), d.number))) out.push(cand('pokemon', lang, { ...c, setId: c.id.split('-')[0] }, 0.7, `${d.code} · ${name}`));
       if (out.length) break;
@@ -313,7 +313,10 @@ export const addLanguageScores = (total, text) => {
 
 // codesOnly : seulement par le code imprimé (rafale : pas de recherche par nom sur un décor sans carte).
 // votes : indices de langue cumulés sur les images précédentes de la même carte (voir addLanguageScores).
-export async function identify(text, preferredLang, { codesOnly = false, votes = null } = {}) {
+export async function identify(text, preferredLang, { codesOnly = false, votes = null, context = '' } = {}) {
+  // Nom de la carte cherché aussi dans les autres images de la même carte (`context`, rafale) : code lu sur une image,
+  // nom sur une autre.
+  const named = context ? `${text}\n${context}` : text;
   const detections = detectCodes(text);
   // Langue de la carte scannée (lue sur la carte), à défaut celle choisie dans l'appli.
   const printed = pickLanguage(votes || languageScores(text));
@@ -321,7 +324,7 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   let candidates = [];
   for (const d of detections) {
     try {
-      candidates.push(...(await BY_GAME[d.game](d, text, preferredLang)));
+      candidates.push(...(await BY_GAME[d.game](d, text, preferredLang, named)));
     } catch {
       // source indisponible : on continue avec les autres détections
     }
@@ -330,6 +333,10 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   // Même format que Pokémon (« 025/198 ») : plusieurs jeux possibles, départagés par le nom (voir plus bas).
   for (const id of BY_NUMBER_GAMES) {
     if (!candidates.some((c) => c.tcgId === id)) candidates.push(...(await byNumberTotal(id, text, preferredLang).catch(() => [])));
+  }
+  // Nom lu sur une autre image de la même carte (rafale) : compte comme s'il était lu sur celle-ci.
+  if (context) {
+    for (const c of candidates) c.score += 0.1 * Math.max(0, nameScore(c.name, named) - nameScore(c.name, text));
   }
   if (!candidates.length && !codesOnly) {
     candidates = await byName(text, preferredLang);
@@ -360,8 +367,8 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   // Code commun à plusieurs jeux (« 025/198 » : Pokémon, Riftbound, Star Wars, Naruto ; « P-003 » : One Piece,
   // Dragon Ball) sans le nom de la carte lu : jamais sûr (pas d'ajout automatique), on continue à lire jusqu'au nom
   // ou à une illustration nettement reconnue.
-  const rated = rate(list, text);
-  if (new Set(list.map((c) => c.tcgId)).size > 1 && list[0] && nameRead(list[0].name, text) < 0.5) {
+  const rated = rate(list, named);
+  if (new Set(list.map((c) => c.tcgId)).size > 1 && list[0] && nameRead(list[0].name, named) < 0.5) {
     rated.confidence = Math.min(rated.confidence, AMBIGUOUS);
   }
   return { printed, detections, candidates: list, ...rated };
