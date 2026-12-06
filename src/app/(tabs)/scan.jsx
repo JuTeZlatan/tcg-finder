@@ -51,13 +51,21 @@ async function evaluate(first, fp, text, agree, visual) {
   }
   if (visual?.length && best.confidence < SURE) {
     const byImage = fromImage(visual, text);
-    const top = best.result.candidates?.[0];
-    const same = top && byImage.candidates[0] && top.tcgId === byImage.candidates[0].tcgId && top.id === byImage.candidates[0].id;
-    if (same) best = { result: best.result, confidence: Math.min(0.995, Math.max(best.confidence, byImage.confidence) + 0.03) };
-    // (une carte trouvée par son code complet, extension comprise, n'est pas remplacée par une ressemblance d'image)
-    else if (byImage.confidence > best.confidence && !top?.setRead) {
+    const seen = byImage.candidates[0];
+    const list = best.result.candidates || [];
+    const at = seen ? list.findIndex((c) => c.tcgId === seen.tcgId && c.id === seen.id) : -1;
+    if (at >= 0) {
+      // L'illustration désigne une des cartes qui portent le code lu (« 224/182 » : Ariane ou Tutankafer-ex) : elle
+      // départage, et passe en tête.
+      const candidates = at ? [list[at], ...list.filter((_, i) => i !== at)] : list;
+      best = { result: { ...best.result, candidates, tie: false }, confidence: Math.min(0.995, Math.max(best.confidence, byImage.confidence) + 0.03) };
+    } else if (!first.detections?.length && byImage.confidence > best.confidence) {
+      // Aucun code lu (recherche par le nom au mieux) : la carte reconnue par l'image, retenue seulement si son nom
+      // est aussi lu (voir la rafale).
+      // Un code lu n'est jamais remplacé par une carte qui ne le porte pas (ex. Balbuto de Pierre 083 pour 224/182) :
+      // les lectures de ce code ne sont pas des preuves pour elle.
       await withImages(byImage.candidates);
-      best = { result: byImage, confidence: agreed(byImage, agree) };
+      best = { result: byImage, confidence: byImage.confidence };
     }
   }
   return best;
