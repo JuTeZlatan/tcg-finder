@@ -590,4 +590,5 @@ export default {
   "Flash": "Blitz",
   "Cartes une par une, code en bas bien net.": "Karten einzeln, Code unten gut lesbar.",
   "Carte bien éclairée, code en bas net, puis le bouton.": "Karte gut beleuchtet, Code unten scharf, dann die Taste.",
+  "Quelle version ?": "Welche Version?",
 };

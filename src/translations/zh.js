@@ -590,4 +590,5 @@ export default {
   "Flash": "闪光灯",
   "Cartes une par une, code en bas bien net.": "逐张展示卡牌，底部编号保持清晰。",
   "Carte bien éclairée, code en bas net, puis le bouton.": "卡牌光线充足、底部编号清晰，然后按下按钮。",
+  "Quelle version ?": "哪个版本？",
 };

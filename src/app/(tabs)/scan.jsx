@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
-import { ActivityIndicator, Alert, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import CardImage from '../../components/CardImage';
@@ -264,7 +264,11 @@ export default function ScanScreen() {
     Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null, counts: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
   }, [batch.length]);
-  const running = mode === 'batch' && focused && ready && state.step === 'camera';
+  // Carte ajoutée en plusieurs versions (normale, foil, reverse…) : la lecture s'arrête le temps de choisir la version.
+  const [asking, setAsking] = useState(null); // clé de la ligne dont on demande la version
+  const askRow = asking ? batch.find((r) => r.key === asking) : null;
+  const closeSheet = useCallback(() => setAsking(null), []);
+  const running = mode === 'batch' && focused && ready && state.step === 'camera' && !askRow;
   useEffect(() => {
     if (!running) return undefined;
     let stop = false;
@@ -346,6 +350,7 @@ export default function ScanScreen() {
                 Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
                 const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
                 setBatch((rows) => [...rows, row]);
+                setAsking(row.key); // fenêtre du choix de la version (fermée seule si la carte n'en a qu'une)
                 // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
                 confirmLanguage(list[0], cardTexts, cardVotes).then((lang) => {
                   if (!lang || lang === list[0].lang) return;
@@ -463,7 +468,8 @@ export default function ScanScreen() {
           </View>
         )}
         <View style={{ width: '100%', gap: 10 }}>
-          {batchMode && lastRow ? (
+          {batchMode && askRow ? <VersionSheet row={askRow} onChange={patchRow} onClose={closeSheet} /> : null}
+          {batchMode && lastRow && !askRow ? (
             <LastScanned row={lastRow} count={batch.length} onPress={() => setState({ step: 'batch' })} onChange={patchRow} />
           ) : null}
           {/* Rafale : ni déclencheur ni bouton de liste (la lecture est continue ; la liste s'ouvre en touchant la
@@ -507,7 +513,8 @@ function OwnedBadge({ c }) {
 
 // Rafale : bande en bas de l'écran avec la dernière carte ajoutée (image, nom, prix, langue).
 // Carte à plusieurs versions (normale, reverse, holo…) : choix directement sous le bandeau, sans ouvrir la liste.
-function LastScanned({ row, count, onPress, onChange }) {
+// Versions (normale, foil, reverse…) d'une carte de la rafale, avec le prix de chacune ; pick(f) l'enregistre sur la ligne.
+function useRowVersions(row, onChange) {
   const card = { ...row.candidates[row.selected], twoChoices: row.twoChoices };
   const tcg = getTcg(card.tcgId);
   const { priceSource } = useSettings().settings;
@@ -517,13 +524,65 @@ function LastScanned({ row, count, onPress, onChange }) {
   }, [card.tcgId, card.id, card.setId, card.lang]);
   const prices = info.data?.prices;
   const priceOf = (finish) => (info.data ? averagePrice(prices, info.data.fx, { finish, source: priceSource }) : null);
-  const avg = priceOf(row.finish ?? null);
   const finishes = prices ? finishesOf(prices) : [];
   const pick = (f) => {
     const stored = storedFinish(prices, f);
     const p = priceOf(stored);
     onChange(row.key, { finish: stored, finishName: stored ? finishLabel(prices, f) : null, price: p ? Math.round(p.value * 100) / 100 : null });
   };
+  return { card, info, prices, priceOf, finishes, pick };
+}
+
+// Rafale : carte ajoutée qui existe en plusieurs versions → fenêtre montant du bas, la lecture attend le choix.
+// Une seule version (ou prix introuvables) : fermée d'elle-même, la lecture reprend aussitôt.
+const SHEET_WAIT = 6000; // prix toujours en chargement après ce délai : on n'attend plus (version modifiable dans la liste)
+function VersionSheet({ row, onChange, onClose }) {
+  const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
+  const many = finishes.length > 1;
+  const done = !info.loading && !many;
+  useEffect(() => {
+    if (done) onClose();
+  }, [done, onClose]);
+  useEffect(() => {
+    const timer = setTimeout(() => { if (!many) onClose(); }, SHEET_WAIT);
+    return () => clearTimeout(timer);
+  }, [many, onClose]);
+  const [rise] = useState(() => new Animated.Value(0));
+  const [lift] = useState(() => rise.interpolate({ inputRange: [0, 1], outputRange: [120, 0] }));
+  useEffect(() => {
+    if (many) Animated.timing(rise, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+  }, [many, rise]);
+  if (!many) return null;
+  const choose = (f) => {
+    pick(f);
+    onClose();
+  };
+  return (
+    <Animated.View style={[styles.sheet, { opacity: rise, transform: [{ translateY: lift }] }]}>
+      <View style={styles.sheetHead}>
+        {card.image ? <Image source={card.image} style={styles.stripImg} contentFit="cover" /> : <View style={styles.stripImg} />}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={styles.sheetTitle}>{t('Quelle version ?')}</Text>
+          <Text style={styles.stripName} numberOfLines={1}>{card.name}</Text>
+          <Text style={styles.stripMeta} numberOfLines={1}>{getTcg(card.tcgId)?.name} · {card.number}</Text>
+        </View>
+      </View>
+      {finishes.map((f) => {
+        const p = priceOf(storedFinish(prices, f));
+        return (
+          <Pressable key={f} onPress={() => choose(f)} style={({ pressed }) => [styles.sheetBtn, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.sheetBtnText} numberOfLines={1}>{finishLabel(prices, f)}</Text>
+            <Text style={styles.stripPrice}>{p ? formatPrice(p.value, 'EUR') : '—'}</Text>
+          </Pressable>
+        );
+      })}
+    </Animated.View>
+  );
+}
+
+function LastScanned({ row, count, onPress, onChange }) {
+  const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
+  const avg = priceOf(row.finish ?? null);
   return (
     <View style={{ gap: 6 }}>
       <LastStrip card={card} count={count} onPress={onPress} price={info.loading ? '…' : avg ? formatPrice(avg.value, 'EUR') : '—'} />
@@ -940,6 +999,11 @@ const styles = StyleSheet.create({
   stripName: { color: colors.text, fontWeight: '700' },
   stripMeta: { color: colors.muted, fontSize: 12 },
   stripPrice: { color: colors.accent, fontWeight: '800' },
+  sheet: { marginHorizontal: 12, padding: 14, gap: 10, borderRadius: radius, backgroundColor: 'rgba(15,17,21,0.97)', borderWidth: 1, borderColor: colors.accent },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sheetTitle: { color: colors.accent, fontWeight: '800', fontSize: 17 },
+  sheetBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingVertical: 14, borderRadius: radius, backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border },
+  sheetBtnText: { color: colors.text, fontWeight: '700', fontSize: 16, flexShrink: 1 },
   ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ownedText: { color: colors.success, fontWeight: '700', fontSize: 12, flexShrink: 1 },
   stripLang: { color: colors.muted, fontWeight: '700', fontSize: 11, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 5 },

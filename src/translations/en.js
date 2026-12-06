@@ -590,4 +590,5 @@ export default {
   "Flash": "Flash",
   "Cartes une par une, code en bas bien net.": "Cards one at a time, code at the bottom in focus.",
   "Carte bien éclairée, code en bas net, puis le bouton.": "Card well lit, code at the bottom in focus, then the button.",
+  "Quelle version ?": "Which version?",
 };
