@@ -4,12 +4,14 @@
 // 2. vérifie que chaque extension est complète dans chaque langue : aucun numéro ne doit manquer entre 1 et le total
 //    imprimé (« 001/221 ») ou la fin de la suite de numéros (OP09-001 → OP09-119) ; un numéro absent d'une langue est
 //    repris de la même extension dans une autre langue (l'anglais d'abord) ;
-// 3. publie un rapport des manques restants (report.json) et l'écrit dans le résumé GitHub Actions,
+// 3. vérifie, pour chaque jeu, que chaque carte sortie dans l'année et vendue sur TCGplayer (nouvelle extension,
+//    coffret, promo exclusive, collection McDonald's…) est bien dans les données : sinon, elle est signalée ;
+// 4. publie un rapport des manques restants (report.json) et l'écrit dans le résumé GitHub Actions,
 //    avec l'évolution par rapport à la veille.
 // Les images TCGplayer absentes sont déjà remplacées à l'écriture de chaque jeu (lib.mjs, repairImages) et les images
 // Pokémon dans pipeline/pokemon.mjs (images.json).
 import { readFile, appendFile } from 'node:fs/promises';
-import { fileId, previousJSON, writeJSON } from './lib.mjs';
+import { fileId, previousJSON, writeJSON, tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts, sleep, releasedWithin, groupDate } from './lib.mjs';
 
 const GAMES = ['onepiece', 'lorcana', 'riftbound', 'dbsfw', 'dbsmasters', 'swu', 'cyberpunk', 'naruto'];
 const LANG_ORDER = ['en', 'fr', 'de', 'it', 'es', 'ja', 'zh', 'ko'];
@@ -284,9 +286,58 @@ export async function audit(outDir) {
       missing: {}, setsCompleted: r.added, incompleteSets: r.incomplete,
     }]));
   }
+  report.releases = await releasesCheck(outDir).catch((e) => ({ error: e.message }));
   await writeJSON(`${outDir}/report.json`, report);
   await summary(report, await previousJSON('report.json'));
   return report;
+}
+
+// ---------- Sorties de l'année : rien de ce qui se vend ne doit manquer ----------
+// TCGplayer liste vite chaque nouveauté (extension, coffret, promo de magasin, cartes exclusives d'un bundle…). Chaque
+// carte numérotée d'un groupe TCGplayer de l'année doit être reprise par au moins une carte publiée (lien produit ou
+// identifiant `tcg<produit>`). Les manques sont signalés par extension TCGplayer dans le rapport du jour.
+const RELEASE_DAYS = 365;
+const CATEGORIES = {
+  onepiece: [68], riftbound: [89], lorcana: ['lorcana'], dbsfw: [80], dbsmasters: [27], swu: [79], cyberpunk: [92], pokemon: [3],
+};
+async function referencedProducts(outDir, game) {
+  const ids = new Set();
+  const take = (text) => {
+    for (const m of text.matchAll(/tcgplayer\.com\/product\/(\d+)|"tcg(\d+)"|"tcgplayer":(\d+)/g)) ids.add(Number(m[1] || m[2] || m[3]));
+  };
+  if (game === 'pokemon') {
+    const intl = await readJSON(`${outDir}/pokemon/tcgplayer.json`).catch(() => ({}));
+    for (const v of Object.values(intl)) ids.add(Number(v[0]));
+    const versions = await readJSON(`${outDir}/pokemon/tcgplayer-versions.json`).catch(() => ({}));
+    for (const list of Object.values(versions)) for (const v of list) ids.add(Number(v[0]));
+    take(await readFile(`${outDir}/pokemon/completions.json`, 'utf8').catch(() => ''));
+    return ids;
+  }
+  const langs = await loadGame(outDir, game);
+  for (const { files } of Object.values(langs)) for (const cards of files.values()) take(JSON.stringify(cards));
+  return ids;
+}
+async function releasesCheck(outDir) {
+  const out = {};
+  for (const [game, cats] of Object.entries(CATEGORIES)) {
+    const referenced = await referencedProducts(outDir, game);
+    if (!referenced.size) continue; // jeu non collecté aujourd'hui
+    const missing = [];
+    for (const c of cats) {
+      const categoryId = typeof c === 'number' ? c : await tcgcsvCategoryId(c);
+      for (const g of await tcgcsvGroups(categoryId)) {
+        if (!releasedWithin(g, RELEASE_DAYS)) continue;
+        const products = (await tcgcsvGroupProducts(categoryId, g.groupId).catch(() => [])).filter((x) => x.number);
+        await sleep(40);
+        const absent = products.filter((x) => !referenced.has(x.productId));
+        if (absent.length) missing.push({ group: g.name, date: groupDate(g), absent: absent.length, of: products.length, examples: absent.slice(0, 5).map((x) => `${x.number} ${x.name}`) });
+      }
+    }
+    out[game] = missing;
+    const n = missing.reduce((a, m) => a + m.absent, 0);
+    console.log(`  ${game} : sorties de l'année ${n ? `— ${n} carte(s) vendue(s) sur TCGplayer absente(s) des données` : 'toutes présentes'}`);
+  }
+  return out;
 }
 
 // Résumé lisible dans l'onglet « Actions » de GitHub (ou dans la console en local).
@@ -308,6 +359,11 @@ async function summary(report, previous) {
     if (details.length > 80) lines.push(`- … et ${details.length - 80} autres (détail complet dans report.json)`);
   }
   else lines.push('', 'Toutes les extensions contrôlées sont complètes.');
+  const releases = Object.entries(report.releases || {}).filter(([, list]) => Array.isArray(list) && list.length);
+  if (releases.length) {
+    lines.push('', "### Sorties de l'année absentes des données (vendues sur TCGplayer)");
+    for (const [game, list] of releases) for (const m of list) lines.push(`- ${game} · ${m.group} (${m.date}) : ${m.absent}/${m.of} carte(s) absente(s) — ${m.examples.join(', ')}`);
+  } else if (report.releases && !report.releases.error) lines.push('', "Sorties de l'année : toutes les cartes vendues sur TCGplayer sont présentes.");
   const text = `${lines.join('\n')}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
   else console.log(text);

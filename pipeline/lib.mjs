@@ -229,6 +229,11 @@ const logGap = (a, b) => Math.abs(Math.log(a / b));
 // On accepte alors un écart de prix 2,5 fois plus grand avant de rejeter une association.
 export const RECENT_DAYS = 40;
 export const RECENT_TOLERANCE = 2.5;
+// Date de sortie réelle d'un groupe TCGplayer (« 2026-11-06T00:00:00 ») : TCGCSV donne la date du jour, à la seconde
+// (« 2026-12-06T20:00:04.91Z »), aux groupes sans date (anciens blisters, coffrets…), qui ne sont pas des nouveautés.
+export const groupDate = (g) => (/T00:00:00$/.test(g?.publishedOn || '') ? g.publishedOn.slice(0, 10) : null);
+export const releasedWithin = (g, days) => { const d = groupDate(g); return !!d && Date.now() - Date.parse(d) < days * 864e5; };
+
 export const isRecent = (date) => !!date && Date.now() - Date.parse(date) < RECENT_DAYS * 86400000;
 
 // Associe des cartes à des produits d'un autre catalogue quand il n'existe pas d'identifiant commun.
@@ -388,7 +393,9 @@ export function tcgplayerBlock(entries, url) {
 
 // ---------- Variantes connues seulement de TCGplayer ----------
 // Les catalogues officiels ne listent pas tout ce qui se vend : avant-premières, promos de tournoi, SP, cartes
-// numérotées, signées… Chaque produit TCGplayer avec un prix qu'aucune carte ne référence devient une carte :
+// numérotées, signées, cartes exclusives d'un coffret… Chaque carte TCGplayer (produit numéroté) qu'aucune carte ne
+// référence devient une carte, même sans prix encore (une carte qui vient de sortir n'a souvent pas de prix de marché
+// pendant plusieurs jours : elle doit pouvoir être ajoutée à la collection dès sa sortie) :
 // `makeCard(product, group)` la construit (souvent à partir de la carte de base de même numéro), puis elle rejoint
 // l'extension reliée à son groupe TCGplayer (`set.tcgGroupId`), ou une nouvelle extension à son nom.
 // Renvoie les cartes ajoutées par extension, pour leur associer ensuite un prix Cardmarket.
@@ -402,10 +409,11 @@ export function addTcgplayerVariants({ sets, products, groups, makeCard, setIdPr
   const bySetGroup = new Map(sets.filter((s) => s.tcgGroupId).map((s) => [s.tcgGroupId, s]));
   const added = new Map(); // set → [{ card, product }]
   for (const p of products) {
-    if (!p.number || linked.has(p.productId) || !tcgplayerRef(p.prices)) continue;
+    if (!p.number || linked.has(p.productId)) continue;
     const g = groups.get(p.groupId);
     const card = makeCard(p, g);
     if (!card) continue;
+    card.prices = (card.prices || []).filter(Boolean); // pas encore de prix : aucun bloc vide
     let set = bySetGroup.get(p.groupId);
     if (!set) {
       const date = g?.publishedOn?.slice(0, 10) || '';
@@ -442,8 +450,10 @@ export async function addSetImages(sets, categoryId) {
   }
 }
 
-// Mention entre parenthèses d'un produit TCGplayer (« Rebecca (Championship 2024) » → « (Championship 2024) »).
-export const productTag = (name) => name.match(/\s*(\(.*\))\s*$/)?.[1];
+// Mention entre parenthèses d'un produit TCGplayer (« Rebecca (Championship 2024) » → « (Championship 2024) »), avec
+// celle entre crochets qui la suit (« Koby (Online Regional 2023) [Winner] » : Participant, Finaliste et Gagnant sont
+// trois cartes différentes, à ne pas confondre sous le même nom).
+export const productTag = (name) => name.match(/\s*((?:\([^)]*\)\s*)+(?:\[[^\]]*\]\s*)*|(?:\[[^\]]*\]\s*)+)$/)?.[1]?.trim();
 
 // ---------- Écriture d'un jeu : sets.json, sets/<id>.json, search.json ----------
 // Un produit TCGplayer ne correspond qu'à une carte. Les sources le relient parfois aussi à une promo de même nom

@@ -6,7 +6,7 @@
 // Format : { [id]: [productId, [[finition, marché, plus bas], …]] }
 import {
   getJSON, getText, sleep, writeJSON, similarity, normName, tcgcsvGroups, tcgcsvGroupProducts, productTag, groupImage,
-  loadCardmarket, cardmarketRef, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts,
+  loadCardmarket, cardmarketRef, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
 } from './lib.mjs';
 import { officialImages } from './pokemonOfficial.mjs';
 
@@ -227,14 +227,15 @@ function matchVersions(sets, byGroup, linked) {
   for (const { group, byNumber } of byGroup.values()) {
     for (const list of byNumber.values()) {
       for (const p of list) {
-        if (linked.has(p.productId) || !p.prices.some((x) => x.marketPrice) || !p.total) continue;
+        // Même sans prix de marché encore (version qui vient de sortir) : elle doit pouvoir être ajoutée dès sa sortie.
+        if (linked.has(p.productId) || !p.total) continue;
         const [num] = p.number.split('/');
         const candidates = cardsByKey.get(`${normNum(num)}|${normNum(String(p.total).replace(/^[A-Z]+/i, ''))}`) || [];
         // « Junk Arm - 87/102 (League Promo) » → « Junk Arm »
         const name = p.name.replace(/\s*\(.*$/, '').replace(/\s+-\s+.*$/, '');
         const best = candidates.map((c) => ({ c, sim: similarity(name, c.name) })).sort((a, b) => b.sim - a.sim)[0];
         if (!best || best.sim < 0.6) continue;
-        const tag = productTag(p.name)?.replace(/^\(|\)$/g, '');
+        const tag = productTag(p.name)?.replace(/[()[\]]/g, '').replace(/\s+/g, ' ').trim();
         (out[best.c.id] ||= []).push([p.productId, tag ? `${tag} · ${group.name}` : group.name, p.prices.map((x) => [x.subTypeName, x.marketPrice ?? null, x.lowPrice ?? null])]);
         n++;
       }
@@ -327,6 +328,17 @@ function tcgplayerCard(tcgplayer, lang, setId, n, dexOfName, official) {
   };
 }
 
+// Extensions récentes que TCGdex n'a pas encore (collection McDonald's 2026, coffrets, promos…) : groupes TCGplayer de
+// l'année reliés à aucune extension TCGdex, avec au moins 3 cartes numérotées. Reprises de TCGplayer (nom anglais,
+// photo, prix) pour être dans l'appli dès leur sortie ; remplacées d'elles-mêmes quand TCGdex les ajoute (groupe relié).
+const NEW_SET_DAYS = 365;
+function unknownGroups(res) {
+  const linked = new Set(Object.values(res.groupOfSet).map(Number));
+  return [...res.catalog.values()].filter(({ group, byNumber }) => !linked.has(Number(group.groupId))
+    && releasedWithin(group, NEW_SET_DAYS)
+    && [...byNumber.values()].flat().length >= 3);
+}
+
 async function completeness(byLang, knownSets, tcgplayer) {
   // Nom anglais (ou japonais…) d'une espèce → n° du Pokédex national, pour les cartes reprises de TCGplayer.
   const speciesCsv = await getText('https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon_species_names.csv').catch(() => '');
@@ -388,7 +400,35 @@ async function completeness(byLang, knownSets, tcgplayer) {
     report[lang] = { added, incomplete, withheld };
     console.log(`  pokemon/${lang} : ${added} carte(s) manquante(s) reprises d'une autre langue, ${incomplete.length} extension(s) encore incomplète(s)`);
   }
-  return { completions, report };
+  // Extensions inconnues de TCGdex : leurs cartes dans chaque langue du même catalogue TCGplayer.
+  const extraSets = { intl: [], ja: [] };
+  for (const key of ['intl', 'ja']) {
+    const res = tcgplayer?.[key];
+    if (!res) continue;
+    for (const { group, byNumber } of unknownGroups(res)) {
+      const setId = `tcg-${group.groupId}`;
+      const products = [...byNumber.values()].flat();
+      const cards = products.map((p) => {
+        const name = p.name.replace(/\s*-\s*[A-Z]*\d+\/\S+$/, '').trim();
+        const type = p.extendedData?.find((e) => e.name === 'CardType')?.value || '';
+        const category = /^trainer/i.test(type) ? 'Trainer' : /energy/i.test(type) ? 'Energy' : 'Pokemon';
+        const dex = category === 'Pokemon' ? dexOfName(name.replace(/\s*\(.*\)\s*$/, '')) : null;
+        return {
+          id: `tcg${p.productId}`, set: setId, localId: String(p.number).split('/')[0], name, tcgplayer: p.productId,
+          prices: p.prices.map((x) => [x.subTypeName, x.marketPrice ?? null, x.lowPrice ?? null]), dexId: dex ? [dex] : [], category,
+          details: (p.extendedData || []).filter((e) => ['Rarity', 'CardType', 'HP', 'Stage', 'Weakness', 'Retreat Cost'].includes(e.name) && e.value !== 'None').map((e) => [e.displayName, e.value]),
+          texts: (p.extendedData || []).filter((e) => /^(Attack \d|Ability|Description)$/.test(e.name))
+            .map((e) => e.value.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '')),
+        };
+      });
+      const total = Number(String(products.find((x) => x.total)?.total || '').replace(/^[A-Z]+/i, '')) || cards.length;
+      extraSets[key].push({ id: setId, name: group.name, code: group.abbreviation || null, date: groupDate(group), count: total });
+      const langs = key === 'intl' ? Object.keys(byLang).filter((l) => l !== 'ja' && l !== 'zh') : ['ja'];
+      for (const lang of langs) (completions[lang] ||= {})[setId] = cards;
+    }
+    console.log(`  pokemon/${key} : ${extraSets[key].length} extension(s) récente(s) encore absente(s) de TCGdex reprise(s) de TCGplayer : ${extraSets[key].map((x) => x.name).join(', ')}`);
+  }
+  return { completions, report, extraSets };
 }
 
 // Historique des prix (history/pokemon/<intl|ja>/<extension>.json) : TCGplayer « marché » de la version de base
@@ -444,8 +484,21 @@ export async function build(outDir) {
     zhCards.push(...(full?.cards || []));
     await sleep(40);
   }
+  // Chinois simplifié (Chine continentale) : extensions souvent propres à la Chine, réunies au chinois dans l'appli.
+  // Seulement celles dont TCGdex a les cartes (beaucoup ne sont encore que des noms) : ajoutées dès qu'elles en ont.
+  const twIds = new Set(Object.keys(zhCounts));
+  const zhcn = [];
+  for (const s of (await getJSON(`${TCGDEX}/zh-cn/sets`).catch(() => [])) || []) {
+    if (twIds.has(s.id)) continue;
+    const full = await getJSON(`${TCGDEX}/zh-cn/sets/${encodeURIComponent(s.id)}`).catch(() => null);
+    if (!full?.cards?.length) continue;
+    zhcn.push(s.id);
+    if (full.releaseDate) zhDates[s.id] = full.releaseDate;
+    await sleep(40);
+  }
+  console.log(`  pokemon zh : ${zhcn.length} extensions de Chine continentale ajoutées au chinois`);
   const jaDates = Object.fromEntries(jaSets.filter((s) => s.releaseDate).map((s) => [s.id, s.releaseDate]));
-  await writeJSON(`${outDir}/pokemon/setdates.json`, { ja: jaDates, zh: zhDates });
+  await writeJSON(`${outDir}/pokemon/setdates.json`, { ja: jaDates, zh: zhDates, zhcn });
 
   // Complétude des extensions, dans chaque langue.
   const shown = new Set(intlSets.map((s) => s.id));
@@ -458,6 +511,7 @@ export async function build(outDir) {
     intl: { catalog: intlCatalog, groupOfSet: intl.groupOfSet }, ja: { catalog: jaCatalog, groupOfSet: ja.groupOfSet },
   });
   await writeJSON(`${outDir}/pokemon/completions.json`, done.completions);
+  await writeJSON(`${outDir}/pokemon/extra-sets.json`, done.extraSets);
   await writeJSON(`${outDir}/pokemon/completeness.json`, done.report);
   // Extensions publiées (connues) : toutes sauf celles mises en attente ; masquées par l'appli (pokemon/withheld.json).
   const withheld = Object.fromEntries(Object.entries(done.report).map(([l, r]) => [l, r.withheld]));

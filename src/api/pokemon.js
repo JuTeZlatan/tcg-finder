@@ -11,7 +11,30 @@ import { historyFile } from '../lib/priceHistory';
 
 // Chinois : édition traditionnelle (la plus complète chez TCGdex, avec images).
 const TCGDEX_LANG = { zh: 'zh-tw' };
-const base = (lang) => `https://api.tcgdex.net/v2/${TCGDEX_LANG[lang] || lang}`;
+// Chinois : cartes de Taïwan et Hong Kong (chinois traditionnel) et de Chine continentale (chinois simplifié), dont
+// les extensions sont souvent propres à la Chine (« 横空出世 »…) : les deux catalogues TCGdex, réunis.
+// `id` (extension ou carte) : extension seulement en chinois simplifié → catalogue zh-cn.
+const CN_ONLY = new Set();
+const base = (lang, id) => {
+  const set = id && (CN_ONLY.has(id) ? id : id.slice(0, id.lastIndexOf('-')));
+  return `https://api.tcgdex.net/v2/${lang === 'zh' && set && CN_ONLY.has(set) ? 'zh-cn' : TCGDEX_LANG[lang] || lang}`;
+};
+const ZH_CN = 'https://api.tcgdex.net/v2/zh-cn';
+// Extensions du chinois simplifié absentes du chinois traditionnel et dont TCGdex a les cartes (liste contrôlée chaque
+// jour par la collecte : pokemon/setdates.json → zhcn), une fois par session.
+const cnOnly = memo(async () => {
+  const [ids, cn] = await Promise.all([asianSetDates().then((d) => new Set(d?.zhcn || [])), getJSON(`${ZH_CN}/sets`).catch(() => [])]);
+  const only = (cn || []).filter((x) => ids.has(x.id));
+  for (const x of only) CN_ONLY.add(x.id);
+  return only;
+});
+// Recherche dans les deux catalogues chinois (le simplifié seulement pour ses extensions propres).
+async function zhJoin(lang, path, first) {
+  if (lang !== 'zh') return first;
+  await cnOnly();
+  const more = (await getJSON(`${ZH_CN}${path}`, { allowMissing: true }).catch(() => null)) || [];
+  return [...(first || []), ...more.filter((c) => CN_ONLY.has(c.id.slice(0, c.id.lastIndexOf('-'))))];
+}
 const img = (url, quality = 'low') => (url ? `${url}/${quality}.webp` : null);
 // Image TCGdex, sinon photo TCGplayer de la même carte (beaucoup d'extensions récentes, japonaises et chinoises n'ont pas d'image TCGdex).
 const tcgplayerImage = (entry, size) => (entry ? `https://tcgplayer-cdn.tcgplayer.com/product/${entry[0]}_${size}.jpg` : null);
@@ -85,6 +108,16 @@ const TCGPLAYER_FILE = { fr: 'tcgplayer', en: 'tcgplayer', de: 'tcgplayer', it: 
 // Cartes absentes d'une extension dans une langue chez TCGdex, reprises de la même extension dans une autre langue
 // (pokemon/completions.json, contrôlé chaque jour) : chaque extension est complète.
 const completions = memo(async () => loadData('pokemon/completions.json', async () => ({})).catch(() => ({})));
+// Extensions récentes que TCGdex n'a pas encore (collection McDonald's 2026…), reprises de TCGplayer par la collecte :
+// { intl: [{ id: 'tcg-<groupe>', name, date, count }], ja: […] } ; leurs cartes sont dans completions.json.
+const extraSets = memo(async () => loadData('pokemon/extra-sets.json', async () => ({})).catch(() => ({})));
+const extraOf = async (lang) => (await extraSets())?.[lang === 'ja' ? 'ja' : lang === 'zh' ? 'zh' : 'intl'] || [];
+// Contenu d'une extension : TCGdex, ou cartes reprises de TCGplayer pour une extension qu'il n'a pas encore.
+async function setDetail(setId, lang) {
+  if (setId.startsWith('tcg-')) return { id: setId, cards: [] };
+  if (lang === 'zh') await cnOnly();
+  return getJSON(`${base(lang, setId)}/sets/${encodeURIComponent(setId)}`);
+}
 // Nouvelles extensions encore incomplètes (masquées jusqu'à ce qu'elles le soient) : langue → identifiants.
 const withheldSets = memo(async () => loadData('pokemon/withheld.json', async () => ({})).catch(() => ({})));
 const withCompletions = async (set, lang) => {
@@ -164,6 +197,8 @@ const PRINTING_NAMES = { '1st Edition Holofoil': '1re édition', '1st Edition': 
 function versionsBlock(list) {
   const items = (list || []).flatMap(([productId, label, entries]) => {
     const priced = entries.filter(([, m, low]) => num(m) || num(low));
+    // Version qui vient de sortir, sans prix encore : proposée quand même (prix « — »), jamais cachée.
+    if (!priced.length) return [{ label: 'market', variant: `v${productId}`, name: label, value: null, currency: 'USD' }];
     return priced.map(([sub, market, low]) => ({
       label: num(market) ? 'market' : 'low',
       variant: priced.length > 1 ? `v${productId}-${sub}` : `v${productId}`,
@@ -266,7 +301,7 @@ async function withoutDexId(dexId, lang, already) {
   const row = (await speciesList()).find((r) => String(r[0]) === String(dexId));
   const name = row?.[SPECIES_LANG[lang] ?? 2] || row?.[2];
   if (!name) return [];
-  const list = (await getJSON(`${base(lang)}/cards?name=${encodeURIComponent(name)}`, { allowMissing: true }).catch(() => null)) || [];
+  const list = (await zhJoin(lang, `/cards?name=${encodeURIComponent(name)}`, await getJSON(`${base(lang)}/cards?name=${encodeURIComponent(name)}`, { allowMissing: true }).catch(() => null))) || [];
   // Nom entier (pas collé à une autre lettre latine : « Mew » ≠ « Mewtwo ») ; les noms japonais ou chinois sont vérifiés par la fiche.
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const whole = new RegExp(`(^|[^A-Za-zÀ-ÿ])${esc}($|[^A-Za-zà-ÿ])`, 'i');
@@ -274,7 +309,7 @@ async function withoutDexId(dexId, lang, already) {
   const out = [];
   for (let i = 0; i < candidates.length; i += 8) {
     const full = await Promise.all(candidates.slice(i, i + 8).map((c) =>
-      getJSON(`${base(lang)}/cards/${encodeURIComponent(c.id)}`, { allowMissing: true }).catch(() => null)));
+      getJSON(`${base(lang, c.id)}/cards/${encodeURIComponent(c.id)}`, { allowMissing: true }).catch(() => null)));
     full.forEach((f, k) => {
       if (!f || f.category === CATEGORY_NAMES.trainer[lang] || f.category === CATEGORY_NAMES.energy[lang]) return;
       if (f.dexId?.length && !f.dexId.map(String).includes(String(dexId))) return;
@@ -317,9 +352,10 @@ const adapter = {
   source: { name: 'TCGdex', url: 'https://tcgdex.dev' },
 
   getSets: memo(async (lang) => {
-    const [sets, { dates: intlDates, pocket }, localDates, setLogos, withheld] = await Promise.all([
-      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(),
+    const [own, { dates: intlDates, pocket }, localDates, setLogos, withheld, cn] = await Promise.all([
+      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(), lang === 'zh' ? cnOnly() : [],
     ]);
+    const sets = [...own, ...cn, ...(await extraOf(lang)).map((x) => ({ ...x, cardCount: { official: x.count }, fromTcgplayer: true }))];
     const waiting = new Set(withheld?.[lang] || []);
     // Extensions japonaises / chinoises : dates collectées chaque jour (l'API GraphQL ne couvre que l'international).
     const asian = lang === 'ja' || lang === 'zh';
@@ -333,8 +369,8 @@ const adapter = {
         name: s.name,
         logo: s.logo ? `${s.logo}.png` : s.symbol ? `${s.symbol}.png` : fallbackLogos[s.id] || null,
         count: s.cardCount?.official ?? s.cardCount?.total,
-        date: dates.get(s.id) || '',
-        subtitle: dates.get(s.id) ? `${s.id} · ${dates.get(s.id)}` : s.id,
+        date: dates.get(s.id) || s.date || '',
+        subtitle: [s.fromTcgplayer ? s.code : s.id, dates.get(s.id) || s.date].filter(Boolean).join(' · '),
       }))
       .sort((a, b) => b.date.localeCompare(a.date)); // de la plus récente à la plus ancienne
   }),
@@ -343,7 +379,7 @@ const adapter = {
   getCards: memo(async (setId, lang) => {
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
     const [set, collected, ownCm] = await Promise.all([
-      getJSON(`${base(lang)}/sets/${encodeURIComponent(setId)}`),
+      setDetail(setId, lang),
       tcgplayerPrices(lang),
       intl ? cardmarketProducts() : {},
     ]);
@@ -359,7 +395,7 @@ const adapter = {
   getVersions: memo(async (setId, lang) => {
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
     const [set, collected, versions, ownCm] = await Promise.all([
-      getJSON(`${base(lang)}/sets/${encodeURIComponent(setId)}`),
+      setDetail(setId, lang),
       tcgplayerPrices(lang),
       intl ? tcgplayerVersions() : {},
       intl ? cardmarketProducts() : {},
@@ -372,10 +408,8 @@ const adapter = {
   }),
 
   searchCards: memo(async (query, lang) => {
-    const cards = await getJSON(
-      `${base(lang)}/cards?name=${encodeURIComponent(query)}&pagination:itemsPerPage=120`,
-      { allowMissing: true },
-    );
+    const path = `/cards?name=${encodeURIComponent(query)}&pagination:itemsPerPage=120`;
+    const cards = await zhJoin(lang, path, await getJSON(`${base(lang)}${path}`, { allowMissing: true }));
     const [{ pocket }, collected] = await Promise.all([setsMeta(), tcgplayerPrices(lang)]);
     return (cards || [])
       .filter((c) => !pocket.has(setIdOf(c.id)))
@@ -385,7 +419,8 @@ const adapter = {
   getCard: memo(async (id, _setId, lang) => {
     if (/^tcg\d+$/.test(id)) return completionCard(id, lang);
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
-    const cardIn = (l) => getJSON(`${base(l)}/cards/${encodeURIComponent(id)}`);
+    if (lang === 'zh') await cnOnly();
+    const cardIn = (l) => getJSON(`${base(l, id)}/cards/${encodeURIComponent(id)}`);
     const [c, collected, versions, ownCm] = await Promise.all([
       cardIn(lang).catch(() => cardIn(intl ? 'en' : 'ja')).catch(() => cardIn(intl ? 'fr' : 'zh')),
       tcgplayerPrices(lang),
@@ -456,7 +491,7 @@ const adapter = {
     const query = category ? `category=${encodeURIComponent(category)}` : `dexId=eq:${encodeURIComponent(dexId)}`;
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
     const [byDex, sets, collected, extra, versions, ownCm] = await Promise.all([
-      getJSON(`${base(lang)}/cards?${query}`, { allowMissing: true }),
+      getJSON(`${base(lang)}/cards?${query}`, { allowMissing: true }).then((list) => zhJoin(lang, `/cards?${query}`, list)),
       adapter.getSets(lang),
       tcgplayerPrices(lang),
       completions(),

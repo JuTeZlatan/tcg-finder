@@ -41,15 +41,23 @@ async function fwOfficial(lang) {
 // Version japonaise : chaque carte anglaise prend le nom et l'image japonais de même code ; une carte anglaise marquée
 // (Alternate Art, SPR…) prend la n-ième version alternative japonaise, dans l'ordre des numéros TCGplayer.
 // Cartes du site officiel absentes de TCGplayer (ex. FB10-067) : ajoutées à leur extension (même préfixe de code), sans
-// prix, pour que chaque extension soit complète.
+// prix, pour que chaque extension soit complète. Extension encore inconnue de TCGplayer (sortie d'abord au Japon,
+// promos propres à une langue) : créée sous son code, pour que ses cartes soient là dès leur sortie dans cette langue.
 function addOfficialMissing(sets, official, lang) {
   const known = new Set(sets.flatMap((s) => s.cards.map((c) => String(c.number).toUpperCase())));
   const setOf = (code) => sets.find((s) => s.cards.some((c) => String(c.number).toUpperCase().startsWith(`${code.split('-')[0]}-`)));
   let added = 0;
   for (const [code, list] of official) {
     if (known.has(code)) continue;
-    const set = setOf(code);
-    if (!set) continue;
+    let set = setOf(code);
+    if (!set) {
+      const prefix = code.split('-')[0];
+      set = sets.find((x) => x.id === `fw-${prefix}`);
+      if (!set) {
+        set = { id: `fw-${prefix}`, name: prefix, subtitle: prefix, date: '', cards: [] };
+        sets.push(set);
+      }
+    }
     const base = list.find((x) => !x.variant) || list[0];
     set.cards.push({
       id: `fw-${code}`, name: base.name, number: code, image: base.image, thumb: base.image,
@@ -86,6 +94,8 @@ async function writeFusionWorldJapanese(outDir, sets) {
   });
   const total = sets.reduce((n, s) => n + s.cards.length, 0);
   console.log(`  dbsfw/ja : ${matched}/${total} cartes avec leur version japonaise officielle`);
+  // Cartes japonaises pas (encore) sorties en anglais : ajoutées au japonais.
+  addOfficialMissing(jaSets, jp, 'ja');
   await writeTcg(outDir, 'dbsfw', 'ja', jaSets);
 }
 

@@ -70,6 +70,27 @@ const planeswalkerList = memo(async () => {
   }
 });
 
+// Impressions d'une extension : Scryfall ne renvoie par défaut que l'anglais. Les cartes imprimées seulement dans une
+// autre langue (planeswalkers japonais « ★ » de War of the Spark, promos propres au Japon ou à la Chine…) sont
+// ajoutées pour cette langue ; une extension sans aucune carte anglaise montre ses cartes dans leur langue d'origine.
+const setPrints = memo(async (setCode, lang = 'en') => {
+  const search = (q, multi) => fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(q)}&order=set&unique=prints&include_extras=true&include_variations=true${multi ? '&include_multilingual=true' : ''}`).catch(() => []);
+  const english = await search(`e:${setCode}`, false);
+  const sl = SCRYFALL_LANG[lang] || lang;
+  if (lang === 'en' && english.length) return english;
+  const own = await search(english.length ? `e:${setCode} lang:${sl}` : `e:${setCode}`, true);
+  const known = new Set(english.map((c) => c.collector_number));
+  const extra = new Map();
+  for (const c of own) {
+    if (known.has(c.collector_number)) continue;
+    const prev = extra.get(c.collector_number);
+    if (!prev || (c.lang === sl && prev.lang !== sl)) extra.set(c.collector_number, c); // la langue choisie d'abord
+  }
+  if (!extra.size) return english;
+  const num = (c) => parseInt(c.collector_number, 10) || 0;
+  return [...english, ...extra.values()].sort((a, b) => num(a) - num(b) || a.collector_number.localeCompare(b.collector_number));
+});
+
 const adapter = {
   id: 'magic',
   name: 'Magic',
@@ -96,17 +117,9 @@ const adapter = {
   }),
 
   // Master set : chaque finition (normale, foil, etched) de chaque impression de l'extension.
-  getVersions: memo(async (setCode) => {
-    const q = encodeURIComponent(`e:${setCode}`);
-    const cards = await fetchAllPages(`${BASE}/cards/search?q=${q}&order=set&unique=prints&include_extras=true&include_variations=true`);
-    return cards.flatMap((c) => versionsOfCard(summary(c, false), pricesOf(c)));
-  }),
+  getVersions: memo(async (setCode, lang) => (await setPrints(setCode, lang)).flatMap((c) => versionsOfCard(summary(c, false), pricesOf(c)))),
 
-  getCards: memo(async (setCode) => {
-    const q = encodeURIComponent(`e:${setCode}`);
-    const cards = await fetchAllPages(`${BASE}/cards/search?q=${q}&order=set&unique=prints&include_extras=true&include_variations=true`);
-    return cards.map((c) => summary(c, false));
-  }),
+  getCards: memo(async (setCode, lang) => (await setPrints(setCode, lang)).map((c) => summary(c, false))),
 
   searchCards: memo(async (query) => {
     const cards = await fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(query)}&order=released&unique=prints`, 2);
