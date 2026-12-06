@@ -428,7 +428,25 @@ async function completeness(byLang, knownSets, tcgplayer) {
     }
     console.log(`  pokemon/${key} : ${extraSets[key].length} extension(s) récente(s) encore absente(s) de TCGdex reprise(s) de TCGplayer : ${extraSets[key].map((x) => x.name).join(', ')}`);
   }
-  return { completions, report, extraSets };
+  // Cartes reprises de TCGplayer (identifiant provisoire « tcg<produit> », extension « tcg-<groupe> ») que TCGdex a
+  // ajoutées depuis : produit → [extension, carte] TCGdex (même extension reliée, même numéro), pour que l'appli
+  // rattache d'elle-même les cartes déjà enregistrées dans les collections. Groupes des deux dernières années.
+  const aliases = {};
+  for (const [key, lang] of [['intl', 'en'], ['ja', 'ja']]) {
+    const res = tcgplayer?.[key];
+    if (!res) continue;
+    for (const [setId, groupId] of Object.entries(res.groupOfSet)) {
+      const entry = res.catalog.get(groupId);
+      const s = index[lang]?.get(setId);
+      if (!entry || !s || !releasedWithin(entry.group, 730)) continue;
+      for (const [num, products] of entry.byNumber) {
+        const hits = s.cards.filter((c) => localNumber(c) === Number(String(num).match(/\d+/)?.[0]));
+        if (hits.length !== 1) continue;
+        for (const p of products) aliases[p.productId] = [setId, hits[0].id];
+      }
+    }
+  }
+  return { completions, report, extraSets, aliases };
 }
 
 // Historique des prix (history/pokemon/<intl|ja>/<extension>.json) : TCGplayer « marché » de la version de base
@@ -512,6 +530,7 @@ export async function build(outDir) {
   });
   await writeJSON(`${outDir}/pokemon/completions.json`, done.completions);
   await writeJSON(`${outDir}/pokemon/extra-sets.json`, done.extraSets);
+  await writeJSON(`${outDir}/pokemon/aliases.json`, done.aliases);
   await writeJSON(`${outDir}/pokemon/completeness.json`, done.report);
   // Extensions publiées (connues) : toutes sauf celles mises en attente ; masquées par l'appli (pokemon/withheld.json).
   const withheld = Object.fromEntries(Object.entries(done.report).map(([l, r]) => [l, r.withheld]));

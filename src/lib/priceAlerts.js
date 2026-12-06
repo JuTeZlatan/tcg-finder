@@ -17,7 +17,7 @@
 import { useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from './settings';
-import { fetchCardInfo } from './collection';
+import { fetchCardInfo, loadCollection } from './collection';
 import { formatPrice, setDisplayCurrency, setPreferredSource } from './prices';
 import { notifyNow } from './notifications';
 import { getTcg } from '../api';
@@ -267,7 +267,6 @@ export async function checkCollection(items, watch) {
 export const resetCollectionRefs = () => AsyncStorage.removeItem(REFS_KEY).catch(() => {});
 
 // ---------- Tâche de fond (appli fermée) : lit et réécrit les réglages directement ----------
-const COLLECTION_KEY = 'collection.v1';
 const BACKGROUND_MAX_CARDS = 150; // cartes de la collection rechargées au plus par passage (les plus chères)
 
 export async function checkAlertsInBackground() {
@@ -284,7 +283,7 @@ export async function checkAlertsInBackground() {
     }
   }
   if (settings.collectionWatch?.enabled) {
-    const collection = JSON.parse((await AsyncStorage.getItem(COLLECTION_KEY)) || '{}');
+    const collection = (await loadCollection().catch(() => null)) || {};
     const items = Object.values(collection.items || {}).filter((i) => i.tcg !== 'custom' && !i.grading);
     const watched = items
       .filter((i) => (i.price ?? 0) >= (settings.collectionWatch.minPrice ?? 0))

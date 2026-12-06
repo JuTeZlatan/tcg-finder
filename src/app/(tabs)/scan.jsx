@@ -276,6 +276,17 @@ export default function ScanScreen() {
   const [asking, setAsking] = useState(null); // clé de la ligne dont on demande la version
   const askRow = asking ? batch.find((r) => r.key === asking) : null;
   const closeSheet = useCallback(() => setAsking(null), []);
+  // Carte ajoutée par erreur (mauvaise carte malgré la certitude) : retirée tout de suite, sans ouvrir la liste. Tant
+  // qu'elle reste devant la caméra, cette carte-là n'est pas rajoutée ; la lecture continue pour trouver la bonne.
+  const removeScanned = useCallback((row) => {
+    const c = row.candidates[row.selected];
+    const m = memory.current;
+    m.rejected = new Set([...(m.rejected || []), `${c.tcgId}:${c.id}`]);
+    Object.assign(m, { present: null, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
+    setAsking(null);
+    setBatch((b) => b.filter((x) => x.key !== row.key));
+    setLook('card');
+  }, []);
   const running = mode === 'batch' && focused && ready && state.step === 'camera' && !askRow;
   useEffect(() => {
     if (!running) return undefined;
@@ -293,7 +304,7 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null, rejected: null });
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else if (!hasCode && !readable) {
             // Ni code ni texte de carte lu (meuble, mur, carte trop loin) : aucune recherche, rien n'est ajouté. Une
@@ -336,6 +347,8 @@ export default function ScanScreen() {
             if (stop) break;
             if (!best) {
               setLook(m.present ? 'added' : 'card'); // carte vue, code pas encore lisible
+            } else if (m.rejected?.has(`${best.tcgId}:${best.id}`)) {
+              setLook('card'); // carte retirée par l'utilisateur, toujours devant la caméra : jamais rajoutée
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {
               setLook('added'); // même carte toujours dans le cadre (ou son code relu un peu différemment)
             } else {
@@ -476,9 +489,9 @@ export default function ScanScreen() {
           </View>
         )}
         <View style={{ width: '100%', gap: 10 }}>
-          {batchMode && askRow ? <VersionSheet row={askRow} onChange={patchRow} onClose={closeSheet} /> : null}
+          {batchMode && askRow ? <VersionSheet row={askRow} onChange={patchRow} onClose={closeSheet} onRemove={removeScanned} /> : null}
           {batchMode && lastRow && !askRow ? (
-            <LastScanned row={lastRow} count={batch.length} onPress={() => setState({ step: 'batch' })} onChange={patchRow} />
+            <LastScanned row={lastRow} count={batch.length} onPress={() => setState({ step: 'batch' })} onChange={patchRow} onRemove={removeScanned} />
           ) : null}
           {/* Rafale : ni déclencheur ni bouton de liste (la lecture est continue ; la liste s'ouvre en touchant la
               dernière carte scannée), l'état de la lecture descend tout en bas. */}
@@ -544,7 +557,7 @@ function useRowVersions(row, onChange) {
 // Rafale : carte ajoutée qui existe en plusieurs versions → fenêtre montant du bas, la lecture attend le choix.
 // Une seule version (ou prix introuvables) : fermée d'elle-même, la lecture reprend aussitôt.
 const SHEET_WAIT = 6000; // prix toujours en chargement après ce délai : on n'attend plus (version modifiable dans la liste)
-function VersionSheet({ row, onChange, onClose }) {
+function VersionSheet({ row, onChange, onClose, onRemove }) {
   const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
   const many = finishes.length > 1;
   const done = !info.loading && !many;
@@ -574,6 +587,7 @@ function VersionSheet({ row, onChange, onClose }) {
           <Text style={styles.stripName} numberOfLines={1}>{card.name}</Text>
           <Text style={styles.stripMeta} numberOfLines={1}>{getTcg(card.tcgId)?.name} · {card.number}</Text>
         </View>
+        <RemoveCross onPress={() => onRemove(row)} />
       </View>
       {finishes.map((f) => {
         const p = priceOf(storedFinish(prices, f));
@@ -588,12 +602,12 @@ function VersionSheet({ row, onChange, onClose }) {
   );
 }
 
-function LastScanned({ row, count, onPress, onChange }) {
+function LastScanned({ row, count, onPress, onChange, onRemove }) {
   const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
   const avg = priceOf(row.finish ?? null);
   return (
     <View style={{ gap: 6 }}>
-      <LastStrip card={card} count={count} onPress={onPress} price={info.loading ? '…' : avg ? formatPrice(avg.value, 'EUR') : '—'} />
+      <LastStrip card={card} count={count} onPress={onPress} onRemove={() => onRemove(row)} price={info.loading ? '…' : avg ? formatPrice(avg.value, 'EUR') : '—'} />
       {finishes.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.finishRow}>
           {finishes.map((f) => {
@@ -610,7 +624,16 @@ function LastScanned({ row, count, onPress, onChange }) {
   );
 }
 
-function LastStrip({ card, count, onPress, price }) {
+// Petite croix en haut à droite : carte retirée de la rafale (mauvaise carte, erreur de lecture).
+function RemoveCross({ onPress }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityLabel={t('Retirer')} style={styles.removeCross}>
+      <Ionicons name="close" size={16} color={colors.text} />
+    </Pressable>
+  );
+}
+
+function LastStrip({ card, count, onPress, onRemove, price }) {
   const tcg = getTcg(card.tcgId);
   return (
     <Pressable style={styles.strip} onPress={onPress}>
@@ -626,6 +649,7 @@ function LastStrip({ card, count, onPress, price }) {
         {card.twoChoices ? <Text style={styles.stripCheck}>{t('À vérifier')}</Text> : null}
       </View>
       <Text style={styles.stripCount}>{count}</Text>
+      <RemoveCross onPress={onRemove} />
     </Pressable>
   );
 }
@@ -1015,5 +1039,6 @@ const styles = StyleSheet.create({
   ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ownedText: { color: colors.success, fontWeight: '700', fontSize: 12, flexShrink: 1 },
   stripLang: { color: colors.muted, fontWeight: '700', fontSize: 11, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 5 },
+  removeCross: { position: 'absolute', top: -10, right: -10, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger, borderWidth: 2, borderColor: 'rgba(15,17,21,0.92)' },
   stripCount: { color: '#1A1A1A', backgroundColor: colors.success, fontWeight: '800', minWidth: 24, height: 24, lineHeight: 24, textAlign: 'center', borderRadius: 12, overflow: 'hidden' },
 });

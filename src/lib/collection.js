@@ -5,8 +5,28 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTcg, dataLang } from '../api';
 import { averagePrice, getUsdToEur } from './prices';
+import { readStore, writeStore } from './fileStore';
+import { isProvisional, provisionalMoves } from './provisionalIds';
 
-const STORAGE_KEY = 'collection.v1';
+const STORAGE_KEY = 'collection.v1'; // ancien emplacement (AsyncStorage), repris une fois dans le fichier
+const STORE_FILE = 'collection';
+
+// Collection enregistrée sur le téléphone (fichier ; reprise de l'ancien emplacement au premier lancement).
+// Ancienne copie illisible : laissée telle quelle (jamais effacée) ; la copie en ligne du compte reste disponible.
+export async function loadCollection() {
+  const r = await readStore(STORE_FILE);
+  if (r.status === 'ok') return r.data;
+  let raw = null;
+  try {
+    raw = await AsyncStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  const data = JSON.parse(raw);
+  if (writeStore(STORE_FILE, data)) await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+  return data;
+}
 // `deleted` : cartes retirées (clé → date), pour que la sauvegarde en ligne ne les fasse pas revenir.
 const EMPTY = { items: {}, history: [], pricesUpdatedAt: null, deleted: {} };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -58,8 +78,8 @@ export function CollectionProvider({ children }) {
   }, [state]);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => raw && setState({ ...EMPTY, ...JSON.parse(raw) }))
+    loadCollection()
+      .then((data) => data && setState({ ...EMPTY, ...data }))
       .catch(() => {})
       .finally(() => setLoaded(true));
   }, []);
@@ -67,7 +87,7 @@ export function CollectionProvider({ children }) {
   // Sauvegarde + point d'historique du jour (valeur totale) à chaque changement.
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
+    writeStore(STORE_FILE, state);
   }, [state, loaded]);
 
   const update = useCallback((fn) => {
@@ -139,6 +159,50 @@ export function CollectionProvider({ children }) {
   // Sauvegarde en ligne (src/lib/sync.js) : lecture de l'état complet et fusion avec celui du compte.
   const getState = useCallback(() => stateRef.current, []);
   const applySync = useCallback((fn) => update(fn), [update]);
+
+  // Cartes enregistrées sous un identifiant provisoire (reprises de TCGplayer) que la source officielle a ajoutées
+  // depuis : déplacées vers la carte officielle (au lancement, et quand la sauvegarde en ligne en ramène une).
+  // L'ancien exemplaire est marqué retiré (il disparaît aussi du compte en ligne). Carte officielle déjà possédée :
+  // quantités additionnées, sauf si elle vient de ce même déplacement fait sur un autre téléphone (pas de double compte).
+  const provisionalKeys = useMemo(() => Object.values(state.items).filter(isProvisional).map((i) => i.key).sort().join(','), [state.items]);
+  useEffect(() => {
+    if (!loaded || !provisionalKeys) return;
+    let cancelled = false;
+    provisionalMoves(stateRef.current.items).then((moves) => {
+      if (cancelled || !moves.length) return;
+      const now = Date.now();
+      const keyOf = ({ item, setId, cardId }) => itemKey(item.tcg, item.lang, setId, cardId, item.finish) + gradingSuffix(item.grading);
+      // (mise à jour appliquée plus tard par React : cartes à compléter calculées ici)
+      const refresh = moves.filter((m) => !stateRef.current.items[keyOf(m)]).map((m) => ({ ...m.item, key: keyOf(m), setId: m.setId, cardId: m.cardId }));
+      update((prev) => {
+        const items = { ...prev.items };
+        const deleted = { ...prev.deleted };
+        for (const m of moves) {
+          const { item, setId, cardId } = m;
+          if (!items[item.key]) continue;
+          const key = keyOf(m);
+          const there = items[key];
+          const already = there?.migratedFrom?.includes(item.key);
+          items[key] = there
+            ? { ...there, qty: already ? Math.max(there.qty, item.qty) : there.qty + item.qty, migratedFrom: [...new Set([...(there.migratedFrom || []), item.key])], updatedAt: now }
+            : { ...item, key, setId, cardId, migratedFrom: [item.key], addedAt: item.addedAt || now, updatedAt: now };
+          delete items[item.key];
+          deleted[item.key] = now;
+          delete deleted[key];
+        }
+        return { ...prev, items, deleted };
+      });
+      // Nom, image et extension de la carte officielle (nom traduit, notamment).
+      for (const i of refresh) {
+        fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish)
+          .then((info) => patchItem(i.key, i.grading ? { ...info, price: i.price, rawPrice: info.price, priceAt: Date.now() } : { ...info, priceAt: Date.now() }))
+          .catch(() => {});
+      }
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded, provisionalKeys, update, patchItem]);
 
   // Carte « Autres » (absente des catalogues) : toutes les informations sont saisies à la main, prix compris ;
   // elle n'est jamais mise à jour automatiquement. (`category` : cartes enregistrées avant sa suppression du formulaire.)

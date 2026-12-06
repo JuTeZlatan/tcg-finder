@@ -6,6 +6,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { available, fingerprint } from '../../modules/card-vision';
 import { loadData } from '../api/dataSource';
+import { readStore, writeStore } from './fileStore';
 
 export const imageMatchAvailable = available;
 
@@ -16,11 +17,11 @@ const pending = new Map();
 
 async function loadStore() {
   if (!stored) {
-    try {
-      stored = JSON.parse((await AsyncStorage.getItem(STORE)) || '{}');
-    } catch {
-      stored = {};
-    }
+    // Dans un fichier (≈ 6 Mo au maximum) : dans AsyncStorage, ce cache remplissait à lui seul l'espace de l'appli et
+    // empêchait d'enregistrer la collection. L'ancienne copie est supprimée (elle se recalcule).
+    AsyncStorage.removeItem(STORE).catch(() => {});
+    const r = await readStore(STORE);
+    stored = r.status === 'ok' && r.data && typeof r.data === 'object' ? r.data : {};
   }
   return stored;
 }
@@ -30,7 +31,7 @@ function saveStore() {
   saveTimer = setTimeout(() => {
     const keys = Object.keys(stored);
     if (keys.length > MAX_STORED) for (const k of keys.slice(0, keys.length - MAX_STORED)) delete stored[k];
-    AsyncStorage.setItem(STORE, JSON.stringify(stored)).catch(() => {});
+    writeStore(STORE, stored);
   }, 2000);
 }
 

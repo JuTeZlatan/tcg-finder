@@ -629,6 +629,26 @@ export async function repairImages(tcgId, lang, sets) {
   return { checked: toCheck.length, fixed, removed };
 }
 
+// Produit TCGplayer → carte qui le porte aujourd'hui ([extension, carte]). Une carte reprise de TCGplayer en attendant
+// la source officielle a l'identifiant provisoire « tcg<produit> » ; quand la source officielle l'ajoute (ou qu'elle
+// change d'extension), l'appli retrouve ainsi la carte des collections qui l'avaient enregistrée sous l'ancien.
+export function productAliases(sets) {
+  const out = {};
+  const ambiguous = new Set();
+  for (const s of sets) {
+    for (const c of s.cards) {
+      const own = String(c.id).match(/^tcg(\d+)$/)?.[1];
+      const refs = own ? [own] : [...new Set([...JSON.stringify(c.prices || []).matchAll(/tcgplayer\.com\/product\/(\d+)/g)].map((m) => m[1]))];
+      for (const n of refs) {
+        if (out[n] && (out[n][0] !== s.id || out[n][1] !== c.id)) ambiguous.add(n);
+        out[n] = [s.id, c.id];
+      }
+    }
+  }
+  for (const n of ambiguous) delete out[n]; // produit relié à plusieurs cartes : pas de rattachement automatique
+  return out;
+}
+
 export async function writeTcg(outDir, tcgId, lang, sets) {
   const dup = dedupeTcgplayer(sets);
   if (dup) console.log(`  ${tcgId}/${lang} : ${dup} prix TCGplayer en double retirés (produit relié à plusieurs cartes)`);
@@ -647,6 +667,7 @@ export async function writeTcg(outDir, tcgId, lang, sets) {
     sets.map(({ cards, tcgGroupId, ...s }) => ({ ...s, count: cards.length })),
   );
   await writeJSON(`${base}/search.json`, search);
+  await writeJSON(`${base}/aliases.json`, productAliases(sets));
   const priced = sets.reduce((n, s) => n + s.cards.filter((c) => c.prices.length).length, 0);
   const total = sets.reduce((n, s) => n + s.cards.length, 0);
   console.log(`  ${tcgId}/${lang} : ${sets.length} extensions, ${total} cartes, ${priced} avec prix`);

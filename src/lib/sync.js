@@ -9,7 +9,7 @@
 // autre compte restées après une déconnexion) : on demande d'abord s'il faut les transférer sur ce compte (fusion)
 // ou les effacer (le compte garde seulement ses propres données).
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, setDoc, writeBatch } from 'firebase/firestore';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -20,6 +20,7 @@ import { useSettings } from './settings';
 import { plural, t } from './i18n';
 
 const PUSH_DELAY = 3000;
+const RETRY_DELAY = 30000; // nouvel essai après un échec (réseau…)
 const SYNCED_SETTINGS = ['pseudo', 'avatar', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
 const PRICE_FIELDS = ['price', 'priceAt', 'divergent'];
 
@@ -120,6 +121,11 @@ export function SyncProvider({ children }) {
   const { settings, loaded: settingsLoaded, update: updateSettings } = useSettings();
   const [user, setUser] = useState(undefined); // undefined = pas encore connu
   const [status, setStatus] = useState({ state: 'idle', at: null, error: null });
+  const [retry, setRetry] = useState(0); // nouvel essai de la fusion de connexion après un échec
+  const failed = useRef(false);
+  useEffect(() => {
+    failed.current = status.state === 'error';
+  }, [status]);
   const ready = useRef(false); // fusion initiale terminée : les envois peuvent commencer
   const sent = useRef({ items: {}, profile: null, photos: new Set() }); // dernier état envoyé
   // Date de la dernière réinitialisation du compte (gardée dans sa fiche : les autres téléphones effacent alors leur copie
@@ -200,8 +206,10 @@ export function SyncProvider({ children }) {
       busy.current = p.catch(() => {});
       await p;
       setStatus({ state: 'ok', at: Date.now(), error: null });
+      return true;
     } catch (e) {
       setStatus({ state: 'error', at: Date.now(), error: e?.code === 'permission-denied' ? t('Accès refusé par Firebase (règles Firestore).') : e?.message || t('Erreur') });
+      return false;
     }
   }, []);
 
@@ -294,6 +302,7 @@ export function SyncProvider({ children }) {
     if (!user || !verified || !loaded || !settingsLoaded) return;
     const uid = user.uid;
     let cancelled = false;
+    let retryTimer = null;
     run(uid, async () => {
       // Données du téléphone d'un autre propriétaire (sans compte, autre compte) : transférer ou effacer ?
       const owner = await AsyncStorage.getItem(OWNER_KEY).catch(() => null);
@@ -422,21 +431,41 @@ export function SyncProvider({ children }) {
       await push(uid);
       await AsyncStorage.setItem(OWNER_KEY, uid).catch(() => {}); // données du téléphone = celles de ce compte
       ready.current = true;
+    }).then((ok) => {
+      // Échec (pas de réseau au lancement…) : nouvel essai un peu plus tard, sans attendre un autre changement.
+      if (!ok && !cancelled) retryTimer = setTimeout(() => setRetry((n) => n + 1), RETRY_DELAY);
     });
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
     };
-  }, [user, verified, loaded, settingsLoaded, getState, applySync, updateSettings, refreshPrices, push, run, eraseLocal]);
+  }, [user, verified, loaded, settingsLoaded, getState, applySync, updateSettings, refreshPrices, push, run, eraseLocal, retry]);
 
   // Chaque changement (collection ou profil) : envoi groupé quelques secondes plus tard.
   useEffect(() => {
     if (!user || !ready.current) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => run(user.uid, () => push(user.uid)), PUSH_DELAY);
+    // Envoi échoué : renvoyé tout seul un peu plus tard (jusqu'à réussir, ou jusqu'au prochain changement).
+    const send = (delay) => {
+      timer.current = setTimeout(async () => {
+        if (!(await run(user.uid, () => push(user.uid))) && ready.current) send(RETRY_DELAY);
+      }, delay);
+    };
+    send(PUSH_DELAY);
     return () => clearTimeout(timer.current);
   }, [user, state, settings, push, run]);
 
   const syncNow = useCallback(() => user && ready.current && run(user.uid, () => push(user.uid)), [user, push, run]);
+
+  // Retour dans l'appli après un échec (réseau revenu entre-temps) : nouvel essai tout de suite.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active' || !failed.current || !user) return;
+      if (ready.current) run(user.uid, () => push(user.uid));
+      else setRetry((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, [user, push, run]);
 
   // ready n’est lu que dans syncNow (au toucher), jamais pendant le rendu.
   // eslint-disable-next-line react-hooks/refs
