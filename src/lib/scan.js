@@ -61,10 +61,22 @@ const BY_NUMBER_GAMES = ['riftbound', 'swu', 'naruto'];
 const SWU_LANGS = { EN: 'en', FR: 'fr' };
 
 function numberPairs(text) {
-  return [...String(text).toUpperCase().matchAll(/(?<![0-9A-Z])([0-9OQD]{1,3})[*•]?\s?\/\s?([0-9OQD]{2,3})(?![0-9])/g)]
-    .map((m) => [m[1], m[2]].map((v) => parseInt(v.replace(/[OQD]/g, '0'), 10)))
+  // (chiffres mal lus tolérés : « 261/29B », « 2G1/298 » ; au moins un vrai chiffre de chaque côté)
+  return [...String(text).toUpperCase().matchAll(/(?<![0-9A-Z])([0-9OQDBSZIL]{1,3})[*•]?\s?\/\s?([0-9OQDBSZIL]{2,3})(?![0-9])/g)]
+    .filter((m) => /\d/.test(m[1]) && /\d/.test(m[2]))
+    .map((m) => [m[1], m[2]].map((v) => parseInt(v.replace(/[OQD]/g, '0').replace(/[IL]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/B/g, '8'), 10)))
     .filter(([n, total]) => n > 0 && total >= 10);
 }
+
+// Code d'extension lu à une lettre près : même longueur et une lettre différente, ou une lettre manquante (« GN » pour
+// OGN). Codes de 3 lettres au moins (« PR » et autres codes courts : trop facilement confondus).
+const nearCode = (read, code) => {
+  if (read === code) return true;
+  if (code.length < 3) return false;
+  if (read.length === code.length) return [...read].filter((ch, i) => ch !== code[i]).length <= 1;
+  if (read.length === code.length - 1) return [...code].some((_, i) => code.slice(0, i) + code.slice(i + 1) === read);
+  return false;
+};
 
 // « SFD-001/221 », « SFD-223*/221 », « 019/252 », « 133/130 » → [numéro, total]
 const numberOfRow = (number) => {
@@ -103,7 +115,23 @@ async function byNumberTotal(tcgId, text, preferred) {
     };
     const withSet = rows.filter(printedSet);
     if (withSet.length) return withSet.map((r) => cand(tcgId, lang, r, 0.9 + 0.1 * nameScore(r.name, text), String(r.number), true));
-    return rows.map((r) => cand(tcgId, lang, r, (setId ? 0.88 : 0.8) + 0.1 * nameScore(r.name, text), String(r.number), !!setId));
+    // Extension à moitié lue (code peu contrasté sur une carte foncée ou dorée : « GN 261/298 », « ON 259/298 »,
+    // « 0CN ») : une lettre fausse ou manquante tolérée, le numéro et le total étant déjà justes.
+    const nearSet = rows.filter((r) => {
+      const own = numberOfRow(r.number);
+      const prefix = String(r.number).toUpperCase().match(/^([A-Z0-9]{2,5})-/)?.[1];
+      if (!own || !prefix) return false;
+      const read = upper.match(new RegExp(`\\b([A-Z0-9]{1,5})\\s?[-•.]?\\s?0*${own[0]}[A-Z]?\\*?\\s?\\/`))?.[1];
+      return !!read && nearCode(toLetters(read), prefix);
+    });
+    if (nearSet.length) return nearSet.map((r) => cand(tcgId, lang, r, 0.9 + 0.1 * nameScore(r.name, text), String(r.number), true));
+    // Aucune extension lue : plusieurs cartes ont ce numéro et ce total (carte de l'extension, version Metal, promo de
+    // tournoi qui reprend le numéro…). La version standard (nom sans mention, dont les autres sont des versions) passe
+    // devant ; l'illustration filmée confirme, ou fait passer la bonne version devant.
+    const base = (name) => String(name).replace(/(\s*[([][^)\]]*[)\]])+\s*$/, '').trim().toLowerCase(); // « (Metal) (Best Of) »
+    const plain = rows.filter((r) => base(r.name) === String(r.name).trim().toLowerCase());
+    const standard = plain.length === 1 && rows.every((r) => base(r.name) === base(plain[0].name)) ? plain[0] : null;
+    return rows.map((r) => cand(tcgId, lang, r, (setId ? 0.88 : r === standard ? 0.86 : 0.8) + 0.1 * nameScore(r.name, text), String(r.number), !!setId));
   }
   return [];
 }

@@ -17,11 +17,12 @@ const SHOWN = 3;
 async function weeklyChanges(items, source) {
   const fx = await getUsdToEur();
   const rows = await Promise.all(items
-    .filter((i) => i.tcg !== 'custom' && !i.finish && i.setId)
+    .filter((i) => i.tcg !== 'custom' && i.setId)
     .map(async (i) => {
       const tcg = getTcg(i.tcg);
       if (!tcg?.getPriceHistory) return null;
-      const h = await tcg.getPriceHistory(i.cardId, i.setId, dataLang(tcg, i.lang)).catch(() => null);
+      const h = await tcg.getPriceHistory(i.cardId, i.setId, dataLang(tcg, i.lang), i.finish || null).catch(() => null);
+      if (h?.base) return null; // version (foil, reverse…) sans historique propre : la variation de la normale serait fausse
       const ch = changeOver(historyValues(h, fx, source), DAYS);
       return ch && ch.pct != null && ch.diff !== 0 ? { item: i, ...ch } : null;
     }));

@@ -1,6 +1,7 @@
 // Outils communs au script de collecte (Node 20+, aucune dépendance).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { finishesOf, pricesForFinish, storedFinish } from '../src/lib/finishCore.js';
 
 const UA = 'TCGFinder-data/1.0 (+https://github.com)';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -502,6 +503,22 @@ export function referencePrices(prices) {
   return [round(ref('Cardmarket')), round(ref('TCGplayer'))];
 }
 
+// Prix de chaque version autre que la normale (foil, reverse, motifs…) : { "carte|version": [cardmarket, tcgplayer] },
+// calculés comme le prix affiché par l'appli pour cette version (même code, src/lib/finishCore.js) : la courbe
+// d'évolution suit la version choisie.
+export function versionPrices(id, prices) {
+  const out = {};
+  for (const f of finishesOf(prices)) {
+    const stored = storedFinish(prices, f);
+    if (!stored) continue;
+    const blocks = pricesForFinish(prices, stored);
+    const ref = (source) => blocks.find((p) => p.source === source && p.ref?.value)?.ref.value;
+    const v = [round(ref('Cardmarket')), round(ref('TCGplayer'))];
+    if (v[0] != null || v[1] != null) out[`${id}|${stored}`] = v;
+  }
+  return out;
+}
+
 // Jours gardés : les 90 derniers, puis le premier jour de chaque semaine (lundi).
 function keptDays(days) {
   const now = Date.parse(today());
@@ -659,7 +676,7 @@ export async function writeTcg(outDir, tcgId, lang, sets) {
   const search = [];
   for (const set of sets) {
     await writeJSON(`${base}/sets/${fileId(set.id)}.json`, set.cards);
-    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, Object.fromEntries(set.cards.map((c) => [c.id, referencePrices(c.prices)])));
+    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, Object.fromEntries(set.cards.flatMap((c) => [[c.id, referencePrices(c.prices)], ...Object.entries(versionPrices(c.id, c.prices))])));
     for (const c of set.cards) search.push([c.id, c.name, set.id, c.number ?? '', c.image ?? '', c.nameEn ?? '']);
   }
   await writeJSON(

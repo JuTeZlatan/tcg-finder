@@ -51,9 +51,11 @@ export function createStaticTcg(meta) {
     getSets: loadSets,
 
     // Historique des prix d'une carte (null tant qu'il n'y en a pas).
-    getPriceHistory: async (cardId, setId, lang) => {
+    // `finish` : version choisie (foil, reverse…) ; sans historique propre, celui de la carte normale (`base: true`).
+    getPriceHistory: async (cardId, setId, lang, finish = null) => {
       const h = await loadHistory(setId, lang);
-      return h?.cards?.[cardId] ? { days: h.days, points: h.cards[cardId] } : null;
+      if (finish && h?.cards?.[`${cardId}|${finish}`]) return { days: h.days, points: h.cards[`${cardId}|${finish}`] };
+      return h?.cards?.[cardId] ? { days: h.days, points: h.cards[cardId], base: !!finish } : null;
     },
 
     // Master set : chaque version de chaque carte de l'extension.

@@ -1,4 +1,4 @@
-// Évolution du prix d'une carte (version de base) : courbe à parcourir au doigt et variations sur 7 j, 30 j, 90 j, 1 an et depuis
+// Évolution du prix d'une carte (version choisie : normale, foil, reverse…) : courbe à parcourir au doigt et variations sur 7 j, 30 j, 90 j, 1 an et depuis
 // le premier prix connu, d'après l'historique collecté chaque jour (même source de prix que le prix affiché).
 // Tant que cet historique est trop court : évolution récente d'après les moyennes Cardmarket (30 j, 7 j, 1 j, tendance).
 import { useMemo, useState } from 'react';
@@ -26,8 +26,8 @@ function recentCardmarket(prices, finish) {
 export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finish, prices }) {
   const { settings } = useSettings();
   const history = useAsync(
-    () => (tcg.getPriceHistory ? tcg.getPriceHistory(cardId, setId, lang) : Promise.resolve(null)),
-    [tcg.id, cardId, setId, lang],
+    () => (tcg.getPriceHistory ? tcg.getPriceHistory(cardId, setId, lang, finish) : Promise.resolve(null)),
+    [tcg.id, cardId, setId, lang, finish],
   );
   const values = useMemo(() => (usdToEur ? historyValues(history.data, usdToEur, settings.priceSource) : []), [history.data, usdToEur, settings.priceSource]);
   if (history.loading || !usdToEur) return null;
@@ -37,7 +37,8 @@ export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finis
   return (
     <View style={styles.box}>
       <Text style={styles.title}>{t('Évolution du prix')}</Text>
-      {finish ? <Text style={styles.muted}>{t('Historique de la version de base de la carte.')}</Text> : null}
+      {/* Version choisie sans historique propre (pas encore collecté) : courbe de la carte de base, signalée. */}
+      {finish && history.data?.base ? <Text style={styles.muted}>{t('Historique de la version de base de la carte.')}</Text> : null}
       {values.length < 2 ? <RecentTrend recent={recent} since={values[0]?.date} /> : <ValueCurve values={values} />}
     </View>
   );
