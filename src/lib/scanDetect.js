@@ -10,6 +10,8 @@
 // L'OCR confond souvent lettres et chiffres dans les numéros.
 const toDigits = (s) => s.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/B/g, '8');
 const D = '[0-9OQDILZSB]'; // « chiffre » tolérant
+// Langue imprimée devant le numéro (Pokémon : « DRI FR 224/182 »).
+const PRINTED_LANGS = 'FR|EN|DE|IT|ES|PT';
 // … et l'inverse dans les codes d'extension (« 0P09 » pour OP09, « 8T1 » pour BT1, « 5FD » pour SFD).
 export const toLetters = (s) => s.replace(/0/g, 'O').replace(/8/g, 'B').replace(/5/g, 'S').replace(/7/g, 'T').replace(/6/g, 'G').replace(/1/g, 'I');
 const LOOKALIKE = { O: '[O0Q]', B: '[B8]', S: '[S5]', T: '[T7]', G: '[G6]', I: '[I1L]', D: '[D0]' };
@@ -101,7 +103,9 @@ export function detectCodes(rawText) {
     // Code d'extension Pokémon (« PRE•FR 121/131 », numéro/total) : pas une carte Magic. À une lettre près
     // (« PRF•FR ») on garde les deux pistes (Magic « AER•FR 121/184 » existe aussi), départagées par le nom.
     const pokemonTotal = /\d{1,3}\s?\/\s?\d{2,3}/.test(t);
-    if (setLang && pokemonTotal && POKEMON_SET_CODES[toLetters(setLang[1])]) {
+    // (marque de règlement collée devant : « IPRE•FR » est PRE)
+    const pkSet = setLang && toLetters(setLang[1]);
+    if (setLang && pokemonTotal && (POKEMON_SET_CODES[pkSet] || (pkSet.length === 4 && /^[A-J]/.test(pkSet) && POKEMON_SET_CODES[pkSet.slice(1)]))) {
       magicOnly = false;
     } else if (setLang) {
       if (pokemonTotal && setLang[1].length === 3 && nearPokemonSet(toLetters(setLang[1]))) magicOnly = false;
@@ -128,11 +132,15 @@ export function detectCodes(rawText) {
 
   // Pokémon : numéro/total (si aucun format plus précis n'a été trouvé)
   if (!found.some((f) => ['lorcana', 'riftbound'].includes(f.game) || (f.game === 'magic' && magicOnly))) {
-    for (const m of t.matchAll(new RegExp(`\\b([A-Z]{0,3}${D}{1,3})\\s?\\/\\s?([A-Z]{0,3}${D}{2,3})\\b`, 'g'))) {
-      // Préfixe de lettres seulement s'il existe chez Pokémon (TG05, SV001…) ; sinon « O04 » est un « 004 » mal lu.
+    // Numéro collé à la langue ou au code d'extension (« DRI FR224/182 », « IDRIFR224/182 ») : lu quand même.
+    for (const m of t.matchAll(new RegExp(`(?:\\b|(?<=${PRINTED_LANGS}))([A-Z]{0,3}${D}{1,3})\\s?\\/\\s?([A-Z]{0,3}${D}{2,3})\\b`, 'g'))) {
+      // Préfixe de lettres seulement s'il existe chez Pokémon (TG05, SV001…) ; sinon « O04 » est un « 004 » mal lu,
+      // et des lettres qui ne ressemblent à aucun chiffre (« FR » de « FR224 ») ne font pas partie du numéro.
       const fix = (s) => {
         const [, p, n] = s.match(/^([A-Z]*)(.*)$/);
-        return POKEMON_PREFIXES.has(p) ? p + toDigits(n) : toDigits(s);
+        if (POKEMON_PREFIXES.has(p)) return p + toDigits(n);
+        const all = toDigits(s);
+        return /^\d+$/.test(all) ? all : toDigits(n);
       };
       const number = fix(m[1]);
       const total = fix(m[2]);

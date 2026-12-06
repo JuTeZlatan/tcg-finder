@@ -151,7 +151,8 @@ const setCodesOf = (read) => {
   if (POKEMON_SET_CODES[code]) return [{ id: POKEMON_SET_CODES[code], exact: true }];
   return SET_CODE_LIST.filter((k) => [...k].filter((ch, i) => ch !== code[i]).length === 1).map((k) => ({ id: POKEMON_SET_CODES[k], exact: false }));
 };
-const readSetCodes = (text) => [...String(text).toUpperCase().matchAll(/\b([A-Z0-9]{3})\s*[•.\-]?\s*(FR|EN|DE|IT|ES|PT)\b/g)]
+// Collé à la marque de règlement qui le précède (« IDRI FR ») ou au numéro qui le suit (« DRI FR224/182 ») : lu aussi.
+const readSetCodes = (text) => [...String(text).toUpperCase().matchAll(/(?:\b|(?<=\b[A-Z]))([A-Z0-9]{3})\s*[•.\-]?\s*(FR|EN|DE|IT|ES|PT)(?=\b|\d)/g)]
   .map((m) => toLetters(m[1]));
 const pokemonSetCodes = (text) => readSetCodes(text).flatMap(setCodesOf);
 // Code officiel d'une extension (« CRI ») donné par TCGdex : les extensions sorties après la table ci-dessus sont
