@@ -5,8 +5,15 @@
 name: Données TCG
 
 on:
+  # GitHub ne garantit pas l'heure des tâches planifiées (souvent 8 à 11 h de retard, parfois sautées) : plusieurs
+  # créneaux, à des minutes peu demandées, après la mise à jour des prix Cardmarket. Le premier qui part fait la
+  # collecte du jour ; les suivants voient qu'elle est faite (job « check ») et s'arrêtent en quelques secondes.
   schedule:
-    - cron: '30 4 * * *' # chaque jour à 4h30 UTC (5h30 / 6h30 en France), après la mise à jour des prix Cardmarket
+    - cron: '17 4 * * *' # 5h17 / 6h17 en France
+    - cron: '17 6 * * *'
+    - cron: '17 8 * * *'
+    - cron: '17 11 * * *'
+    - cron: '17 15 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -19,7 +26,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Créneau planifié : collecte seulement si les données publiées ne sont pas déjà du jour (date du rapport, UTC).
+  # Une collecte échouée ne publie rien : refaite au créneau suivant. Une collecte en cours fait attendre le créneau
+  # suivant (concurrency), qui voit ensuite le rapport du jour. Lancement à la main : toujours.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          owner="${{ github.repository_owner }}"
+          url="https://${owner,,}.github.io/${{ github.event.repository.name }}/report.json?t=$(date +%s)"
+          published=$(curl -sf "$url" | grep -o '"generatedAt":"[0-9-]*' | cut -d'"' -f4 || true)
+          echo "Rapport publié du : ${published:-inconnu} ; aujourd'hui : $(date -u +%Y-%m-%d)"
+          if [ "$published" = "$(date -u +%Y-%m-%d)" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+
   build:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
