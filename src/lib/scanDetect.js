@@ -31,6 +31,18 @@ export function normalizeOcr(text) {
 
 const POKEMON_PREFIXES = new Set(['TG', 'GG', 'SV', 'RC', 'SH', 'H', 'SWSH', 'SM', 'XY', 'BW', 'DP']);
 const RIFT_SETS = ['OGN', 'OGS', 'SFD', 'UNL', 'VEN', 'RAD', 'ARC', 'JDG', 'OPP', 'PR'];
+// Point séparant les parties d’un code minuscule (Riftbound, Lorcana), tel que l’OCR le lit souvent : « : », « / », « ° », « | »…
+const CODE_SEP = `[-•.*:/°»«|,'’]`;
+// Extension Riftbound lue, à une lettre près (« VFN », « 0GN ») ou une lettre manquante (« EN » pour VEN) ; null sinon.
+const riftSet = (read) => {
+  const exact = RIFT_SETS.find((w) => new RegExp(`^(${fuzzy(w)})$`).test(read));
+  if (exact) return exact;
+  const r = toLetters(read);
+  const near = RIFT_SETS.filter((w) => w.length >= 3 && (
+    (r.length === w.length && [...r].filter((ch, i) => ch !== w[i]).length <= 1) ||
+    (r.length === w.length - 1 && [...w].some((_, i) => w.slice(0, i) + w.slice(i + 1) === r))));
+  return near.length === 1 ? near[0] : null;
+};
 const OP_SETS = ['OP', 'ST', 'EB', 'PRB'];
 const FW_SETS = ['FB', 'FS', 'SB', 'FP', 'ST']; // ST : Story Booster (« ST01-001 », même format que les decks One Piece)
 const DBS_SETS = ['BT', 'TB', 'SD', 'EX', 'DB', 'XD', 'BE', 'EB'];
@@ -93,17 +105,17 @@ export function detectCodes(rawText) {
     add({ game: 'riftbound', set, code: `${set}-${num}`, total: toDigits(m[4]) });
   }
 
-  // Riftbound, jetons : « SFD • T02 », « VEN-T04 » (recto-verso « T02 // T03 » : chaque face lue).
-  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?T\\s?(${D}{2})\\b`, 'g'))) {
-    const set = canonical(m[1], RIFT_SETS);
-    add({ game: 'riftbound', set, code: `${set}-T${toDigits(m[2])}`, total: null });
-  }
-
-  // Riftbound, runes : « SFD • R03a », « RAD-R01 » (pas de total imprimé ; extension indispensable, « R03 » seul est trop
-  // court pour être sûr).
-  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?R\\s?(${D}{2})([AB])?\\b`, 'g'))) {
-    const set = canonical(m[1], RIFT_SETS);
-    add({ game: 'riftbound', set, code: `${set}-R${toDigits(m[2])}${(m[3] || '').toLowerCase()}`, total: null });
+  // Riftbound, jetons (« SFD • T02 », « VEN-T04 », recto-verso « T02 // T03 » : chaque face lue) et runes (« VEN • R03a »,
+  // « RAD-R01 ») : pas de total imprimé, code minuscule souvent mal lu. Point lu comme « : », « / », « ° », « | »… ;
+  // extension à une lettre près (« VFN », « EN ») ; lettre de version détachée (« R03 a » est R03a, pas R03).
+  // Rune sans extension lisible (« R03a » seul) : seulement si « RUNE » est lu (toutes les extensions, l'illustration
+  // départage).
+  for (const m of t.matchAll(new RegExp(`(?:\\b([A-Z0-9]{2,3})\\s?${CODE_SEP}?\\s?|\\b)([TR])\\s?(${D}{2})\\s?([AB])?\\b`, 'g'))) {
+    const set = m[1] ? riftSet(m[1]) : null;
+    if (!set && (m[2] !== 'R' || !/\bRUNE/.test(t))) continue;
+    const letter = m[2] === 'R' ? (m[4] || '').toLowerCase() : '';
+    const code = `${m[2]}${toDigits(m[3])}${letter}`;
+    add({ game: 'riftbound', set, code: set ? `${set}-${code}` : code, total: null });
   }
 
   // Riftbound, cartes spéciales : « RAD • SP5/005 » ou « SP5/005 » (extension pas toujours lue).
@@ -113,8 +125,8 @@ export function detectCodes(rawText) {
     add({ game: 'riftbound', set, code: set ? `${set}-${num}` : num, total: toDigits(m[3]) });
   }
 
-  // Lorcana : numéro/total • langue • extension
-  for (const m of t.matchAll(new RegExp(`\\b(${D}{1,3})\\s?\\/\\s?(${D}{2,3})\\s*[•.\\-]\\s*(EN|FR|DE|IT|ES|JA|ZH)\\s*[•.\\-]\\s*(${D}{1,2}|Q${D})\\b`, 'g'))) {
+  // Lorcana : numéro/total • langue • extension (point mal lu toléré)
+  for (const m of t.matchAll(new RegExp(`\\b(${D}{1,3})\\s?\\/\\s?(${D}{2,3})\\s*${CODE_SEP}\\s*(EN|FR|DE|IT|ES|JA|ZH)\\s*${CODE_SEP}\\s*(${D}{1,2}|Q${D})\\b`, 'g'))) {
     const set = m[4].startsWith('Q') ? `Q${toDigits(m[4].slice(1))}` : String(parseInt(toDigits(m[4]), 10));
     add({ game: 'lorcana', number: String(parseInt(toDigits(m[1]), 10)), total: toDigits(m[2]), lang: m[3].toLowerCase(), set, code: `${parseInt(toDigits(m[1]), 10)}/${set}` });
   }

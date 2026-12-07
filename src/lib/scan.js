@@ -53,7 +53,7 @@ async function riftbound(d, text, preferred) {
     const code = d.code.toUpperCase();
     const exact = new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`);
     const full = (r) => (String(r.number).includes('-') ? String(r.number) : `${r.setId}-${r.number}`).toUpperCase();
-    const rows = await tcg.findCards((r) => (d.set === null ? r.number.toUpperCase().endsWith(`-${code}`) : exact.test(full(r))), lang);
+    const rows = await tcg.findCards((r) => (d.set === null ? full(r).endsWith(`-${code}`) : exact.test(full(r))), lang);
     if (rows.length) return rows.map((r) => cand('riftbound', lang, r, 0.9 + 0.1 * nameScore(r.name, text), d.code, d.set !== null));
   }
   return [];
