@@ -284,6 +284,7 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
   // même quand l'extension n'a pas pu être reliée produit par produit (Collection Classique 30ᵉ Anniversaire : N,
   // Palkia) → photo TCGplayer. Correspondances de la veille réutilisées ; 700 fiches au plus par jour.
   let asked = 0;
+  const jaVintage = jaVintageMatcher();
   for (const [lang, ids] of Object.entries(missing)) {
     for (const id of [...ids]) {
       let url = previous[lang]?.[id];
@@ -291,7 +292,7 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
         asked++;
         const full = await getJSON(`${TCGDEX}/${lang === 'zh' ? 'zh-tw' : lang}/cards/${encodeURIComponent(id)}`).catch(() => null);
         const product = (full?.variants_detailed || []).map((v) => v.thirdParty?.tcgplayer).find(Boolean);
-        url = product ? `https://tcgplayer-cdn.tcgplayer.com/product/${product}_400w.jpg` : null;
+        url = product ? `https://tcgplayer-cdn.tcgplayer.com/product/${product}_400w.jpg` : lang === 'ja' ? await jaVintage(full) : null;
         await sleep(40);
       }
       if (url?.includes('tcgplayer-cdn')) {
@@ -360,22 +361,81 @@ function unknownGroups(res) {
     && [...byNumber.values()].flat().length >= 3);
 }
 
-async function completeness(byLang, knownSets, tcgplayer) {
-  // Nom anglais (ou japonais…) d'une espèce → n° du Pokédex national, pour les cartes reprises de TCGplayer.
-  const speciesCsv = await getText('https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon_species_names.csv').catch(() => '');
-  const dexByName = new Map();
-  for (const line of speciesCsv.split('\n').slice(1)) {
-    const [id, , name] = line.split(',');
-    if (name && !dexByName.has(normName(name))) dexByName.set(normName(name), Number(id));
-  }
-  const dexOfName = (name) => {
-    const words = normName(name).split(' ');
-    for (let k = words.length; k > 0; k--) for (let i = 0; i + k <= words.length; i++) {
-      const id = dexByName.get(words.slice(i, i + k).join(' '));
-      if (id) return id;
+// Nom anglais (ou japonais…) d'une espèce → n° du Pokédex national (cartes reprises de TCGplayer, images de secours).
+let speciesPromise = null;
+function speciesDex() {
+  speciesPromise ||= (async () => {
+    const speciesCsv = await getText('https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon_species_names.csv').catch(() => '');
+    const dexByName = new Map();
+    for (const line of speciesCsv.split('\n').slice(1)) {
+      const [id, , name] = line.split(',');
+      if (name && !dexByName.has(normName(name))) dexByName.set(normName(name), Number(id));
     }
-    return null;
+    return (name) => {
+      const words = normName(name).split(' ');
+      for (let k = words.length; k > 0; k--) for (let i = 0; i + k <= words.length; i++) {
+        const id = dexByName.get(words.slice(i, i + k).join(' '));
+        if (id) return id;
+      }
+      return null;
+    };
+  })();
+  return speciesPromise;
+}
+
+// Cartes japonaises anciennes (Neo, Rocket, VS, web, e-Series…) sans image ni numéro imprimé : produit du catalogue
+// TCGplayer japonais de l'extension sortie le même jour, même Pokémon (n° du Pokédex de la fiche TCGdex) et même
+// sorte de carte (Dark / わるい, Shining / ひかる, Light, Pokémon d'un dresseur « Brock's » / « タケシの »). Retenu
+// seulement s'il est le seul à correspondre.
+const CARD_KIND = [
+  ['dark', /^(dark\s|わるい|闇)/i], ['shining', /^(shining\s|ひかる|光る)/i], ['light', /^(light\s|軽い|やさしい|ライト)/i],
+  ['owner', /('s\s|の)/i],
+];
+// … et même mention de fin (ex, EX, GX, V, VMAX, VSTAR, LV.X, Star / スター / ☆, Prime, BREAK) : « Swampert ex »
+// ne prend jamais l'image du Swampert normal.
+const suffixOf = (name) => {
+  const s = String(name).replace(/[（(][^）)]*[）)]/g, ' ').trim();
+  if (/(\bstar\b|スター|☆)/i.test(s)) return 'star';
+  return s.match(/(?:^|[\s-])(vmax|vstar|v-union|v|gx|ex|lv\.?\s?x|prime|break|legend)$/i)?.[1].toLowerCase().replace(/[\s.]/g, '') || '';
+};
+const kindOf = (name) => `${CARD_KIND.find(([, re]) => re.test(String(name)))?.[0] || 'plain'}|${suffixOf(name)}`;
+function jaVintageMatcher() {
+  const groups = tcgcsvGroups(85).catch(() => []);
+  const setDates = new Map();
+  const products = new Map();
+  const dateOf = (setId) => {
+    if (!setDates.has(setId)) setDates.set(setId, getJSON(`${TCGDEX}/ja/sets/${encodeURIComponent(setId)}`).then((x) => x?.releaseDate || null).catch(() => null));
+    return setDates.get(setId);
   };
+  const productsOf = (groupId) => {
+    if (!products.has(groupId)) products.set(groupId, tcgcsvGroupProducts(85, groupId).catch(() => []));
+    return products.get(groupId);
+  };
+  return async (card) => {
+    const dex = card?.dexId?.[0];
+    const date = dex && card.set?.id ? await dateOf(card.set.id) : null;
+    if (!date) return null;
+    const dexOfName = await speciesDex();
+    // Même jour, ou à 40 jours près (dates de sortie parfois décalées d'un mois entre les deux catalogues : Rocket Gang
+    // Strikes Back, Pokémon VS) ; l'unicité du Pokémon et de sa sorte écarte les autres extensions de la période.
+    const day = Date.parse(date);
+    const sameDay = (await groups).filter((g) => Math.abs(Date.parse(String(g.publishedOn || '').slice(0, 10)) - day) <= 40 * 86400000);
+    const kind = kindOf(card.name);
+    const hits = [];
+    for (const g of sameDay) {
+      for (const p of await productsOf(g.groupId)) {
+        if (!p.image) continue;
+        const name = p.name.replace(/\s*\(.*?\)\s*/g, ' ').trim();
+        const base = name.replace(/^(dark|light|shining)\s+/i, '').replace(/^.*?'s\s+/i, '');
+        if (dexOfName(base) === dex && kindOf(name) === kind) hits.push(p);
+      }
+    }
+    return hits.length === 1 ? `https://tcgplayer-cdn.tcgplayer.com/product/${hits[0].productId}_400w.jpg` : null;
+  };
+}
+
+async function completeness(byLang, knownSets, tcgplayer) {
+  const dexOfName = await speciesDex();
   const completions = {};
   const report = {};
   const index = Object.fromEntries(Object.entries(byLang).map(([l, sets]) => [l, new Map(sets.map((s) => [s.id, s]))]));
