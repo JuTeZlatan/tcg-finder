@@ -81,6 +81,16 @@ const sameCard = (present, code, name) =>
   present.code === code || present.name.toLowerCase() === String(name).toLowerCase();
 // Après un ajout, une autre carte n'est acceptée qu'après ce délai (la carte ajoutée est souvent encore relue).
 const AFTER_ADD = 1500;
+// Rafale : carte devant la caméra depuis ce délai sans être validée → ses 3 possibilités les plus probables sont
+// proposées à l'écran (un toucher l'ajoute, avec le choix de la version).
+const SUGGEST_AFTER = 5000;
+const SUGGEST_MAX = 3;
+// Pourcentage de chaque possibilité : la fiabilité du résultat pour la première, au prorata du score pour les autres.
+const suggestionsOf = ({ result, confidence }) => {
+  const list = result.candidates || [];
+  const top = list[0]?.score || 1;
+  return list.slice(0, SUGGEST_MAX).map((c, i) => ({ c, pct: i ? Math.min(confidence, confidence * Math.max(0, c.score) / top) : confidence }));
+};
 
 // Fiche d'une carte reconnue : dans la langue de ses données, à défaut en anglais (carte absente de cette langue,
 // ex. après un changement de langue).
@@ -271,11 +281,14 @@ export default function ScanScreen() {
   // pending : code en cours de lecture, pas encore assez sûr ({ code, agree : images d'accord }).
   const memory = useRef({ pending: null, present: null, empty: 0, frames: 0, richest: null });
   const [look, setLook] = useState('none'); // none | card | added : retour visuel sur le cadre
+  // Possibilités proposées après SUGGEST_AFTER sans validation ([{ c, pct }]) : un toucher ajoute la carte.
+  const [suggest, setSuggest] = useState(null);
   // Liste vidée (cartes supprimées du récapitulatif) : on repart de zéro, la carte encore devant la caméra sera relue.
   useEffect(() => {
     if (batch.length) return;
-    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null, counts: null });
+    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null, counts: null, since: null, best: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
+    setSuggest(null);
   }, [batch.length]);
   // Carte ajoutée en plusieurs versions (normale, foil, reverse…) : la lecture s'arrête le temps de choisir la version.
   const [asking, setAsking] = useState(null); // clé de la ligne dont on demande la version
@@ -294,11 +307,40 @@ export default function ScanScreen() {
     const c = row.candidates[row.selected];
     const m = memory.current;
     m.rejected = new Set([...(m.rejected || []), `${c.tcgId}:${c.id}`]);
-    Object.assign(m, { present: null, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
+    Object.assign(m, { present: null, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
     setAsking(null);
+    setSuggest(null);
     setBatch((b) => b.filter((x) => x.key !== row.key));
     setLook('card');
   }, []);
+  // Carte ajoutée à la rafale (validée par la lecture, ou touchée parmi les possibilités proposées) : la version est
+  // demandée si la carte en a plusieurs, la langue confirmée par le texte lu.
+  const addScanned = useCallback((candidates, confidence, code, twoChoices) => {
+    const m = memory.current;
+    const list = applyLanguage(candidates, pickLanguage(m.votes));
+    const cardTexts = (m.texts || []).join(' ');
+    const cardVotes = m.votes;
+    Object.assign(m, { present: { code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
+    setSuggest(null);
+    const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence, twoChoices };
+    setBatch((rows) => [...rows, row]);
+    setAsking(row.key); // fenêtre du choix de la version (fermée seule si la carte n'en a qu'une)
+    // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
+    confirmLanguage(list[0], cardTexts, cardVotes).then((lang) => {
+      if (!lang || lang === list[0].lang) return;
+      setBatch((rows) => rows.map((r) => (r.key === row.key && r.candidates[r.selected]?.lang === list[0].lang
+        ? { ...r, candidates: relang(r.candidates, lang), price: null, name: null, image: null }
+        : r)));
+    }).catch(() => {});
+    feedback(list[0]);
+    setLook('added');
+  }, [feedback]);
+  // Possibilité touchée : ajoutée en tête, les autres restent proposées dans la liste.
+  const pickSuggestion = useCallback((c) => {
+    const m = memory.current;
+    const all = (m.best?.result.candidates || []).filter((x) => x !== c);
+    addScanned([c, ...all], suggest?.find((x) => x.c === c)?.pct ?? 0, m.best?.code || `${c.tcgId}:${c.id}`, false);
+  }, [addScanned, suggest]);
   const running = mode === 'batch' && focused && ready && state.step === 'camera' && !askRow;
   // Rafale : l'écran reste allumé tant que l'écran de scan est affiché (ni mise en veille ni verrouillage automatique,
   // comme pendant une vidéo), choix de version et liste compris ; rétabli dès qu'on quitte la rafale ou l'onglet.
@@ -325,7 +367,8 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null, rejected: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null, rejected: null, since: null, best: null });
+            if (m.empty >= EMPTY_FRAMES) setSuggest(null);
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else if (!hasCode && !readable) {
             // Ni code ni texte de carte lu (meuble, mur, carte trop loin) : aucune recherche, rien n'est ajouté. Une
@@ -336,6 +379,7 @@ export default function ScanScreen() {
           } else {
             m.empty = 0;
             m.frames += 1; // images de cette carte (pas encore ajoutée)
+            if (!m.since) m.since = Date.now(); // début de la lecture de cette carte
             m.votes = addLanguageScores(m.votes, text); // indices de langue de cette carte
             m.texts = addText(m.texts, text);
             // Image la plus lisible (de préférence avec la carte repérée : son empreinte sert à comparer les illustrations).
@@ -384,27 +428,17 @@ export default function ScanScreen() {
               const sure = named && (confidence >= SURE || (result.tie && confidence >= TWO_CHOICES))
                 && (!m.present || (!!code && agreeCard >= 3 && Date.now() - m.present.at > AFTER_ADD));
               if (sure) {
-                const pick = { result, confidence, code: cardCode };
-                const list = applyLanguage(pick.result.candidates, pickLanguage(m.votes));
-                const cardTexts = (m.texts || []).join(' ');
-                const cardVotes = m.votes;
-                const twoChoices = pick.confidence < SURE && list.length > 1;
-                Object.assign(m, { present: { code: pick.code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null });
-                const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, pick.confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence: pick.confidence, twoChoices };
-                setBatch((rows) => [...rows, row]);
-                setAsking(row.key); // fenêtre du choix de la version (fermée seule si la carte n'en a qu'une)
-                // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
-                confirmLanguage(list[0], cardTexts, cardVotes).then((lang) => {
-                  if (!lang || lang === list[0].lang) return;
-                  setBatch((rows) => rows.map((r) => (r.key === row.key && r.candidates[r.selected]?.lang === list[0].lang
-                    ? { ...r, candidates: relang(r.candidates, lang), price: null, name: null, image: null }
-                    : r)));
-                }).catch(() => {});
-                feedback(list[0]);
-                setLook('added');
+                addScanned(result.candidates, confidence, cardCode, confidence < SURE && result.candidates.length > 1);
               } else {
                 // (une carte trouvée par l'image seule, nom non lu, n'interrompt pas les images d'accord en cours)
                 if (named) m.pending = { code: cardCode, agree: agreeCard };
+                // Meilleur résultat de cette carte (hors cartes retirées) ; passé SUGGEST_AFTER sans validation, ses
+                // possibilités sont proposées à l'écran (la lecture continue : une validation les remplace).
+                if (named && (!m.best || confidence >= m.best.confidence)) {
+                  const kept = candidates.filter((c) => !m.rejected?.has(`${c.tcgId}:${c.id}`));
+                  if (kept.length) m.best = { result: { ...result, candidates: kept }, confidence, code: cardCode };
+                }
+                if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest(suggestionsOf(m.best));
                 setLook('card'); // pas encore assez sûr : on continue à lire
               }
             }
@@ -418,7 +452,7 @@ export default function ScanScreen() {
     return () => {
       stop = true;
     };
-  }, [running, cardLang, feedback]);
+  }, [running, cardLang, addScanned]);
 
   // Bouton « Scanner » du bas touché depuis la liste de la rafale : retour direct au scan en cours (même liste, la
   // lecture reprend) ; depuis l'écran « cartes ajoutées » : nouvelle rafale.
@@ -520,7 +554,8 @@ export default function ScanScreen() {
         )}
         <View style={{ width: '100%', gap: 10 }}>
           {batchMode && askRow ? <VersionSheet row={askRow} onChange={patchRow} onClose={closeSheet} onRemove={removeScanned} /> : null}
-          {batchMode && lastRow && !askRow ? (
+          {batchMode && suggest && !askRow ? <Suggestions list={suggest} onPick={pickSuggestion} onClose={() => { memory.current.since = Date.now(); setSuggest(null); }} /> : null}
+          {batchMode && lastRow && !askRow && !suggest ? (
             <LastScanned row={lastRow} count={batch.length} onPress={() => setState({ step: 'batch' })} onChange={patchRow} onRemove={removeScanned} />
           ) : null}
           {/* Rafale : ni déclencheur ni bouton de liste (la lecture est continue ; la liste s'ouvre en touchant la
@@ -650,6 +685,31 @@ function LastScanned({ row, count, onPress, onChange, onRemove }) {
           })}
         </ScrollView>
       ) : null}
+    </View>
+  );
+}
+
+// Rafale : carte lue depuis quelques secondes sans être validée → ses possibilités les plus probables, avec leur
+// pourcentage ; un toucher ajoute la carte (puis la version est demandée si elle en a plusieurs).
+function Suggestions({ list, onPick, onClose }) {
+  return (
+    <View style={styles.suggest}>
+      <View style={styles.suggestHead}>
+        <Text style={styles.sheetTitle}>{t('C’est laquelle ?')}</Text>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('Fermer')}>
+          <Ionicons name="close" size={22} color={colors.muted} />
+        </Pressable>
+      </View>
+      {list.map(({ c, pct }) => (
+        <Pressable key={`${c.tcgId}:${c.id}:${c.lang}`} onPress={() => onPick(c)} style={({ pressed }) => [styles.suggestRow, pressed && { opacity: 0.7 }]}>
+          {c.image ? <Image source={c.image} style={styles.stripImg} contentFit="cover" /> : <View style={styles.stripImg} />}
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.stripName} numberOfLines={1}>{c.name}</Text>
+            <Text style={styles.stripMeta} numberOfLines={1}>{[getTcg(c.tcgId)?.name, c.setName || c.setId, c.number].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <Text style={styles.suggestPct}>{Math.round(pct * 100)} %</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -1069,6 +1129,10 @@ const styles = StyleSheet.create({
   ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ownedText: { color: colors.success, fontWeight: '700', fontSize: 12, flexShrink: 1 },
   stripLang: { color: colors.muted, fontWeight: '700', fontSize: 11, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 5 },
+  suggest: { backgroundColor: 'rgba(15,17,21,0.92)', borderRadius: radius, padding: 12, gap: 8, borderWidth: 1, borderColor: colors.accent },
+  suggestHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius, padding: 8 },
+  suggestPct: { color: colors.accent, fontWeight: '800', fontSize: 16 },
   removeCross: { position: 'absolute', top: -10, right: -10, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger, borderWidth: 2, borderColor: 'rgba(15,17,21,0.92)' },
   stripCount: { color: '#1A1A1A', backgroundColor: colors.success, fontWeight: '800', minWidth: 24, height: 24, lineHeight: 24, textAlign: 'center', borderRadius: 12, overflow: 'hidden' },
 });

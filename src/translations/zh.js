@@ -594,4 +594,5 @@ export default {
   "Langue de ta carte": "你的卡牌语言",
   "Changer la langue": "更改语言",
   "Voir les {n} cartes": "查看全部 {n} 张",
+  "C’est laquelle ?": "是哪一张？",
 };

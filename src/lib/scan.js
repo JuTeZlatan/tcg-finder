@@ -303,7 +303,10 @@ async function namedInstead(text, preferred, games) {
         // par hasard.
         if (similarity(name, r.name) < 0.85 || String(r.name).replace(/[^A-Za-zÀ-ÿ]/g, '').length < 5) continue;
         // `renamed` : nom lu sur une carte dont le numéro est aussi lu (voir rate et rerankByText).
-        out.push({ ...cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`), renamed: true });
+        const setId = r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null);
+        // Nom de l'extension (affiché dans les possibilités proposées), absent des résultats de recherche.
+        const setName = r.setName ?? (await tcg.getSets(lang).catch(() => [])).find((x) => String(x.id) === String(setId))?.name;
+        out.push({ ...cand(id, lang, { ...r, setId, setName }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`), renamed: true });
       }
     }
     if (out.length) break;

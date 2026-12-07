@@ -594,4 +594,5 @@ export default {
   "Langue de ta carte": "Sprache deiner Karte",
   "Changer la langue": "Sprache ändern",
   "Voir les {n} cartes": "Alle {n} Karten",
+  "C’est laquelle ?": "Welche ist es?",
 };
