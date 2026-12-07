@@ -74,6 +74,17 @@ function addOfficialMissing(sets, official, lang) {
 async function writeFusionWorldJapanese(outDir, sets) {
   const jp = await fwOfficial('ja');
   let matched = 0;
+  // Image officielle japonaise : à une seule carte. Une autre version de même numéro (promo d’avant-première « FB11_PR »,
+  // tournoi…) garde sa propre photo, sinon elle montrerait celle de la carte de base (fiche et scan les confondraient).
+  // Réservée d’abord à la carte de l’extension d’origine (« FB11-004 » dans FB11), quel que soit l’ordre des extensions.
+  const usedImages = new Set();
+  const owner = new Map(); // image → identifiant de la carte qui la porte
+  for (const set of sets) {
+    for (const card of set.cards) {
+      const first = jp.get(String(card.number).toUpperCase())?.[0]?.image;
+      if (first && !/\(/.test(card.name) && String(card.number).toUpperCase().startsWith(`${String(set.id).toUpperCase()}-`) && !owner.has(first)) owner.set(first, card.id);
+    }
+  }
   const jaSets = sets.map((set) => {
     const altRank = new Map();
     const cards = set.cards.map((card) => {
@@ -88,7 +99,9 @@ async function writeFusionWorldJapanese(outDir, sets) {
       }
       matched++;
       const tag = card.name.match(/\s*\([^)]*\)\s*$/)?.[0] || '';
-      return { ...card, name: `${pick.name}${tag}`, nameEn: card.name, image: pick.image, thumb: pick.image };
+      const own = pick.image && !usedImages.has(pick.image) && (!owner.has(pick.image) || owner.get(pick.image) === card.id);
+      if (own) usedImages.add(pick.image);
+      return { ...card, name: `${pick.name}${tag}`, nameEn: card.name, image: own ? pick.image : card.image, thumb: own ? pick.image : card.thumb || card.image };
     });
     return { ...set, cards };
   });

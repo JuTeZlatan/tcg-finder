@@ -7,7 +7,7 @@ import { Image } from 'expo-image';
 import CardImage from '../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../api';
-import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, confirmLanguage, fromImage, identify, nameRead, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
+import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, choicesOf, confirmLanguage, fromImage, identify, nameRead, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
 import { prepareVisualIndex, visualCandidates, withImages } from '../../lib/visualIndex';
 import { available as LIVE, CardScannerView } from '../../../modules/card-vision';
 import { discard, readCard, readCardQuick } from '../../lib/scanImage';
@@ -327,7 +327,7 @@ export default function ScanScreen() {
     const cardVotes = m.votes;
     Object.assign(m, { present: { code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
     setSuggest(null);
-    const row = { key: `${Date.now()}`, candidates: twoChoices ? list.slice(0, confidence < TWO_CHOICES ? 4 : 2) : list, selected: 0, finish: null, finishName: null, price: null, confidence, twoChoices };
+    const row = { key: `${Date.now()}`, candidates: twoChoices ? choicesOf(list, confidence) : list, selected: 0, finish: null, finishName: null, price: null, confidence, twoChoices };
     setBatch((rows) => [...rows, row]);
     setAsking(row.key); // fenêtre du choix de la version (fermée seule si la carte n'en a qu'une)
     // Langue confirmée par le texte de la carte reconnue : la ligne est corrigée si besoin (sauf choix manuel).
@@ -764,9 +764,9 @@ function NewScanButton({ onPress }) {
 
 function Result({ state, setState, onRetry }) {
   const { candidates: all = [], selected = 0 } = state;
-  // 90-95 % : seulement les deux possibilités les plus probables.
+  // 90-95 % : les deux possibilités les plus probables (toutes les versions à égalité si plus nombreuses).
   const twoChoices = state.confidence != null && state.confidence < SURE && state.confidence >= TWO_CHOICES && all.length > 1;
-  const candidates = twoChoices ? all.slice(0, 2) : all;
+  const candidates = twoChoices ? choicesOf(all, state.confidence) : all;
   const best = candidates[selected];
   if (!best) {
     return (
@@ -815,7 +815,7 @@ function Result({ state, setState, onRetry }) {
       <LangPicker c={best} onPick={(l) => setState({ ...state, candidates: all.map((x) => (x === best ? withLang(x, l) : x)) })} />
       {candidates.length > 1 ? (
         <>
-          <Text style={styles.section}>{twoChoices ? t('Deux cartes possibles : touche la bonne') : t('Pas la bonne version ? ({n} possibilités)', { n: candidates.length })}</Text>
+          <Text style={styles.section}>{twoChoices ? (candidates.length > 2 ? t('{n} cartes possibles : touche la bonne', { n: candidates.length }) : t('Deux cartes possibles : touche la bonne')) : t('Pas la bonne version ? ({n} possibilités)', { n: candidates.length })}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
             {candidates.map((c, i) => (
               <Pressable key={`${c.tcgId}|${c.id}|${c.lang}`} onPress={() => setState({ ...state, selected: i })} style={[styles.alt, i === selected && styles.altActive]}>

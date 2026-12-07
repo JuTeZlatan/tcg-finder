@@ -580,7 +580,7 @@ function rate(list, text) {
     } else if (gap < 0.03) tie = true;
   }
   confidence = Math.min(confidence, tie ? 0.94 : 0.995);
-  return { confidence, tie };
+  return sharedImage(list, confidence, tie);
 }
 
 // Plusieurs images qui lisent le même code renforcent la fiabilité (+0,02 par image en accord), sans dépasser
@@ -620,7 +620,7 @@ export function fromImage(candidates, text) {
   let confidence = a.visual >= IMAGE_SURE && gap >= IMAGE_GAP ? 0.96 : a.visual >= IMAGE_MIN ? 0.9 : 0.5 + a.visual / 2;
   if (nameRead(a.name, text)) confidence = Math.min(0.995, confidence + 0.03);
   const tie = sameArt || (a.visual >= IMAGE_MIN && gap < IMAGE_GAP / 2);
-  return { candidates: list, confidence: tie ? Math.min(confidence, 0.94) : confidence, tie, detections: [] };
+  return { candidates: list, ...sharedImage(list, tie ? Math.min(confidence, 0.94) : confidence, tie), detections: [] };
 }
 
 export async function withVisual(result, fp, text) {
@@ -656,5 +656,26 @@ export async function withVisual(result, fp, text) {
       confidence -= 0.1;
     }
   }
-  return { ...result, candidates: sorted, confidence, tie };
+  return { ...result, candidates: sorted, ...sharedImage(sorted, confidence, tie) };
+}
+
+// Cartes proposées au choix quand le résultat n'est pas sûr : les 2 premières (4 sous TWO_CHOICES), mais toutes les
+// versions à égalité de la même carte (même nom ou même image) si elles sont plus nombreuses, jusqu'à 6 : la rune
+// R03a existe dans 4 extensions, la bonne ne doit jamais manquer au choix.
+export function choicesOf(list, confidence) {
+  const [a] = list;
+  if (!a) return [];
+  const base = (n) => String(n || '').replace(/\s*[([][^)\]]*[)\]]/g, '').trim().toLowerCase();
+  const twins = list.filter((c) => base(c.name) === base(a.name) || (a.image && imageKey(c.image) === imageKey(a.image)));
+  const n = confidence < TWO_CHOICES ? 4 : 2;
+  return twins.length > n ? twins.slice(0, 6) : list.slice(0, n);
+}
+
+// Garde-fou : une autre carte en lice a exactement la même image que la première (photo d'une version reprise pour une
+// autre dans les données) : l'illustration ne peut pas les départager, jamais de validation seule → choix proposé.
+const imageKey = (url) => String(url || '').replace(/\?.*$/, '').replace(/_(in_1000x1000|400w|200w)\.jpg$/, '');
+export function sharedImage(list, confidence, tie) {
+  const [a] = list;
+  const twin = a?.image && list.slice(1).some((c) => (c.id !== a.id || c.tcgId !== a.tcgId) && imageKey(c.image) === imageKey(a.image));
+  return twin ? { confidence: Math.min(confidence, 0.94), tie: true } : { confidence, tie };
 }

@@ -155,6 +155,13 @@ async function buildLocale(outDir, sets, locale) {
     if (code && setName) setNames.set(code, setName);
   }
   let matched = 0;
+  // Image officielle traduite : à une seule carte, la version de base. Les versions de même numéro (« (Hyperspace) »,
+  // « (Prize Wall) », jetons recto-verso « 19/272 // T03/05 ») gardent leur propre photo : sinon toutes montreraient
+  // l'illustration de base et se confondraient (fiche et scan).
+  // Image déjà portée par une autre carte anglaise (promo P26 « (PQ Participation) » renvoyée par la base traduite pour
+  // le numéro 20 aussi bien que pour la version sans mention) : pas pour celle-ci.
+  const usedImages = new Set();
+  const englishImages = new Map(sets.flatMap((s) => s.cards.filter((c) => c.image).map((c) => [c.image, c.id])));
   const frSets = sets.map((s) => {
     const code = String(s.id).replace(/-\d+$/, '');
     const cards = s.cards.map((card) => {
@@ -169,7 +176,13 @@ async function buildLocale(outDir, sets, locale) {
         ['deploy', f.deployBox && htmlToText(f.deployBox)],
         ['epic', f.epicAction && htmlToText(f.epicAction)],
       ]).map(([titleKey, body]) => ({ titleKey, body }));
-      return { ...card, name, nameEn: card.name, image: imageOf(f) || card.image, thumb: imageOf(f) || card.thumb, ...(backOf(f) || card.back ? { back: backOf(f) || card.back } : {}), texts: texts.length ? texts : card.texts };
+      const official = imageOf(f);
+      const own = official && !tag && !String(card.number).includes('//') && !usedImages.has(official)
+        && (!englishImages.has(official) || englishImages.get(official) === card.id);
+      if (own) usedImages.add(official);
+      const image = own ? official : card.image; // (pas d’image plutôt que celle de la version de base)
+      const thumb = own ? official : card.thumb || card.image;
+      return { ...card, name, nameEn: card.name, image, thumb, ...(backOf(f) || card.back ? { back: (own && backOf(f)) || card.back || backOf(f) } : {}), texts: texts.length ? texts : card.texts };
     });
     return { ...s, name: setNames.get(code) || s.name, cards };
   });

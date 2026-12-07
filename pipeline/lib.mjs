@@ -615,23 +615,33 @@ export async function repairImages(tcgId, lang, sets) {
   if (!broken.length) return { checked: toCheck.length, fixed: 0, removed: 0 };
   // Même numéro ailleurs (réédition, version de base) avec une image valable : numéro exact, puis sans préfixe
   // d'extension ni astérisque (« 051/221 » = « SFD-051/221 », « 168* » = « RAD-168 »), puis sans lettre de variante,
-  // enfin même nom exact (runes, jetons réimprimés).
+  // avec le même nom (jamais le nom seul : des dizaines de Luffy différents).
   const numberKeys = (n) => {
     const exact = String(n || '').trim();
     const loose = exact.replace(/^[A-Z]{2,4}-(?=\d)/i, '').replace(/\*/g, '').toUpperCase();
     return [exact, `~${loose}`, `~~${loose.replace(/^(\d+)[A-Z]+/, '$1')}`];
   };
+  // Seulement pour la version de base d'une carte. Une version particulière (illustration alternative « _p1 », lettre
+  // de variante « R03a », signature « 168* », mention « (Foil) », « (Alternate Art) »…) ne prend jamais l'image d'une
+  // autre carte ni l'image officielle de son numéro (illustration de base) : ce serait la photo d'une autre version,
+  // et deux versions à la même image se confondent au scan (rune R03a de Vendetta prise pour celle d'Unleashed).
+  // Mieux vaut pas d'image qu'une image fausse.
+  const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const variant = (c) => /_/.test(String(c.id)) || /\d[a-z]\*?$|\*$/i.test(String(c.number || '').split('/')[0].trim()) || /[([]/.test(c.name || '');
   const byNumber = new Map();
   for (const c of cards) {
-    if (!c.number || bad.has(tcgplayerProduct(c.thumb || c.image)) || !(c.image || c.thumb)) continue;
-    for (const k of [...numberKeys(c.number), `name:${c.name}`]) if (!byNumber.has(k)) byNumber.set(k, c);
+    if (!c.number || variant(c) || bad.has(tcgplayerProduct(c.thumb || c.image)) || !(c.image || c.thumb)) continue;
+    for (const k of numberKeys(c.number)) byNumber.set(k, [...(byNumber.get(k) || []), c]);
   }
   let fixed = 0;
   let removed = 0;
   await pool(broken, 8, async (c) => {
     const num = String(c.number || '').split('/')[0].trim();
-    const official = OFFICIAL_IMAGE[tcgId] && /^[A-Z0-9]+-[A-Z0-9]+$/i.test(num) ? OFFICIAL_IMAGE[tcgId](num, lang) : null;
-    const other = [...numberKeys(c.number), `name:${c.name}`].map((k) => byNumber.get(k)).find(Boolean);
+    const base = !variant(c);
+    const official = base && OFFICIAL_IMAGE[tcgId] && /^[A-Z0-9]+-[A-Z0-9]+$/i.test(num) ? OFFICIAL_IMAGE[tcgId](num, lang) : null;
+    // Jamais l'image d'une carte d'un autre nom : un même numéro dans une autre extension est une autre carte (« 1 »
+    // de G26 Moff Gideon ≠ « 1 » de HMWP Eravana ; promo Lorcana Mickey ≠ Fru Fru de l'extension 14).
+    const other = base ? numberKeys(c.number).flatMap((k) => byNumber.get(k) || []).find((o) => sameName(o.name, c.name)) : null;
     const url = (official && (await imageExists(official)) && official) || (other && (other.image || other.thumb));
     if (url) {
       c.image = url;
