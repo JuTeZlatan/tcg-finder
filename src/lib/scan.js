@@ -286,7 +286,9 @@ async function byName(text, preferred) {
   return out;
 }
 
-// Cartes dont le nom complet est lu sur la carte (lignes de titre), dans les jeux donnés.
+// Cartes dont le nom est une ligne de titre lue sur la carte, dans les jeux donnés. Seulement pour un jeu dont les
+// données sont dans la langue de la carte : une carte Riftbound française comparée aux noms anglais ne prouverait rien
+// (un mot du texte français peut ressembler au nom anglais d'une autre carte).
 async function namedInstead(text, preferred, games) {
   const out = [];
   for (const name of nameCandidates(text.split('\n')).slice(0, 2)) {
@@ -294,10 +296,12 @@ async function namedInstead(text, preferred, games) {
       const tcg = getTcg(id);
       if (!tcg?.searchCards) continue;
       const lang = dataLang(tcg, preferred);
+      if (lang !== preferred) continue;
       const res = await tcg.searchCards(name, lang).catch(() => []);
       for (const r of res.slice(0, 40)) {
-        // Tous les mots du nom de la carte retrouvés, et un nom assez long pour ne pas se lire par hasard.
-        if (nameRead(r.name, text) < 1 || String(r.name).replace(/[^A-Za-zÀ-ÿ]/g, '').length < 5) continue;
+        // La ligne lue EST le nom de la carte (pas quelques mots épars dans le texte), assez long pour ne pas se lire
+        // par hasard.
+        if (similarity(name, r.name) < 0.85 || String(r.name).replace(/[^A-Za-zÀ-ÿ]/g, '').length < 5) continue;
         out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`));
       }
     }
@@ -456,7 +460,8 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   // Numéro lu, mais le nom imprimé est celui d'une autre carte : réédition qui garde le numéro de sa carte d'origine
   // (Collection Classique 30ᵉ Anniversaire : Tyranocif obscur « 19/109 », qui n'est pas Bekipan 19/109). Les cartes
   // de ce nom passent devant (l'illustration départage ensuite) ; celles du numéro restent proposées.
-  if (candidates.length && !candidates.some((c) => nameRead(c.name, named) >= 0.5)) {
+  // Jamais contre un code complet lu (extension + numéro : « OGN 261/298 », « DRI FR 224/182 »).
+  if (candidates.length && !candidates.some((c) => c.setRead || nameRead(c.name, named) >= 0.5)) {
     const others = await namedInstead(named, preferredLang, [...new Set(candidates.map((c) => c.tcgId))]).catch(() => []);
     if (others.length) {
       for (const c of candidates) c.score -= 0.3;
