@@ -162,7 +162,10 @@ async function magic(d, text, preferred) {
 }
 
 async function yugioh(d) {
-  const tries = zeroVariants(d.prefix).flatMap((p) => [`${p}-EN${d.num}`, `${p}-${d.num}`]);
+  // Code anglais d'abord (prix), puis la langue lue (packs portugais « OP19-PT041 » sans équivalent anglais), puis sans
+  // langue ; numéro remis en chiffres, puis tel que lu (« ENS36 », « ENA01 »).
+  const nums = [...new Set([d.num, d.raw].filter(Boolean))];
+  const tries = [...new Set(zeroVariants(d.prefix).flatMap((p) => nums.flatMap((n) => [`${p}-EN${n}`, ...(d.langCode && d.langCode !== 'EN' ? [`${p}-${d.langCode}${n}`] : []), `${p}-${n}`])))];
   for (const code of tries) {
     const r = await getJSON(`${YGO}/cardsetsinfo.php?setcode=${encodeURIComponent(code)}`, { allowMissing: true }).catch(() => null);
     if (r?.id) {
@@ -215,7 +218,7 @@ async function pokemon(d, text, preferred, named = text) {
     const hits = cards.filter((c) => sameNumber(String(c.number), d.number));
     if (hits.length) return hits.map((c) => cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.9 + 0.1 * nameScore(c.name, named), `${d.code} · ${s.name}`, true));
   }
-  const sets = all.filter((s) => (total ? s.count === total : true)).slice(0, total ? 12 : 0);
+  const sets = all.filter((s) => (total ? s.count === total : true)).slice(0, total ? 30 : 0); // (kits dresseur : une vingtaine d’extensions de 30 cartes)
   // Code lu absent de la table (extension récente) : comparé au code officiel des extensions de même total.
   const unknown = readSetCodes(named).filter((k) => !POKEMON_SET_CODES[k]);
   if (unknown.length) {
@@ -247,12 +250,17 @@ async function pokemon(d, text, preferred, named = text) {
 }
 
 // Dragon Ball Super (Fusion World, Masters) : catalogue anglais sur le téléphone, recherche par numéro exact.
+// Versions promo au numéro suffixé dans le catalogue (« BT7-001_PR », « P-005_PR ») : même numéro imprimé, gardées
+// comme versions de la carte. Codes sans extension (« P-», « M-», « FP-», « E03- ») : pas propres à une seule carte.
 const dragonBall = (tcgId) => async (d, text) => {
-  const rows = await getTcg(tcgId).findCards((r) => r.number.toUpperCase() === d.code, 'en');
-  return rows.map((r) => cand(tcgId, 'en', r, 0.9 + 0.1 * nameScore(r.name, text), d.code, !d.code.startsWith('P-')));
+  const rows = await getTcg(tcgId).findCards((r) => { const n = r.number.toUpperCase(); return n === d.code || n.startsWith(`${d.code}_`); }, 'en');
+  return rows.map((r) => cand(tcgId, 'en', r, 0.9 + 0.1 * nameScore(r.name, text), d.code, !/^(P|M|FP|E\d+)-/.test(d.code)));
 };
 
 const BY_GAME = { onepiece: onePiece, riftbound, lorcana, magic, yugioh, pokemon, dbsfw: dragonBall('dbsfw'), dbsmasters: dragonBall('dbsmasters') };
+
+// Nom tel qu'imprimé, sans les mentions de version du catalogue entre parenthèses ou crochets.
+const printedName = (name) => String(name).replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || String(name);
 
 // Dernier recours : le nom seul, dans chaque jeu (moins fiable, l'utilisateur choisit).
 async function byName(text, preferred) {
@@ -264,23 +272,29 @@ async function byName(text, preferred) {
       const tcg = getTcg(id);
       const lang = dataLang(tcg, preferred);
       const res = await tcg.searchCards(name, lang).catch(() => []);
-      for (const r of res.slice(0, 6)) out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.3 + 0.4 * nameScore(r.name, text), `nom « ${name} »`));
+      // Pokémon très réédités (Mew, Pikachu…) : toutes les versions gardées, le numéro lu et l’illustration départagent.
+      for (const r of res.slice(0, id === 'pokemon' ? 60 : 6)) out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.3 + 0.4 * nameScore(r.name, text), `nom « ${name} »`));
     }
     // Jeux dont tout le catalogue est sur le téléphone : recherche tolérante aux fautes de lecture.
     // On compare au nom complet et à sa première partie (« Ariel » pour « Ariel - Chanteuse exceptionnelle »).
-    for (const id of ['onepiece', 'lorcana', 'riftbound', 'swu', 'cyberpunk', 'naruto', 'dbsfw']) {
+    for (const id of ['onepiece', 'lorcana', 'riftbound', 'swu', 'cyberpunk', 'naruto', 'dbsfw', 'dbsmasters']) {
       const tcg = getTcg(id);
       for (const lang of langOrder(preferred, id)) {
         // Un nom très court ressemble à beaucoup d'autres : on exige alors une correspondance quasi exacte.
         const minSim = name.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 6 ? 0.95 : 0.72;
+        // Mentions de version du catalogue (« (Foil) », « (Epic) », « (Oversized) »…) : pas imprimées sur la carte,
+        // elles ne doivent pas faire reculer la version qui les porte.
         const scored = (await tcg.findCards(() => true, lang))
-          .map((r) => ({ r, sim: Math.max(similarity(name, r.name), similarity(name, r.name.split(/ - |, /)[0])) }))
+          .map((r) => {
+            const base = printedName(r.name);
+            return { r, base, sim: Math.max(similarity(name, base), similarity(name, base.split(/ - |, | \/\/ /)[0])) };
+          })
           .filter((x) => x.sim >= minSim)
           .sort((a, b) => b.sim - a.sim)
           .slice(0, 100);
         // Les deux langues sont gardées : la comparaison du texte de la carte (rerankByText) retrouve la bonne.
         const langBonus = lang === preferred ? 0.01 : 0;
-        for (const { r, sim } of scored) out.push(cand(id, lang, r, 0.25 + 0.35 * sim + 0.2 * nameScore(r.name, text) + langBonus, `nom « ${name} »`));
+        for (const { r, base, sim } of scored) out.push(cand(id, lang, r, 0.25 + 0.35 * sim + 0.2 * nameScore(base, text) + langBonus, `nom « ${name} »`));
       }
     }
   }
@@ -292,6 +306,7 @@ async function byName(text, preferred) {
 // (un mot du texte français peut ressembler au nom anglais d'une autre carte).
 async function namedInstead(text, preferred, games) {
   const out = [];
+  const read = numberChunks(text, true);
   for (const name of nameCandidates(text.split('\n'))) {
     for (const id of games) {
       const tcg = getTcg(id);
@@ -307,7 +322,10 @@ async function namedInstead(text, preferred, games) {
         const setId = r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null);
         // Nom de l'extension (affiché dans les possibilités proposées), absent des résultats de recherche.
         const setName = r.setName ?? (await tcg.getSets(lang).catch(() => [])).find((x) => String(x.id) === String(setId))?.name;
-        out.push({ ...cand(id, lang, { ...r, setId, setName }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`), renamed: true });
+        // Numéro lu (« 001/030 » d'un kit dresseur) : parmi les cartes de ce nom, celle qui porte ce numéro d'abord.
+        const own = numberChunks(r.number);
+        const numbered = own.length ? own.filter((x) => read.has(x)).length / own.length : 0;
+        out.push({ ...cand(id, lang, { ...r, setId, setName }, 0.5 + 0.1 * similarity(name, r.name) + 0.12 * numbered, `nom « ${name} »`), renamed: true });
       }
     }
     if (out.length) break;
@@ -323,6 +341,14 @@ function partialNumbers(text) {
   for (const m of String(text).matchAll(/[-–]\s?([0-9OoQDIlL]{3})(?![0-9A-Za-z])/g)) out.add(digits(m[1]));
   for (const m of String(text).matchAll(/(?<![0-9])([0-9OoQD]{3})\s?\//g)) out.add(digits(m[1]));
   return out;
+}
+
+// Morceaux d'un numéro contenant un chiffre (« T1A 001/005 » → T1A, 1, 5), zéros de tête retirés ; `all` : en
+// Set, pour un texte lu.
+function numberChunks(value, all = false) {
+  const chunks = String(value ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter((x) => /\d/.test(x))
+    .map((x) => (/^\d+$/.test(x) ? String(parseInt(x, 10)) : x));
+  return all ? new Set(chunks) : [...new Set(chunks)];
 }
 
 // Plusieurs cartes du même nom (ex. une dizaine de Luffy) : on départage avec le texte de la carte
@@ -464,6 +490,11 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   if (context) {
     for (const c of candidates) c.score += 0.1 * Math.max(0, nameScore(c.name, named) - nameScore(c.name, text));
   }
+  // Même code dans plusieurs jeux (« P-005 » One Piece / Dragon Ball, « ST01-001 » deck One Piece / Story Booster
+  // Fusion World, « 025/198 ») : le nom lu sur la carte désigne le bon jeu.
+  if (new Set(candidates.map((c) => c.tcgId)).size > 1) {
+    for (const c of candidates) c.score += 0.15 * nameRead(c.name, named);
+  }
   // Numéro lu, mais le nom imprimé est celui d'une autre carte : réédition qui garde le numéro de sa carte d'origine
   // (Collection Classique 30ᵉ Anniversaire : Tyranocif obscur « 19/109 », qui n'est pas Bekipan 19/109). Les cartes
   // de ce nom passent devant (l'illustration départage ensuite) ; celles du numéro restent proposées.
@@ -482,6 +513,13 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
     for (const c of candidates) {
       const tail = String(c.number || '').match(/(\d{3})[a-z]?$/i)?.[1];
       if (tail && numbers.has(tail)) c.score += 0.3;
+    }
+    // Numéro imprimé hors des formats reconnus (promo « 1 », « 567 », « B001 », « 276a/298 », jetons « T03/T04 ») :
+    // parmi les versions de même nom, celle dont le numéro est lu passe devant.
+    const read = numberChunks(text, true);
+    for (const c of candidates) {
+      const own = numberChunks(c.number);
+      if (own.length) c.score += 0.12 * (own.filter((x) => read.has(x)).length / own.length);
     }
   }
   // Plusieurs versions possibles (même code ou même nom) : le texte de la carte aide à choisir.

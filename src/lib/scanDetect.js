@@ -32,8 +32,8 @@ export function normalizeOcr(text) {
 const POKEMON_PREFIXES = new Set(['TG', 'GG', 'SV', 'RC', 'SH', 'H', 'SWSH', 'SM', 'XY', 'BW', 'DP']);
 const RIFT_SETS = ['OGN', 'OGS', 'SFD', 'UNL', 'VEN', 'RAD', 'ARC', 'JDG', 'OPP', 'PR'];
 const OP_SETS = ['OP', 'ST', 'EB', 'PRB'];
-const FW_SETS = ['FB', 'FS', 'SB', 'FP'];
-const DBS_SETS = ['BT', 'TB', 'SD', 'EX', 'DB', 'XD', 'BE'];
+const FW_SETS = ['FB', 'FS', 'SB', 'FP', 'ST']; // ST : Story Booster (« ST01-001 », même format que les decks One Piece)
+const DBS_SETS = ['BT', 'TB', 'SD', 'EX', 'DB', 'XD', 'BE', 'EB'];
 const YGO_LANGS = { EN: 'en', E: 'en', FR: 'fr', F: 'fr', DE: 'de', G: 'de', IT: 'it', I: 'it', SP: 'es', S: 'es', KR: 'ko', K: 'ko' };
 const MAGIC_LANGS = new Set(['EN', 'FR', 'DE', 'IT', 'ES', 'PT', 'JA', 'KO', 'RU', 'ZHS', 'ZHT', 'PH']);
 
@@ -48,6 +48,7 @@ export const POKEMON_SET_CODES = {
   SVP: 'svp', MEP: 'mep',
 };
 const POKEMON_PROMO_CODES = ['SVP', 'MEP'];
+const BLACK_STAR = { SWSH: 'swshp', SM: 'smp', XY: 'xyp', BW: 'bwp', HGSS: 'hgssp', DP: 'dpp' };
 
 // Une lettre près : « PRF » pour PRE.
 const nearPokemonSet = (code) => Object.keys(POKEMON_SET_CODES).some((k) => [...k].filter((ch, i) => ch !== code[i]).length <= 1);
@@ -75,6 +76,14 @@ export function detectCodes(rawText) {
   for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(DBS_SETS)})\\s?(${D}{1,2})(?:\\s?[-•.]\\s?|\\s)(${D}{2,3})\\b`, 'g'))) {
     add({ game: 'dbsmasters', code: `${canonical(m[1], DBS_SETS)}${toDigits(m[2])}-${toDigits(m[3])}` });
   }
+  // Hors série Dragon Ball : promos Fusion World « FP-107 », marqueurs d'énergie « BT32-EM06 », « M-54 » (Masters) et
+  // « E03-05 » (Fusion World). Sans extension (« FP-», « M-», « E03- ») : départagés par le nom comme les promos « P- ».
+  for (const m of t.matchAll(new RegExp(`\\bFP\\s?-\\s?(${D}{3})\\b`, 'g'))) add({ game: 'dbsfw', code: `FP-${toDigits(m[1])}` });
+  for (const m of t.matchAll(new RegExp(`\\b${fuzzy('BT')}\\s?(${D}{1,2})\\s?-\\s?EM\\s?(${D}{2})\\b`, 'g'))) {
+    add({ game: 'dbsmasters', code: `BT${toDigits(m[1])}-EM${toDigits(m[2])}` });
+  }
+  for (const m of t.matchAll(new RegExp(`\\bM\\s?-\\s?(${D}{2})\\b`, 'g'))) add({ game: 'dbsmasters', code: `M-${toDigits(m[1])}` });
+  for (const m of t.matchAll(new RegExp(`\\bE(${D}{2})\\s?-\\s?(${D}{2})\\b`, 'g'))) add({ game: 'dbsfw', code: `E${toDigits(m[1])}-${toDigits(m[2])}` });
 
   // Riftbound : « OGN-030/298 », mais aussi « OGN • 030/298 » ou « OGN 030/298 » ; « 300* » pour les signatures
   for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?(${D}{3}[A-Z]?)([*•])?\\s?\\/\\s?(${D}{3})\\b`, 'g'))) {
@@ -82,6 +91,12 @@ export function detectCodes(rawText) {
     const num = toDigits(m[2].slice(0, 3)) + m[2].slice(3).toLowerCase() + (m[3] ? '*' : '');
     const set = canonical(m[1], RIFT_SETS);
     add({ game: 'riftbound', set, code: `${set}-${num}`, total: toDigits(m[4]) });
+  }
+
+  // Riftbound, jetons : « SFD • T02 », « VEN-T04 » (recto-verso « T02 // T03 » : chaque face lue).
+  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?T\\s?(${D}{2})\\b`, 'g'))) {
+    const set = canonical(m[1], RIFT_SETS);
+    add({ game: 'riftbound', set, code: `${set}-T${toDigits(m[2])}`, total: null });
   }
 
   // Riftbound, runes : « SFD • R03a », « RAD-R01 » (pas de total imprimé ; extension indispensable, « R03 » seul est trop
@@ -123,8 +138,9 @@ export function detectCodes(rawText) {
       magicOnly = false;
     } else if (setLang) {
       if (pokemonTotal && setLang[1].length === 3 && nearPokemonSet(toLetters(setLang[1]))) magicOnly = false;
+      // (au moins un vrai chiffre : « COLD » dans « THE MISTY MOUNTAINS COLD » n'est pas « C 010 »)
       const num =
-        t.match(new RegExp(`\\b[CURMSLTP]\\s?(${D}{3,4})\\b`))?.[1] ||
+        t.match(new RegExp(`\\b[CURMSLTP]\\s?(?=${D}{0,3}\\d)(${D}{3,4})\\b`))?.[1] ||
         t.match(new RegExp(`\\b(${D}{1,4})\\s?\\/\\s?${D}{2,4}\\s+[CURMSLTP]\\b`))?.[1] ||
         t.match(/\b(\d{3,4})\b/)?.[1];
       if (num) {
@@ -136,11 +152,17 @@ export function detectCodes(rawText) {
 
   // Yu-Gi-Oh! (ignoré si un code One Piece / Riftbound a déjà été trouvé : formats voisins)
   if (!found.some((f) => ['onepiece', 'riftbound', 'dbsfw', 'dbsmasters'].includes(f.game))) {
-    for (const m of t.matchAll(new RegExp(`\\b([A-Z0-9]{2,5})-(EN|FR|DE|IT|PT|SP|JP|KR|E|F|G|I|S|P)?(${D}{3})\\b`, 'g'))) {
-      // « OP09-119 » est un code One Piece, mais « OP21-EN001 » (avec la langue) un pack Yu-Gi-Oh!.
-      if (!/[A-Z]/.test(m[1]) || (/^(OP|ST|EB|PRB)\d*$/.test(m[1]) && !m[2])) continue;
+    // Numéro à 3 caractères, parfois précédé de lettres : decks et Speed Duel « SBC1-ENA01 », « LAVD-ENL01 »,
+    // promos d’avant-première « DAMA-ENSP1 », lots de tournoi « 25YC-ENP10 », jetons « SR05-ENTKN ».
+    for (const m of t.matchAll(new RegExp(`\\b([A-Z0-9]{2,5})-(EN|FR|DE|IT|PT|SP|JP|KR|E|F|G|I|S|P)?(TKN|[A-Z]{2}\\d|[A-Z]\\d{2}|${D}{3})\\b`, 'g'))) {
+      // « OP09-119 » est un code One Piece, mais « OP21-EN001 » (avec la langue) un pack Yu-Gi-Oh!. Extension sans
+      // lettre (« 2021-EN001 », lot de tournoi) : seulement avec la langue.
+      if ((!/[A-Z]/.test(m[1]) && !m[2]) || (/^(OP|ST|EB|PRB)\d*$/.test(m[1]) && !m[2])) continue;
       const langCode = m[2] || '';
-      add({ game: 'yugioh', prefix: m[1], num: toDigits(m[3]), lang: YGO_LANGS[langCode] || 'en', code: `${m[1]}-${langCode}${toDigits(m[3])}` });
+      // Lettres lues comme des chiffres (« O01 » → 001) ; la forme lue est essayée aussi (« S36 » de « ENS36 »).
+      const digits = toDigits(m[3]);
+      const num = /^\d{3}$/.test(digits) ? digits : m[3];
+      add({ game: 'yugioh', prefix: m[1], num, raw: m[3], lang: YGO_LANGS[langCode] || 'en', langCode, code: `${m[1]}-${langCode}${num}` });
     }
   }
 
@@ -171,6 +193,11 @@ export function detectCodes(rawText) {
     for (const m of t.matchAll(new RegExp(`\\b(${D}{3})\\s+(${fuzzyAlt(POKEMON_PROMO_CODES)})\\s?[•.\\-]?\\s?(?:${PRINTED_LANGS})\\b`, 'g'))) {
       const set = canonical(m[2], POKEMON_PROMO_CODES);
       add({ game: 'pokemon', set: POKEMON_SET_CODES[set], number: toDigits(m[1]), total: null, code: `${set} ${toDigits(m[1])}` });
+    }
+    // Promos Black Star plus anciennes : préfixe collé au numéro, sans total (« SWSH001 », « SM01 », « XY01 », « BW01 »,
+    // « HGSS01 », « DP01 »).
+    for (const m of t.matchAll(/\b(SWSH|HGSS|SM|XY|BW|DP)(\d{2,3})\b/g)) {
+      add({ game: 'pokemon', set: BLACK_STAR[m[1]], number: `${m[1]}${m[2]}`, total: null, code: `${m[1]}${m[2]}` });
     }
   }
   return found;
