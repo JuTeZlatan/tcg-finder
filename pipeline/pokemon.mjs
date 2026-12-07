@@ -280,6 +280,26 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
     Object.assign(out[lang], found);
     for (const id of Object.keys(found)) missing[lang].delete(id);
   }
+  // Toujours sans image : la fiche TCGdex de la carte donne son produit TCGplayer (variants_detailed[].thirdParty),
+  // même quand l'extension n'a pas pu être reliée produit par produit (Collection Classique 30ᵉ Anniversaire : N,
+  // Palkia) → photo TCGplayer. Correspondances de la veille réutilisées ; 700 fiches au plus par jour.
+  let asked = 0;
+  for (const [lang, ids] of Object.entries(missing)) {
+    for (const id of [...ids]) {
+      let url = previous[lang]?.[id];
+      if (!url?.includes('tcgplayer-cdn') && asked < 700) {
+        asked++;
+        const full = await getJSON(`${TCGDEX}/${lang === 'zh' ? 'zh-tw' : lang}/cards/${encodeURIComponent(id)}`).catch(() => null);
+        const product = (full?.variants_detailed || []).map((v) => v.thirdParty?.tcgplayer).find(Boolean);
+        url = product ? `https://tcgplayer-cdn.tcgplayer.com/product/${product}_400w.jpg` : null;
+        await sleep(40);
+      }
+      if (url?.includes('tcgplayer-cdn')) {
+        out[lang][id] = url;
+        ids.delete(id);
+      }
+    }
+  }
   return { images: out, missing };
 }
 
