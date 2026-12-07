@@ -591,4 +591,7 @@ export default {
   "Cartes une par une, code en bas bien net.": "Carte una alla volta, codice in basso ben nitido.",
   "Carte bien éclairée, code en bas net, puis le bouton.": "Carta ben illuminata, codice in basso nitido, poi il pulsante.",
   "Quelle version ?": "Quale versione?",
+  "Langue de ta carte": "Lingua della tua carta",
+  "Changer la langue": "Cambia lingua",
+  "Voir les {n} cartes": "Vedi le {n} carte",
 };

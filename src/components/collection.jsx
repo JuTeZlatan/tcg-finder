@@ -10,6 +10,7 @@ import { useAsync } from '../lib/useAsync';
 import { colors, radius } from '../lib/theme';
 import { useSettings } from '../lib/settings';
 import { locale, t } from '../lib/i18n';
+import { LANG_NAMES } from '../lib/cardLang';
 import { ValueCurve } from './PriceHistory';
 
 // Badge de langue posé sur l'image d'une carte de la collection (chaque langue est un exemplaire distinct).
@@ -169,9 +170,38 @@ export function FinishPicker({ prices, value, onChange, ownedFinishes = [] }) {
   );
 }
 
+// Fenêtre de choix de la langue de l'exemplaire (badge de langue du bloc « Ma collection »).
+function LangChooser({ langs, value, onPick, onClose }) {
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.sheetWrap}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.sheet}>
+          <Text style={styles.sheetTitle}>{t('Langue de ta carte')}</Text>
+          {langs.map((l) => (
+            <Pressable
+              key={l}
+              style={({ pressed }) => [styles.sheetRow, l === value && styles.sheetRowActive, pressed && { opacity: 0.7 }]}
+              onPress={() => { onClose(); onPick(l); }}
+            >
+              <Text style={styles.sheetRowText}>{t(LANG_NAMES[l] || l)}</Text>
+              <Text style={styles.sheetRowPrice}>{l.toUpperCase()}</Text>
+            </Pressable>
+          ))}
+          <Pressable style={styles.sheetCancel} onPress={onClose}>
+            <Text style={styles.sheetCancelText}>{t('Annuler')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // Bloc « Ma collection » de la fiche d'une carte (`finish` : version choisie, null = version de référence).
 // À l'ajout, la version est demandée ; `onFinishChosen` reporte le choix sur la fiche.
-export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish = null, onFinishChosen }) {
+// `langs` / `onLangChange` : le badge de langue se touche pour choisir la langue de l'exemplaire.
+export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish = null, onFinishChosen, langs = [], onLangChange }) {
+  const [pickLang, setPickLang] = useState(false);
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const { items, add, setQty, setPurchase } = useCollection();
   const { ask, chooser } = useFinishChoice();
@@ -203,8 +233,21 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
         <Ionicons name="albums" size={18} color={colors.accent} />
         <Text style={styles.editorTitle}>{t('Ma collection')}</Text>
         {finish ? <Text style={styles.langBadge} numberOfLines={1}>{finishLabel(card.prices, finish)}</Text> : null}
-        <Text style={styles.langBadge}>{lang.toUpperCase()}</Text>
+        {onLangChange && langs.length > 1 ? (
+          <Pressable
+            hitSlop={8}
+            onPress={() => setPickLang(true)}
+            style={({ pressed }) => [styles.langButton, pressed && { opacity: 0.7 }]}
+            accessibilityLabel={t('Changer la langue')}
+          >
+            <Text style={styles.langButtonText}>{lang.toUpperCase()}</Text>
+            <Ionicons name="chevron-down" size={14} color={colors.accent} />
+          </Pressable>
+        ) : (
+          <Text style={styles.langBadge}>{lang.toUpperCase()}</Text>
+        )}
       </View>
+      {pickLang ? <LangChooser langs={langs} value={lang} onPick={onLangChange} onClose={() => setPickLang(false)} /> : null}
       {!item ? (
         <Pressable
           style={styles.addButton}
@@ -287,6 +330,9 @@ const styles = StyleSheet.create({
   editorHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   editorTitle: { color: colors.text, fontWeight: '700', fontSize: 16, flex: 1 },
   langBadge: { color: colors.muted, borderColor: colors.border, borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, fontSize: 12, fontWeight: '700' },
+  langButton: { flexDirection: 'row', alignItems: 'center', gap: 2, borderColor: colors.accent, borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  langButtonText: { color: colors.accent, fontSize: 13, fontWeight: '800' },
+  sheetRowActive: { borderColor: colors.accent },
   addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 12 },
   addButtonText: { color: '#1A1A1A', fontWeight: '800', fontSize: 15 },
   qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },

@@ -4,7 +4,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimens
 import { Image } from 'expo-image';
 import { getTcg, dataLang, copyLang } from '../../../../../api';
 import { useAsync } from '../../../../../lib/useAsync';
-import { useGameLang } from '../../../../../lib/cardLang';
+import { CARD_LANGS, useGameLang } from '../../../../../lib/cardLang';
 import { PRICE_SOURCES, averagePrice, formatPrice, getUsdToEur, isRecentSet, isShownSource } from '../../../../../lib/prices';
 import { useSettings } from '../../../../../lib/settings';
 import { fieldLabel, fieldValue, priceLabel, sourceLabel } from '../../../../../lib/labels';
@@ -28,8 +28,11 @@ export default function CardScreen() {
   const tcg = getTcg(tcgId);
   // Ouverte depuis la collection : langue de l'exemplaire ; sinon la langue des cartes choisie dans l'appli.
   const { cardLang } = useGameLang(tcgId);
-  const lang = dataLang(tcg, langParam || cardLang); // données affichées
-  const own = copyLang(tcg, langParam || cardLang); // langue de l'exemplaire (collection, gradées, souhaits)
+  // Langue choisie au dernier moment avec le badge de langue du bloc « Ma collection ».
+  const [pickedLang, setPickedLang] = useState(null);
+  const chosenLang = pickedLang || langParam || cardLang;
+  const lang = dataLang(tcg, chosenLang); // données affichées
+  const own = copyLang(tcg, chosenLang); // langue de l'exemplaire (collection, gradées, souhaits)
   const card = useAsync(() => tcg.getCard(cardId, setId || null, lang), [tcg.id, cardId, setId, lang]);
   const fx = useAsync(() => getUsdToEur(), []);
   const { width } = useWindowDimensions();
@@ -118,7 +121,7 @@ export default function CardScreen() {
 
             <PriceHistory tcg={tcg} cardId={cardId} setId={setId || c.setId} lang={lang} usdToEur={fx.data} finish={chosen} prices={c.prices} />
 
-            <CollectionEditor tcgId={tcg.id} lang={own} setId={setId || c.setId || null} card={{ ...c, id: cardId }} unitPrice={avg?.value ?? null} finish={chosen} onFinishChosen={setFinish} />
+            <CollectionEditor tcgId={tcg.id} lang={own} langs={tcg.englishFallback ? CARD_LANGS : tcg.languages} onLangChange={setPickedLang} setId={setId || c.setId || null} card={{ ...c, id: cardId }} unitPrice={avg?.value ?? null} finish={chosen} onFinishChosen={setFinish} />
 
             <GradedSection tcgId={tcg.id} lang={own} setId={setId || c.setId || null} card={{ ...c, id: cardId }} finish={chosen} />
 

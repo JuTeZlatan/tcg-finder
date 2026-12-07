@@ -3,21 +3,24 @@
 // les résultats arrivent jeu par jeu, avec « Tout voir » vers la recherche du jeu.
 import { useEffect, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import CardImage from '../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
-import { TCGS, dataLang } from '../../../api';
+import { TCGS, copyLang, dataLang } from '../../../api';
 import { useCardLang } from '../../../lib/cardLang';
 import { GAME_ICONS } from '../../../lib/gameIcons';
 import { colors, radius } from '../../../lib/theme';
 import { plural, t } from '../../../lib/i18n';
 
 const PREVIEW = 12;
+const GAP = 10;
 
 export default function GlobalSearchScreen() {
   const { q } = useLocalSearchParams();
   const { cardLang } = useCardLang();
+  // Résultats en grille de 3 colonnes (et non plus en bande à faire défiler de côté).
+  const tileWidth = Math.floor((useWindowDimensions().width - 32 - GAP * 2) / 3);
   const [query, setQuery] = useState(String(q || ''));
   // Nouvelle recherche ouverte sur le même écran (lien, autre recherche) : le champ suit.
   const [shownQ, setShownQ] = useState(q);
@@ -81,7 +84,9 @@ export default function GlobalSearchScreen() {
   
         {found.map((g) => {
           const cards = results[g.id].cards;
-          const lang = dataLang(g, cardLang);
+          // Langue de l'exemplaire : celle des cartes choisie (une carte française de Riftbound reste française même si
+          // ses données ne viennent qu'en anglais).
+          const lang = copyLang(g, cardLang);
           return (
             <View key={g.id} style={styles.section}>
               <View style={styles.sectionHead}>
@@ -95,11 +100,11 @@ export default function GlobalSearchScreen() {
                   </Pressable>
                 ) : null}
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+              <View style={styles.grid}>
                 {cards.slice(0, PREVIEW).map((c, i) => (
                   <Pressable
                     key={`${c.id}-${i}`}
-                    style={styles.card}
+                    style={({ pressed }) => [styles.card, { width: tileWidth }, pressed && { opacity: 0.7 }]}
                     onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: g.id, cardId: c.id, setId: c.setId ?? '', lang } })}
                   >
                     <View style={styles.imgBox}>
@@ -109,7 +114,12 @@ export default function GlobalSearchScreen() {
                     {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}</Text> : null}
                   </Pressable>
                 ))}
-              </ScrollView>
+              </View>
+              {cards.length > PREVIEW ? (
+                <Pressable style={styles.more} onPress={() => router.push({ pathname: '/[tcg]/search', params: { tcg: g.id, q } })}>
+                  <Text style={styles.link}>{t('Voir les {n} cartes', { n: cards.length })}</Text>
+                </Pressable>
+              ) : null}
             </View>
           );
         })}
@@ -130,8 +140,10 @@ const styles = StyleSheet.create({
   gameIcon: { width: 24, height: 24, borderRadius: 6 },
   sectionTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
   link: { color: colors.accent, fontWeight: '700' },
-  card: { width: 110, gap: 3 },
-  imgBox: { width: 110, aspectRatio: 63 / 88, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  more: { alignItems: 'center', paddingVertical: 10, borderRadius: radius, backgroundColor: colors.surface },
+  card: { gap: 3 },
+  imgBox: { width: '100%', aspectRatio: 63 / 88, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
   noImg: { color: colors.muted, fontSize: 11, textAlign: 'center' },
   name: { color: colors.text, fontSize: 12, fontWeight: '600' },
 });

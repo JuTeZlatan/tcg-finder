@@ -591,4 +591,7 @@ export default {
   "Cartes une par une, code en bas bien net.": "逐张展示卡牌，底部编号保持清晰。",
   "Carte bien éclairée, code en bas net, puis le bouton.": "卡牌光线充足、底部编号清晰，然后按下按钮。",
   "Quelle version ?": "哪个版本？",
+  "Langue de ta carte": "你的卡牌语言",
+  "Changer la langue": "更改语言",
+  "Voir les {n} cartes": "查看全部 {n} 张",
 };
