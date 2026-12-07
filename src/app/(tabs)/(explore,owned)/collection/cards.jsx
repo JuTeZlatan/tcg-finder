@@ -46,43 +46,44 @@ export default function AllCardsScreen() {
   return (
     <>
       <Stack.Screen options={{ title: t('Toutes mes cartes') }} />
+      {/* Recherche, jeux, tris et total restent fixés en haut pendant le défilement */}
+      <View style={styles.fixed}>
+        <TextInput
+          style={styles.input}
+          placeholder={t('Chercher dans ma collection (nom, extension, numéro)…')}
+          placeholderTextColor={colors.muted}
+          value={query}
+          onChangeText={setQuery}
+        />
+        <View style={styles.chips}>
+          <Pressable onPress={() => setTcgFilter(null)} style={[styles.chip, !tcgFilter && styles.chipActive]}>
+            <Text style={[styles.chipText, !tcgFilter && styles.chipTextActive]}>{t('Tous')}</Text>
+          </Pressable>
+          {ownedTcgs.map((tg) => (
+            <Pressable key={tg.id} onPress={() => setTcgFilter(tg.id)} style={[styles.chip, tcgFilter === tg.id && { backgroundColor: tg.color }]}>
+              <Text style={[styles.chipText, tcgFilter === tg.id && styles.chipTextActive]}>{t(tg.name)}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.chips}>
+          {SORTS.map(([k, label]) => (
+            <Pressable key={k} onPress={() => setSort(k)} style={[styles.chipSmall, sort === k && styles.chipActive]}>
+              <Text style={[styles.chipText, sort === k && styles.chipTextActive]}>{t(label)}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.summary}>
+          {[plural(list.length, '{n} carte différente', '{n} cartes différentes'), plural(s.cards, '{n} exemplaire', '{n} exemplaires'), formatPrice(s.value, 'EUR')].join(' · ')}
+        </Text>
+      </View>
       <FlatList
+        style={{ flex: 1 }}
         data={list}
         keyExtractor={(i) => i.key}
-        contentContainerStyle={{ padding: 16, gap: 8 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 8 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         initialNumToRender={20}
-        ListHeaderComponent={
-          <View style={{ gap: 10, marginBottom: 4 }}>
-            <TextInput
-              style={styles.input}
-              placeholder={t('Chercher dans ma collection (nom, extension, numéro)…')}
-              placeholderTextColor={colors.muted}
-              value={query}
-              onChangeText={setQuery}
-            />
-            <View style={styles.chips}>
-              <Pressable onPress={() => setTcgFilter(null)} style={[styles.chip, !tcgFilter && styles.chipActive]}>
-                <Text style={[styles.chipText, !tcgFilter && styles.chipTextActive]}>{t('Tous')}</Text>
-              </Pressable>
-              {ownedTcgs.map((tg) => (
-                <Pressable key={tg.id} onPress={() => setTcgFilter(tg.id)} style={[styles.chip, tcgFilter === tg.id && { backgroundColor: tg.color }]}>
-                  <Text style={[styles.chipText, tcgFilter === tg.id && styles.chipTextActive]}>{t(tg.name)}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.chips}>
-              {SORTS.map(([k, label]) => (
-                <Pressable key={k} onPress={() => setSort(k)} style={[styles.chipSmall, sort === k && styles.chipActive]}>
-                  <Text style={[styles.chipText, sort === k && styles.chipTextActive]}>{t(label)}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.summary}>
-              {[plural(list.length, '{n} carte différente', '{n} cartes différentes'), plural(s.cards, '{n} exemplaire', '{n} exemplaires'), formatPrice(s.value, 'EUR')].join(' · ')}
-            </Text>
-          </View>
-        }
         renderItem={({ item: i }) => (
           <Pressable
             style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
@@ -112,6 +113,7 @@ export default function AllCardsScreen() {
 }
 
 const styles = StyleSheet.create({
+  fixed: { gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, backgroundColor: colors.bg },
   input: {
     backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius,
     color: colors.text, paddingHorizontal: 14, paddingVertical: 11, fontSize: 15,

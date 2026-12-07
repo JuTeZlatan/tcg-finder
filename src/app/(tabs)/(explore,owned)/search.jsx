@@ -51,71 +51,76 @@ export default function GlobalSearchScreen() {
   const total = found.reduce((n, g) => n + results[g.id].cards.length, 0);
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <>
       <Stack.Screen options={{ title: t('Recherche') }} />
-      <View style={styles.searchRow}>
-        <TextInput
-          style={styles.input}
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={submit}
-          returnKeyType="search"
-          placeholder={t('Chercher une carte dans tous les jeux…')}
-          placeholderTextColor={colors.muted}
-          autoFocus={!q}
-        />
-        <Pressable style={styles.button} onPress={submit}>
-          <Ionicons name="search" size={20} color="#1A1A1A" />
-        </Pressable>
+      {/* La barre de recherche reste fixée en haut pendant le défilement */}
+      <View style={styles.fixed}>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.input}
+            value={query}
+            onChangeText={setQuery}
+            onSubmitEditing={submit}
+            returnKeyType="search"
+            placeholder={t('Chercher une carte dans tous les jeux…')}
+            placeholderTextColor={colors.muted}
+            autoFocus={!q}
+          />
+          <Pressable style={styles.button} onPress={submit}>
+            <Ionicons name="search" size={20} color="#1A1A1A" />
+          </Pressable>
+        </View>
       </View>
-
-      {q ? (
-        <Text style={styles.muted}>
-          {pending ? t('Recherche en cours…') : found.length ? plural(total, '{n} carte trouvée', '{n} cartes trouvées') : t('Aucune carte trouvée.')}
-        </Text>
-      ) : null}
-      {pending ? <ActivityIndicator color={colors.accent} /> : null}
-
-      {found.map((g) => {
-        const cards = results[g.id].cards;
-        const lang = dataLang(g, cardLang);
-        return (
-          <View key={g.id} style={styles.section}>
-            <View style={styles.sectionHead}>
-              <Image source={GAME_ICONS[g.id]} cachePolicy="memory" style={styles.gameIcon} contentFit="contain" />
-              <Text style={styles.sectionTitle}>{g.name}</Text>
-              <Text style={styles.muted}>{cards.length}</Text>
-              <View style={{ flex: 1 }} />
-              {cards.length > PREVIEW ? (
-                <Pressable hitSlop={8} onPress={() => router.push({ pathname: '/[tcg]/search', params: { tcg: g.id, q } })}>
-                  <Text style={styles.link}>{t('Tout voir')}</Text>
-                </Pressable>
-              ) : null}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {q ? (
+          <Text style={styles.muted}>
+            {pending ? t('Recherche en cours…') : found.length ? plural(total, '{n} carte trouvée', '{n} cartes trouvées') : t('Aucune carte trouvée.')}
+          </Text>
+        ) : null}
+        {pending ? <ActivityIndicator color={colors.accent} /> : null}
+  
+        {found.map((g) => {
+          const cards = results[g.id].cards;
+          const lang = dataLang(g, cardLang);
+          return (
+            <View key={g.id} style={styles.section}>
+              <View style={styles.sectionHead}>
+                <Image source={GAME_ICONS[g.id]} cachePolicy="memory" style={styles.gameIcon} contentFit="contain" />
+                <Text style={styles.sectionTitle}>{g.name}</Text>
+                <Text style={styles.muted}>{cards.length}</Text>
+                <View style={{ flex: 1 }} />
+                {cards.length > PREVIEW ? (
+                  <Pressable hitSlop={8} onPress={() => router.push({ pathname: '/[tcg]/search', params: { tcg: g.id, q } })}>
+                    <Text style={styles.link}>{t('Tout voir')}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {cards.slice(0, PREVIEW).map((c, i) => (
+                  <Pressable
+                    key={`${c.id}-${i}`}
+                    style={styles.card}
+                    onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: g.id, cardId: c.id, setId: c.setId ?? '', lang } })}
+                  >
+                    <View style={styles.imgBox}>
+                      {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : <Text style={styles.noImg}>{t('Pas d’image')}</Text>}
+                    </View>
+                    <Text style={styles.name} numberOfLines={2}>{c.name}</Text>
+                    {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}</Text> : null}
+                  </Pressable>
+                ))}
+              </ScrollView>
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-              {cards.slice(0, PREVIEW).map((c, i) => (
-                <Pressable
-                  key={`${c.id}-${i}`}
-                  style={styles.card}
-                  onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: g.id, cardId: c.id, setId: c.setId ?? '', lang } })}
-                >
-                  <View style={styles.imgBox}>
-                    {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : <Text style={styles.noImg}>{t('Pas d’image')}</Text>}
-                  </View>
-                  <Text style={styles.name} numberOfLines={2}>{c.name}</Text>
-                  {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}</Text> : null}
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        );
-      })}
-    </ScrollView>
+          );
+        })}
+      </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, paddingBottom: 32 },
+  page: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 32 },
+  fixed: { padding: 16, paddingBottom: 10, backgroundColor: colors.bg },
   searchRow: { flexDirection: 'row', gap: 8 },
   input: { flex: 1, backgroundColor: colors.surface, color: colors.text, borderRadius: radius, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16 },
   button: { backgroundColor: colors.accent, borderRadius: radius, paddingHorizontal: 16, justifyContent: 'center' },

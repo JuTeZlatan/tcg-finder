@@ -79,8 +79,9 @@ export default function TcgScreen() {
     if (query.trim()) router.push({ pathname: '/[tcg]/search', params: { tcg: tcg.id, q: query.trim() } });
   };
 
+  // Recherche, onglets et filtre restent fixés en haut pendant le défilement
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, styles.fixed]}>
       {toggleLangs.length > 1 ? <LangToggle tcgId={tcg.id} langs={toggleLangs} shown={lang} note={langNote(tcg, cardLang)} /> : null}
       <View style={styles.searchRow}>
         <TextInput
@@ -128,6 +129,11 @@ export default function TcgScreen() {
         value={filter}
         onChangeText={setFilter}
       />
+    </View>
+  );
+
+  const status = (
+    <View>
       {showCharacters ? (
         <>
           {characters.loading && <Loading text={t('Chargement…')} />}
@@ -145,13 +151,16 @@ export default function TcgScreen() {
   return (
     <>
       <Stack.Screen options={{ title: tcg.name }} />
+      {header}
       {showCharacters ? (
         <FlatList
           key="characters"
           data={shownCharacters}
           numColumns={3}
           keyExtractor={(c) => String(c.id)}
-          ListHeaderComponent={header}
+          style={{ flex: 1 }}
+          ListHeaderComponent={status}
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.list}
           columnWrapperStyle={{ gap: GAP }}
           keyboardShouldPersistTaps="handled"
@@ -175,7 +184,9 @@ export default function TcgScreen() {
           key="sets"
           data={shownSets}
           keyExtractor={(s) => String(s.id)}
-          ListHeaderComponent={header}
+          style={{ flex: 1 }}
+          ListHeaderComponent={status}
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={20}
@@ -210,7 +221,8 @@ function SetLogo({ uri, tint, owner, lang }) {
 }
 
 const styles = StyleSheet.create({
-  list: { padding: 16, gap: 8 },
+  list: { padding: 16, paddingTop: 4, gap: 8 },
+  fixed: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, marginBottom: 0, backgroundColor: colors.bg },
   header: { gap: 10, marginBottom: 4 },
   searchRow: { flexDirection: 'row', gap: 8 },
   input: {

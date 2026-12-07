@@ -101,12 +101,32 @@ export default function CollectionSetScreen() {
   return (
     <>
       <Stack.Screen options={{ title: name || setId }} />
+      {/* Onglets et filtres restent fixés en haut pendant le défilement */}
+      <View style={styles.fixed}>
+        {tcg.getVersions ? (
+          <View style={styles.chips}>
+            {MODES.map(([k, label]) => (
+              <Pressable key={k} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipActive]}>
+                <Text style={[styles.chipText, mode === k && styles.chipTextActive]}>{t(label)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        <View style={styles.chips}>
+          {FILTERS.map(([k, label]) => (
+            <Pressable key={k} onPress={() => setFilter(k)} style={[styles.chip, filter === k && styles.chipActive]}>
+              <Text style={[styles.chipText, filter === k && styles.chipTextActive]}>{t(label)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       <FlatList
+        style={{ flex: 1 }}
         data={shown}
         numColumns={3}
         key="grid"
         keyExtractor={(c, i) => `${c.id}-${c.finish || ''}-${i}`}
-        contentContainerStyle={{ padding: 16, gap: GAP }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: GAP }}
         columnWrapperStyle={{ gap: GAP }}
         initialNumToRender={18}
         ListHeaderComponent={
@@ -129,15 +149,6 @@ export default function CollectionSetScreen() {
                 <Text style={styles.muted}>{plural(distinct, '{n} carte différente', '{n} cartes différentes')}</Text>
               )}
             </View>
-            {tcg.getVersions ? (
-              <View style={styles.chips}>
-                {MODES.map(([k, label]) => (
-                  <Pressable key={k} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipActive]}>
-                    <Text style={[styles.chipText, mode === k && styles.chipTextActive]}>{t(label)}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
             {master && versionList.length ? (
               <View style={styles.hero}>
                 <ProgressBar value={masterOwned / versionList.length} color={masterOwned >= versionList.length ? colors.success : tcg.color} height={8} />
@@ -147,13 +158,6 @@ export default function CollectionSetScreen() {
                 </Text>
               </View>
             ) : null}
-            <View style={styles.chips}>
-              {FILTERS.map(([k, label]) => (
-                <Pressable key={k} onPress={() => setFilter(k)} style={[styles.chip, filter === k && styles.chipActive]}>
-                  <Text style={[styles.chipText, filter === k && styles.chipTextActive]}>{t(label)}</Text>
-                </Pressable>
-              ))}
-            </View>
             {(master ? versions.loading : filter !== 'owned' && full.loading) ? <Loading text={t('Chargement de l\'extension…')} /> : null}
           </View>
         }
@@ -180,6 +184,7 @@ export default function CollectionSetScreen() {
 }
 
 const styles = StyleSheet.create({
+  fixed: { gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, backgroundColor: colors.bg },
   hero: { backgroundColor: colors.surfaceAlt, borderRadius: radius, padding: 14, gap: 8 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroValue: { color: colors.accent, fontSize: 26, fontWeight: '800' },

@@ -87,99 +87,105 @@ export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra }) 
   const open = (c) =>
     router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: tcg.id, cardId: c.id, setId: c.setId ?? setId ?? '', finish: c.finish ?? '' } });
 
+  // Recherche, onglets et filtres fixes en haut : toujours visibles pendant qu'on fait défiler les cartes.
   return (
-    <FlatList
-      key={columns}
-      data={shownRows}
-      numColumns={columns}
-      keyExtractor={(r, i) => `${r.card.id}-${r.card.finish || ''}-${i}`}
-      contentContainerStyle={{ padding: PADDING, gap: GAP }}
-      columnWrapperStyle={{ gap: GAP }}
-      keyboardShouldPersistTaps="handled"
-      initialNumToRender={18}
-      maxToRenderPerBatch={12}
-      windowSize={15}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          {headerExtra}
-          <View style={styles.searchRow}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder={t('Filtrer par nom ou numéro…')}
-              placeholderTextColor={colors.muted}
-              value={filter}
-              onChangeText={setFilter}
-            />
-            <Pressable
-              style={[styles.filterBtn, highlighted && styles.filterBtnActive]}
-              onPress={() => setSheet(true)}
-              accessibilityLabel={t('Trier et filtrer')}
-            >
-              <Ionicons name="options-outline" size={20} color={highlighted ? '#1A1A1A' : colors.text} />
-              {count ? <Text style={styles.filterCount}>{count}</Text> : null}
-            </Pressable>
-          </View>
-          {/* Accès direct : toutes / possédées / manquantes (le reste dans le panneau). */}
-          <View style={styles.quick}>
-            {['all', 'owned', 'missing'].map((k) => (
-              <Chip key={k} label={t(SHOW_LABELS[k])} active={filters.show === k} onPress={() => changeFilters({ ...filters, show: k })} />
-            ))}
-          </View>
-          {activeChips.length ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {activeChips.map((c) => (
-                <Chip key={c.key} label={c.label} active onPress={() => changeFilters({ ...filters, ...c.clear })} onRemove />
-              ))}
-            </ScrollView>
-          ) : null}
-          {cards.data && (
-            <Text style={styles.count}>
-              {plural(shownRows.length, '{n} carte', '{n} cartes')}
-              {hasPrices && total > 0 ? ` · ${t('valeur {value}', { value: formatPrice(total, 'EUR') })}` : ''}
-            </Text>
-          )}
-          {cards.loading && <Loading text={t('Chargement des cartes…')} />}
-          {cards.error && <ErrorView error={cards.error} onRetry={cards.retry} />}
-          {cards.data && !cards.data.length && <Text style={styles.count}>{t('Aucune carte trouvée.')}</Text>}
+    <View style={{ flex: 1 }}>
+      <View style={[styles.header, styles.fixed]}>
+        {headerExtra}
+        <View style={styles.searchRow}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder={t('Filtrer par nom ou numéro…')}
+            placeholderTextColor={colors.muted}
+            value={filter}
+            onChangeText={setFilter}
+          />
+          <Pressable
+            style={[styles.filterBtn, highlighted && styles.filterBtnActive]}
+            onPress={() => setSheet(true)}
+            accessibilityLabel={t('Trier et filtrer')}
+          >
+            <Ionicons name="options-outline" size={20} color={highlighted ? '#1A1A1A' : colors.text} />
+            {count ? <Text style={styles.filterCount}>{count}</Text> : null}
+          </Pressable>
         </View>
-      }
-      renderItem={({ item: { card: c, price } }) => (
-        <Pressable style={({ pressed }) => [{ width: tileWidth }, pressed && { opacity: 0.7 }]} onPress={() => open(c)}>
-          <View style={styles.imgBox}>
-            {c.image ? (
-              <CardImage source={c.image} style={styles.img} contentFit="cover" recyclingKey={`${c.id}-${c.finish || ''}`} transition={100} />
-            ) : (
-              <Text style={styles.noImg}>{t('Pas d’image')}</Text>
-            )}
-            <QuickAdd tcgId={tcg.id} lang={own} setId={c.setId ?? setId} card={c} version={'label' in c ? { finish: c.finish, label: c.label } : null} />
-          </View>
-          <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
-          {c.label ? <Text style={styles.version} numberOfLines={2}>{c.label}</Text> : null}
-          <Text style={styles.meta} numberOfLines={1}>
-            {[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}
+        {/* Accès direct : toutes / possédées / manquantes (le reste dans le panneau). */}
+        <View style={styles.quick}>
+          {['all', 'owned', 'missing'].map((k) => (
+            <Chip key={k} label={t(SHOW_LABELS[k])} active={filters.show === k} onPress={() => changeFilters({ ...filters, show: k })} />
+          ))}
+        </View>
+        {activeChips.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {activeChips.map((c) => (
+              <Chip key={c.key} label={c.label} active onPress={() => changeFilters({ ...filters, ...c.clear })} onRemove />
+            ))}
+          </ScrollView>
+        ) : null}
+        {cards.data && (
+          <Text style={styles.count}>
+            {plural(shownRows.length, '{n} carte', '{n} cartes')}
+            {hasPrices && total > 0 ? ` · ${t('valeur {value}', { value: formatPrice(total, 'EUR') })}` : ''}
           </Text>
-          {price != null ? <Text style={styles.price} numberOfLines={1}>{formatPrice(price, 'EUR')}</Text> : null}
-        </Pressable>
-      )}
-      ListFooterComponent={(
-        <FilterSheet
-          visible={sheet}
-          onClose={() => setSheet(false)}
-          filters={filters}
-          onChange={changeFilters}
-          facetOptions={facetOptions}
-          facetNames={tcg.facetNames}
-          hasPrices={hasPrices}
-          hasRarity={facetOptions.rarity.length > 0}
-          resultCount={shownRows.length}
-        />
-      )}
-    />
+        )}
+      </View>
+      <FlatList
+        key={columns}
+        data={shownRows}
+        numColumns={columns}
+        keyExtractor={(r, i) => `${r.card.id}-${r.card.finish || ''}-${i}`}
+        contentContainerStyle={{ padding: PADDING, paddingTop: 4, gap: GAP }}
+        columnWrapperStyle={{ gap: GAP }}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={18}
+        maxToRenderPerBatch={12}
+        windowSize={15}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            {cards.loading && <Loading text={t('Chargement des cartes…')} />}
+            {cards.error && <ErrorView error={cards.error} onRetry={cards.retry} />}
+            {cards.data && !cards.data.length && <Text style={styles.count}>{t('Aucune carte trouvée.')}</Text>}
+          </View>
+        }
+        renderItem={({ item: { card: c, price } }) => (
+          <Pressable style={({ pressed }) => [{ width: tileWidth }, pressed && { opacity: 0.7 }]} onPress={() => open(c)}>
+            <View style={styles.imgBox}>
+              {c.image ? (
+                <CardImage source={c.image} style={styles.img} contentFit="cover" recyclingKey={`${c.id}-${c.finish || ''}`} transition={100} />
+              ) : (
+                <Text style={styles.noImg}>{t('Pas d’image')}</Text>
+              )}
+              <QuickAdd tcgId={tcg.id} lang={own} setId={c.setId ?? setId} card={c} version={'label' in c ? { finish: c.finish, label: c.label } : null} />
+            </View>
+            <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
+            {c.label ? <Text style={styles.version} numberOfLines={2}>{c.label}</Text> : null}
+            <Text style={styles.meta} numberOfLines={1}>
+              {[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}
+            </Text>
+            {price != null ? <Text style={styles.price} numberOfLines={1}>{formatPrice(price, 'EUR')}</Text> : null}
+          </Pressable>
+        )}
+        ListFooterComponent={(
+          <FilterSheet
+            visible={sheet}
+            onClose={() => setSheet(false)}
+            filters={filters}
+            onChange={changeFilters}
+            facetOptions={facetOptions}
+            facetNames={tcg.facetNames}
+            hasPrices={hasPrices}
+            hasRarity={facetOptions.rarity.length > 0}
+            resultCount={shownRows.length}
+          />
+        )}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: { gap: 8, marginBottom: 4 },
+  fixed: { paddingHorizontal: PADDING, paddingTop: PADDING, paddingBottom: 6, marginBottom: 0, backgroundColor: colors.bg },
   input: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
