@@ -208,7 +208,8 @@ async function pokemon(d, text, preferred, named = text) {
   const all = await tcg.getSets(lang);
   // Extension lue (« SSP ») : cherchée d'abord, même si son total imprimé diffère du nombre de cartes connu.
   const coded = pokemonSetCodes(named);
-  const trusted = (s) => coded.some((c) => c.id === s.id && (c.exact || s.count === total));
+  // Extension donnée par le code lui-même (promos « MEP FR 080 »), ou lue à côté du numéro.
+  const trusted = (s) => s.id === d.set || coded.some((c) => c.id === s.id && (c.exact || s.count === total));
   for (const s of all.filter(trusted)) {
     const cards = await tcg.getCards(s.id, lang).catch(() => []);
     const hits = cards.filter((c) => sameNumber(String(c.number), d.number));

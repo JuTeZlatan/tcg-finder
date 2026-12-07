@@ -44,7 +44,10 @@ export const POKEMON_SET_CODES = {
   ASC: 'me02.5', POR: 'me03', CRI: 'me04', PBL: 'me05', SSH: 'swsh1', RCL: 'swsh2', DAA: 'swsh3', CPA: 'swsh3.5', VIV: 'swsh4', SHF: 'swsh4.5', BST: 'swsh5',
   CRE: 'swsh6', EVS: 'swsh7', CEL: 'cel25', FST: 'swsh8', BRS: 'swsh9', ASR: 'swsh10', PGO: 'swsh10.5', LOR: 'swsh11',
   SIT: 'swsh12', CRZ: 'swsh12.5',
+  // Promos (« MEP FR 080 », « SVP EN 123 ») : numéro sans total.
+  SVP: 'svp', MEP: 'mep',
 };
+const POKEMON_PROMO_CODES = ['SVP', 'MEP'];
 
 // Une lettre près : « PRF » pour PRE.
 const nearPokemonSet = (code) => Object.keys(POKEMON_SET_CODES).some((k) => [...k].filter((ch, i) => ch !== code[i]).length <= 1);
@@ -115,6 +118,9 @@ export function detectCodes(rawText) {
     const pkSet = setLang && toLetters(setLang[1]);
     if (setLang && pokemonTotal && (POKEMON_SET_CODES[pkSet] || (pkSet.length === 4 && /^[A-J]/.test(pkSet) && POKEMON_SET_CODES[pkSet.slice(1)]))) {
       magicOnly = false;
+    } else if (setLang && POKEMON_PROMO_CODES.includes(pkSet)) {
+      // Promo Pokémon (« MEP•FR 080 ») : pas une carte Magic (voir plus bas).
+      magicOnly = false;
     } else if (setLang) {
       if (pokemonTotal && setLang[1].length === 3 && nearPokemonSet(toLetters(setLang[1]))) magicOnly = false;
       const num =
@@ -155,6 +161,16 @@ export function detectCodes(rawText) {
       const numericTotal = /^\d+$/.test(total) ? parseInt(total, 10) : null;
       if (numericTotal && numericTotal < 10) continue; // ex. « 1/2 » dans un texte
       add({ game: 'pokemon', number, total, code: `${number}/${total}` });
+    }
+    // Promos récentes : extension, langue, numéro sans total (« MEP FR 080 », « SVP•EN 123 »).
+    for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(POKEMON_PROMO_CODES)})\\s?[•.\\-]?\\s?(?:${PRINTED_LANGS})?\\s?[•.\\-]?\\s?(${D}{3})\\b`, 'g'))) {
+      const set = canonical(m[1], POKEMON_PROMO_CODES);
+      add({ game: 'pokemon', set: POKEMON_SET_CODES[set], number: toDigits(m[2]), total: null, code: `${set} ${toDigits(m[2])}` });
+    }
+    // … lus dans l'autre ordre (« 080 MEP FR » : numéro et extension sur deux zones de texte).
+    for (const m of t.matchAll(new RegExp(`\\b(${D}{3})\\s+(${fuzzyAlt(POKEMON_PROMO_CODES)})\\s?[•.\\-]?\\s?(?:${PRINTED_LANGS})\\b`, 'g'))) {
+      const set = canonical(m[2], POKEMON_PROMO_CODES);
+      add({ game: 'pokemon', set: POKEMON_SET_CODES[set], number: toDigits(m[1]), total: null, code: `${set} ${toDigits(m[1])}` });
     }
   }
   return found;
