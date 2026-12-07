@@ -384,7 +384,6 @@ export default function ScanScreen() {
           } else {
             m.empty = 0;
             m.frames += 1; // images de cette carte (pas encore ajoutée)
-            if (!m.since) m.since = Date.now(); // début de la lecture de cette carte
             m.votes = addLanguageScores(m.votes, text); // indices de langue de cette carte
             m.texts = addText(m.texts, text);
             // Image la plus lisible (de préférence avec la carte repérée : son empreinte sert à comparer les illustrations).
@@ -421,6 +420,7 @@ export default function ScanScreen() {
               setLook('card'); // carte retirée par l'utilisateur, toujours devant la caméra : jamais rajoutée
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {
               setLook('added'); // même carte toujours dans le cadre (ou son code relu un peu différemment)
+              m.since = null; // (le délai des possibilités ne compte pas tant que la carte ajoutée est là)
             } else {
               // Carte trouvée par l'image seule (aucun code lu) : retenue seulement si son nom est aussi lu sur la
               // carte filmée (les couleurs seules désignent souvent une mauvaise carte).
@@ -435,6 +435,9 @@ export default function ScanScreen() {
               if (sure) {
                 addScanned(result.candidates, confidence, cardCode, confidence < SURE && result.candidates.length > 1);
               } else {
+                // Début de la lecture de cette nouvelle carte, pas encore validée (pas la carte ajoutée juste avant,
+                // encore devant la caméra) : le délai SUGGEST_AFTER part d'ici.
+                if (!m.since) m.since = Date.now();
                 // (une carte trouvée par l'image seule, nom non lu, n'interrompt pas les images d'accord en cours)
                 if (named) m.pending = { code: cardCode, agree: agreeCard };
                 // Meilleur résultat de cette carte (hors cartes retirées) ; passé SUGGEST_AFTER sans validation, ses
