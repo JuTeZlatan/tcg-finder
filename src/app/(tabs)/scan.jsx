@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
 import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Image } from 'expo-image';
 import CardImage from '../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
@@ -71,6 +72,7 @@ async function evaluate(first, fp, text, agree, visual) {
   return best;
 }
 const EMPTY_FRAMES = 2;
+const KEEP_AWAKE = 'scan-rafale';
 const NAME_AFTER = 2; // rafale : carte vue sans code exploitable pendant 2 images → recherche par nom + illustration…
 const NAME_EVERY = 2; // … puis une image sur deux
 // Carte déjà ajoutée toujours dans le cadre : même code, ou même nom (code relu un peu différemment, autre version
@@ -288,6 +290,15 @@ export default function ScanScreen() {
     setLook('card');
   }, []);
   const running = mode === 'batch' && focused && ready && state.step === 'camera' && !askRow;
+  // Rafale : l'écran reste allumé tant que l'écran de scan est affiché (ni mise en veille ni verrouillage automatique,
+  // comme pendant une vidéo), choix de version et liste compris ; rétabli dès qu'on quitte la rafale ou l'onglet.
+  useEffect(() => {
+    if (mode !== 'batch' || !focused) return undefined;
+    activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
+    return () => {
+      deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
+    };
+  }, [mode, focused]);
   useEffect(() => {
     if (!running) return undefined;
     let stop = false;
