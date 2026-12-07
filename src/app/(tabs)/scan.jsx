@@ -85,11 +85,16 @@ const AFTER_ADD = 1500;
 // proposées à l'écran (un toucher l'ajoute, avec le choix de la version).
 const SUGGEST_AFTER = 5000;
 const SUGGEST_MAX = 3;
+const SUGGEST_MIN = 0.7; // possibilité proposée seulement au-delà de 70 %
 // Pourcentage de chaque possibilité : la fiabilité du résultat pour la première, au prorata du score pour les autres.
+// Aucune au-delà de SUGGEST_MIN : null (rien n'est proposé, la lecture continue).
 const suggestionsOf = ({ result, confidence }) => {
   const list = result.candidates || [];
   const top = list[0]?.score || 1;
-  return list.slice(0, SUGGEST_MAX).map((c, i) => ({ c, pct: i ? Math.min(confidence, confidence * Math.max(0, c.score) / top) : confidence }));
+  const shown = list.slice(0, SUGGEST_MAX)
+    .map((c, i) => ({ c, pct: i ? Math.min(confidence, confidence * Math.max(0, c.score) / top) : confidence }))
+    .filter((x) => x.pct >= SUGGEST_MIN);
+  return shown.length ? shown : null;
 };
 
 // Fiche d'une carte reconnue : dans la langue de ses données, à défaut en anglais (carte absente de cette langue,
