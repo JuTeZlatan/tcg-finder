@@ -238,7 +238,7 @@ async function pokemon(d, text, preferred, named = text) {
   if (!out.length) {
     for (const name of nameCandidates(named.split('\n')).slice(0, 2)) {
       const res = await tcg.searchCards(name, lang).catch(() => []);
-      for (const c of res.filter((c) => sameNumber(String(c.number), d.number))) out.push(cand('pokemon', lang, { ...c, setId: c.id.split('-')[0] }, 0.7, `${d.code} · ${name}`));
+      for (const c of res.filter((c) => sameNumber(String(c.number), d.number))) out.push(cand('pokemon', lang, { ...c, setId: c.id.replace(/-[^-]+$/, '') }, 0.7, `${d.code} · ${name}`));
       if (out.length) break;
     }
   }
@@ -263,7 +263,7 @@ async function byName(text, preferred) {
       const tcg = getTcg(id);
       const lang = dataLang(tcg, preferred);
       const res = await tcg.searchCards(name, lang).catch(() => []);
-      for (const r of res.slice(0, 6)) out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.split('-')[0] : null) }, 0.3 + 0.4 * nameScore(r.name, text), `nom « ${name} »`));
+      for (const r of res.slice(0, 6)) out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.3 + 0.4 * nameScore(r.name, text), `nom « ${name} »`));
     }
     // Jeux dont tout le catalogue est sur le téléphone : recherche tolérante aux fautes de lecture.
     // On compare au nom complet et à sa première partie (« Ariel » pour « Ariel - Chanteuse exceptionnelle »).
@@ -282,6 +282,26 @@ async function byName(text, preferred) {
         for (const { r, sim } of scored) out.push(cand(id, lang, r, 0.25 + 0.35 * sim + 0.2 * nameScore(r.name, text) + langBonus, `nom « ${name} »`));
       }
     }
+  }
+  return out;
+}
+
+// Cartes dont le nom complet est lu sur la carte (lignes de titre), dans les jeux donnés.
+async function namedInstead(text, preferred, games) {
+  const out = [];
+  for (const name of nameCandidates(text.split('\n')).slice(0, 2)) {
+    for (const id of games) {
+      const tcg = getTcg(id);
+      if (!tcg?.searchCards) continue;
+      const lang = dataLang(tcg, preferred);
+      const res = await tcg.searchCards(name, lang).catch(() => []);
+      for (const r of res.slice(0, 40)) {
+        // Tous les mots du nom de la carte retrouvés, et un nom assez long pour ne pas se lire par hasard.
+        if (nameRead(r.name, text) < 1 || String(r.name).replace(/[^A-Za-zÀ-ÿ]/g, '').length < 5) continue;
+        out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`));
+      }
+    }
+    if (out.length) break;
   }
   return out;
 }
@@ -432,6 +452,16 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   // Nom lu sur une autre image de la même carte (rafale) : compte comme s'il était lu sur celle-ci.
   if (context) {
     for (const c of candidates) c.score += 0.1 * Math.max(0, nameScore(c.name, named) - nameScore(c.name, text));
+  }
+  // Numéro lu, mais le nom imprimé est celui d'une autre carte : réédition qui garde le numéro de sa carte d'origine
+  // (Collection Classique 30ᵉ Anniversaire : Tyranocif obscur « 19/109 », qui n'est pas Bekipan 19/109). Les cartes
+  // de ce nom passent devant (l'illustration départage ensuite) ; celles du numéro restent proposées.
+  if (candidates.length && !candidates.some((c) => nameRead(c.name, named) >= 0.5)) {
+    const others = await namedInstead(named, preferredLang, [...new Set(candidates.map((c) => c.tcgId))]).catch(() => []);
+    if (others.length) {
+      for (const c of candidates) c.score -= 0.3;
+      candidates.push(...others);
+    }
   }
   if (!candidates.length && !codesOnly) {
     candidates = await byName(text, preferredLang);
