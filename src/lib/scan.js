@@ -291,7 +291,7 @@ async function byName(text, preferred) {
 // (un mot du texte français peut ressembler au nom anglais d'une autre carte).
 async function namedInstead(text, preferred, games) {
   const out = [];
-  for (const name of nameCandidates(text.split('\n')).slice(0, 2)) {
+  for (const name of nameCandidates(text.split('\n'))) {
     for (const id of games) {
       const tcg = getTcg(id);
       if (!tcg?.searchCards) continue;
@@ -302,7 +302,8 @@ async function namedInstead(text, preferred, games) {
         // La ligne lue EST le nom de la carte (pas quelques mots épars dans le texte), assez long pour ne pas se lire
         // par hasard.
         if (similarity(name, r.name) < 0.85 || String(r.name).replace(/[^A-Za-zÀ-ÿ]/g, '').length < 5) continue;
-        out.push(cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`));
+        // `renamed` : nom lu sur une carte dont le numéro est aussi lu (voir rate et rerankByText).
+        out.push({ ...cand(id, lang, { ...r, setId: r.setId ?? (id === 'pokemon' ? r.id.replace(/-[^-]+$/, '') : null) }, 0.5 + 0.1 * similarity(name, r.name), `nom « ${name} »`), renamed: true });
       }
     }
     if (out.length) break;
@@ -324,10 +325,12 @@ function partialNumbers(text) {
 // (effet, types, caractéristiques) comparé au texte lu. Pour les jeux dont les données sont sur le téléphone.
 async function rerankByText(candidates, text) {
   const local = new Set(['onepiece', 'lorcana', 'riftbound', 'swu', 'cyberpunk', 'naruto', 'dbsfw', 'dbsmasters']);
-  await Promise.all(candidates.filter((c) => local.has(c.tcgId)).slice(0, 250).map(async (c) => {
+  // Cartes trouvées par leur nom à la place du numéro lu (réédition, tous jeux) : leurs attaques ou effets (titres compris)
+  // départagent les versions de même nom (Tyranocif obscur 30 ans : « Écrase » ; Neo Destiny : « Casse-montagne »).
+  await Promise.all(candidates.filter((c) => local.has(c.tcgId) || c.renamed).slice(0, 250).map(async (c) => {
     try {
       const card = await getTcg(c.tcgId).getCard(c.id, c.setId, c.dataLang ?? c.lang);
-      const cardText = [...card.texts.map((t) => t.body), ...card.details.map(([, v]) => v)].join(' ');
+      const cardText = c.renamed ? cardTextOf(card) : [...card.texts.map((t) => t.body), ...card.details.map(([, v]) => v)].join(' ');
       c.score += 0.6 * textOverlap(cardText, text) + (c.id.includes('_') ? 0 : 0.02); // à égalité, la version de base
       // … et l'extension d'origine plutôt qu'une réédition (OP09-119 → extension OP-09).
       if (c.tcgId === 'onepiece' && String(c.setId).replace(/-/g, '').startsWith(String(c.number).split('-')[0])) c.score += 0.03;
@@ -478,7 +481,7 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
     }
   }
   // Plusieurs versions possibles (même code ou même nom) : le texte de la carte aide à choisir.
-  if (candidates.length > 1) await rerankByText(candidates, text);
+  if (candidates.length > 1) await rerankByText(candidates, named);
   // Jeux sans code de langue imprimé : l'exemplaire prend la langue lue sur la carte, même sans données dans
   // cette langue (affiché et rangé comme carte française, images et prix de la version anglaise).
   if (printed) {
@@ -520,10 +523,13 @@ function rate(list, text) {
   const [a, b] = list;
   if (!a) return { confidence: 0, tie: false };
   const byCode = !a.why.startsWith('nom');
+  // Nom lu en titre sur une carte dont le numéro est lu aussi (réédition au numéro d'origine) : presque un code, mais
+  // jamais sûr sur une seule image (0,93 : une 2e lecture concordante ou l'illustration la valide).
+  const renamed = a.renamed ? 0.86 : 0;
   // Code qui ne désigne qu'une seule carte, tous jeux confondus (« 085/064 ») : fiable dès qu'il est relu à l'identique
   // sur une 2e image (+0,02, voir agreed), même si le nom n'est pas lisible (illustration pleine carte).
   const only = byCode && list.length === 1 ? 0.93 : 0;
-  let confidence = Math.max(only, (byCode ? (UNIQUE_CODE.has(a.tcgId) ? 0.92 : 0.88) : 0.55)) + 0.07 * nameRead(a.name, text);
+  let confidence = Math.max(only, renamed, (byCode ? (UNIQUE_CODE.has(a.tcgId) ? 0.92 : 0.88) : 0.55)) + 0.07 * nameRead(a.name, text);
   let tie = false;
   if (b) {
     const gap = a.score - b.score;

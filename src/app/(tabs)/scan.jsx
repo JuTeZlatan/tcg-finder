@@ -229,10 +229,13 @@ export default function ScanScreen() {
         votes = addLanguageScores(votes, text);
         texts = addText(texts, text);
         // Codes seulement à chaque image (rapide, sans réseau pour la plupart des jeux) ; le nom en dernier recours.
-        const first = await identify(text, cardLang, { codesOnly: LIVE, votes });
+        // Comme en rafale, le nom lu sur les autres images compte (image où seul le numéro est lisible : « 19/109 »
+        // n'est pas Bekipan si « Tyranocif obscur » a été lu juste avant).
+        const context = texts.filter((x) => x !== text).join('\n');
+        const first = await identify(text, cardLang, { codesOnly: LIVE, votes, context });
         const code = codeOf(first);
         last = { code, agree: code && code === last.code ? last.agree + 1 : 1 };
-        const { result, confidence } = await evaluate(first, fp, text, last.agree, visual);
+        const { result, confidence } = await evaluate(first, fp, context ? `${text}\n${context}` : text, last.agree, visual);
         if (!best || confidence >= best.confidence) {
           if (best?.photo && best.photo !== photo) discard(best.photo);
           best = { photo, text, ...result, confidence };
