@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { router, useIsFocused } from 'expo-router';
+import { router, useIsFocused, useNavigation } from 'expo-router';
 import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -278,6 +278,13 @@ export default function ScanScreen() {
   const [asking, setAsking] = useState(null); // clé de la ligne dont on demande la version
   const askRow = asking ? batch.find((r) => r.key === asking) : null;
   const closeSheet = useCallback(() => setAsking(null), []);
+  // Rafale ajoutée à la collection : écran « X cartes ajoutées » (le téléphone peut de nouveau se mettre en veille).
+  const [batchSaved, setBatchSaved] = useState(0);
+  const finishBatch = useCallback(() => {
+    setBatch([]);
+    setBatchSaved(0);
+    setState({ step: 'camera' });
+  }, []);
   // Carte ajoutée par erreur (mauvaise carte malgré la certitude) : retirée tout de suite, sans ouvrir la liste. Tant
   // qu'elle reste devant la caméra, cette carte-là n'est pas rajoutée ; la lecture continue pour trouver la bonne.
   const removeScanned = useCallback((row) => {
@@ -293,12 +300,12 @@ export default function ScanScreen() {
   // Rafale : l'écran reste allumé tant que l'écran de scan est affiché (ni mise en veille ni verrouillage automatique,
   // comme pendant une vidéo), choix de version et liste compris ; rétabli dès qu'on quitte la rafale ou l'onglet.
   useEffect(() => {
-    if (mode !== 'batch' || !focused) return undefined;
+    if (mode !== 'batch' || !focused || batchSaved) return undefined;
     activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
     return () => {
       deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
     };
-  }, [mode, focused]);
+  }, [mode, focused, batchSaved]);
   useEffect(() => {
     if (!running) return undefined;
     let stop = false;
@@ -410,6 +417,15 @@ export default function ScanScreen() {
     };
   }, [running, cardLang, feedback]);
 
+  // Bouton « Scanner » du bas touché depuis la liste de la rafale : retour direct au scan en cours (même liste, la
+  // lecture reprend) ; depuis l'écran « cartes ajoutées » : nouvelle rafale.
+  const navigation = useNavigation();
+  useEffect(() => navigation.addListener('tabPress', () => {
+    if (state.step !== 'batch') return;
+    if (batchSaved) finishBatch();
+    else setState({ step: 'camera' });
+  }), [navigation, state.step, batchSaved, finishBatch]);
+
   // Retour Android depuis le résultat ou la liste de la rafale : on revient à l'appareil photo.
   useEffect(() => {
     if (!focused || state.step === 'camera' || state.step === 'analyzing') return undefined;
@@ -438,7 +454,7 @@ export default function ScanScreen() {
 
   if (state.step === 'result') return <Result state={state} setState={setState} onRetry={() => setState({ step: 'camera' })} />;
   if (state.step === 'batch') {
-    return <BatchReview batch={batch} setBatch={setBatch} onBack={() => setState({ step: 'camera' })} onDone={() => { setBatch([]); setState({ step: 'camera' }); }} />;
+    return <BatchReview batch={batch} setBatch={setBatch} onBack={() => setState({ step: 'camera' })} onDone={finishBatch} done={batchSaved} setDone={setBatchSaved} />;
   }
 
   const batchMode = mode === 'batch';
@@ -827,9 +843,9 @@ function ScannedCard({ c }) {
 }
 
 // Rafale : vérification des cartes scannées (bonne carte, version) puis ajout de toutes d'un coup.
-function BatchReview({ batch, setBatch, onBack, onDone }) {
+// `done` : nombre de cartes ajoutées (écran de fin), gardé par l'écran de scan (veille du téléphone de nouveau permise).
+function BatchReview({ batch, setBatch, onBack, onDone, done, setDone }) {
   const { add } = useCollection();
-  const [done, setDone] = useState(0);
   const patch = useCallback((key, p) => setBatch((b) => b.map((r) => (r.key === key ? { ...r, ...p } : r))), [setBatch]);
   const addAll = () => {
     for (const r of batch) {

@@ -74,10 +74,18 @@ export function detectCodes(rawText) {
   }
 
   // Riftbound : « OGN-030/298 », mais aussi « OGN • 030/298 » ou « OGN 030/298 » ; « 300* » pour les signatures
-  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?(${D}{3}[A-Z]?)[*•]?\\s?\\/\\s?(${D}{3})\\b`, 'g'))) {
-    const num = toDigits(m[2].slice(0, 3)) + m[2].slice(3).toLowerCase();
+  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?(${D}{3}[A-Z]?)([*•])?\\s?\\/\\s?(${D}{3})\\b`, 'g'))) {
+    // Étoile des signatures (parfois lue comme un point) : la signature seule, pas la version sans signature.
+    const num = toDigits(m[2].slice(0, 3)) + m[2].slice(3).toLowerCase() + (m[3] ? '*' : '');
     const set = canonical(m[1], RIFT_SETS);
-    add({ game: 'riftbound', set, code: `${set}-${num}`, total: toDigits(m[3]) });
+    add({ game: 'riftbound', set, code: `${set}-${num}`, total: toDigits(m[4]) });
+  }
+
+  // Riftbound, runes : « SFD • R03a », « RAD-R01 » (pas de total imprimé ; extension indispensable, « R03 » seul est trop
+  // court pour être sûr).
+  for (const m of t.matchAll(new RegExp(`\\b(${fuzzyAlt(RIFT_SETS)})\\s?[-•.]?\\s?R\\s?(${D}{2})([AB])?\\b`, 'g'))) {
+    const set = canonical(m[1], RIFT_SETS);
+    add({ game: 'riftbound', set, code: `${set}-R${toDigits(m[2])}${(m[3] || '').toLowerCase()}`, total: null });
   }
 
   // Riftbound, cartes spéciales : « RAD • SP5/005 » ou « SP5/005 » (extension pas toujours lue).
