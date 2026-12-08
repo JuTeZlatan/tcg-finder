@@ -239,8 +239,10 @@ async function pokemon(d, text, preferred, named = text) {
     }
   }
   const out = [];
-  for (const s of sets) {
-    const cards = await tcg.getCards(s.id, lang).catch(() => []);
+  // (extensions lues en parallèle : une trentaine de même total pour les kits dresseur)
+  const loaded = await Promise.all(sets.map((s) => tcg.getCards(s.id, lang).catch(() => [])));
+  for (const [i, s] of sets.entries()) {
+    const cards = loaded[i];
     for (const c of cards.filter((c) => sameNumber(String(c.number), d.number))) {
       out.push(cand('pokemon', lang, { ...c, setId: s.id, setName: s.name }, 0.6 + 0.4 * nameScore(c.name, text), `${d.code} · ${s.name}`));
     }

@@ -178,6 +178,15 @@ export function cardmarketRef(guide, { foil = false, noFoil = false } = {}) {
   return useFoil(guide, foil) ? read(fs) ?? read('') : read('') ?? read(fs);
 }
 
+// Offre la moins chère d'un produit Cardmarket (normale ou foil), même sans aucune vente : sert seulement à écarter
+// un produit dont même l'offre la moins chère est sans commune mesure avec la carte (Seraphine Rare à 0,20 € associée
+// à un produit sans vente proposé à 929 €).
+export function cardmarketLow(guide) {
+  if (!guide) return null;
+  const lows = [num(guide.low), num(guide['low' + foilSuffix(guide)])].filter(Boolean);
+  return lows.length ? Math.min(...lows) : null;
+}
+
 export function cardmarketBlock(guide, url, { foil = false, noFoil = false } = {}) {
   if (!guide) return null;
   const fs = foilSuffix(guide);
@@ -263,7 +272,7 @@ export function buildProductIndex(products, keyOfProduct, groupOf) {
   return { byGroup, groupsByKey };
 }
 
-export function matchByPrice({ products, index, cards, keyOfProduct, keyOfCard, groupOf, refOfCard, refOfProduct, prior, minRatio = 0, maxRatio = 4, tolerant }) {
+export function matchByPrice({ products, index, cards, keyOfProduct, keyOfCard, groupOf, refOfCard, refOfProduct, floorOfProduct, prior, minRatio = 0, maxRatio = 4, tolerant }) {
   const { byGroup, groupsByKey } = index || buildProductIndex(products, keyOfProduct, groupOf);
   const keys = new Set(cards.map(keyOfCard));
   // Seules les extensions qui partagent au moins une clé sont évaluées.
@@ -278,6 +287,12 @@ export function matchByPrice({ products, index, cards, keyOfProduct, keyOfCard, 
   const candidates = scores.filter(([, s]) => s >= bestScore * 0.5).map(([g]) => g);
 
   const cardRefs = new Map(cards.map((c) => [c, refOfCard(c)]));
+  // Produit sans prix de référence (aucune vente) : écarté si même son offre la moins chère dépasse 10 fois le prix
+  // de la carte (Seraphine Rare à 0,20 € et un produit sans vente à 929 €).
+  const tooDear = (r, p) => {
+    const floor = floorOfProduct?.(p);
+    return !!floor && floor > r * 10;
+  };
   let best = { quality: -1, result: new Map() };
   for (const g of candidates) {
     const m = byGroup.get(g);
@@ -296,6 +311,7 @@ export function matchByPrice({ products, index, cards, keyOfProduct, keyOfCard, 
         if (j < 0) return 1.5;
         const r = cardRefs.get(group[i]);
         if (r && prodRefs[j]) return logGap(r, prodRefs[j]);
+        if (r && tooDear(r, prods[j])) return 3; // (produit sans vente dont l'offre la moins chère est démesurée)
         return (prior ? prior(group[i], prods[j]) : 0.7) + 0.05 * Math.abs(i - j);
       };
       const assign = group.length <= 7 && prods.length <= 9
@@ -316,6 +332,7 @@ export function matchByPrice({ products, index, cards, keyOfProduct, keyOfCard, 
     const r = cardRefs.get(c);
     const pr = refOfProduct(p);
     if (r && pr && logGap(r, pr) > Math.log(maxRatio * (tolerant?.(c, p) ? RECENT_TOLERANCE : 1))) best.result.delete(c);
+    else if (r && !pr && tooDear(r, p)) best.result.delete(c);
   }
   return best.result;
 }

@@ -3,7 +3,7 @@
 // puis l'édition (rareté) par proximité de prix avec TCGplayer (prix de l'édition fourni par YGOPRODeck).
 // Sortie : pipeline/out/yugioh/cardmarket.json = { "LOB-EN001|Ultra Rare": [idProduct, réf, tendance, plus bas, moy. 30 j] }
 import {
-  getJSON, getText, htmlToText, writeJSON, num, sleep, normName, loadCardmarket, cardmarketRef, buildProductIndex, matchByPrice, getUsdToEur,
+  getJSON, getText, htmlToText, writeJSON, num, sleep, normName, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur,
   tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts,
 } from './lib.mjs';
 
@@ -104,6 +104,7 @@ export async function build(outDir) {
       keyOfCard: (e) => normName(e.name),
       refOfCard: (e) => (e.tcgUsd ? e.tcgUsd * fx : null),
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       minRatio: 0.4,
     });
     for (const [e, p] of match) {

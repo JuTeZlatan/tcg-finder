@@ -4,7 +4,7 @@
 //   les versions d'une même carte sont départagées grâce aux prix relevés par OPTCG API pour chaque identifiant officiel ;
 // - prix Cardmarket via ses fichiers publics, associés par code de carte puis par proximité de prix.
 import {
-  tcgplayerDetails, getJSON, getText, sleep, htmlToText, clean, loadCardmarket, cardmarketBlock, cardmarketRef, matchByPrice,
+  tcgplayerDetails, getJSON, getText, sleep, htmlToText, clean, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice,
   getUsdToEur, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg,
   isRecent, addTcgplayerVariants, productTag, addSetImages,
 } from './lib.mjs';
@@ -151,6 +151,7 @@ export async function build(outDir) {
         groupOf: (p) => p.idExpansion,
         refOfCard: tcgEur,
         refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+        floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
         maxRatio: 4,
         tolerant: () => isRecent(date),
       });
@@ -259,6 +260,7 @@ function addVariants(sets, { tcg, cm, cmUsed, codeOf, fx, lang, enBases }) {
       groupOf: (p) => p.idExpansion,
       refOfCard: (x) => (tcgplayerRef(x.product.prices) || 0) * fx || null,
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       maxRatio: 3,
       tolerant: () => isRecent(set.date),
     });

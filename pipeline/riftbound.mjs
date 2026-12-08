@@ -1,7 +1,7 @@
 // Riftbound : catalogue depuis la galerie officielle Riot (en-us, zh-cn ; fr-fr dès que Riot y publie les noms français),
 // prix TCGplayer via Riftcodex (identifiants) + TCGCSV, prix Cardmarket via ses fichiers publics.
 import {
-  tcgplayerDetails, getJSON, getText, sleep, htmlToText, normName, loadCardmarket, cardmarketBlock, cardmarketRef, matchByPrice,
+  tcgplayerDetails, getJSON, getText, sleep, htmlToText, normName, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice,
   getUsdToEur, tcgcsvPrices, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg,
   isRecent, addTcgplayerVariants, productTag, addSetImages,
 } from './lib.mjs';
@@ -184,6 +184,7 @@ export async function build(outDir) {
         groupOf: (p) => p.idExpansion,
         refOfCard: (c) => (tcgplayerRef(tcgEntries(c)) || 0) * fx || null,
         refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+        floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
         minRatio: exps.length ? 0 : 0.5,
         tolerant: () => isRecent(setOrder.get(set.id) || group?.publishedOn),
       });
@@ -296,6 +297,7 @@ function addVariants(sets, { allProducts, groups, cm, cmUsed, fx, lang }) {
       groupOf: (p) => p.idExpansion,
       refOfCard: (x) => (tcgplayerRef(x.product.prices) || 0) * fx || null,
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       maxRatio: 3,
       tolerant: () => isRecent(set.date),
     });

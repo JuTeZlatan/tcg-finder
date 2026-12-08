@@ -3,7 +3,7 @@
 // Pour les cartes encore sans identifiants (extensions toutes récentes), association de secours :
 // TCGplayer par extension + numéro (+ nom), Cardmarket par nom anglais puis proximité de prix.
 import {
-  getJSON, clean, normName, similarity, loadCardmarket, cardmarketBlock, cardmarketRef, matchByPrice, getUsdToEur,
+  getJSON, clean, normName, similarity, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice, getUsdToEur,
   tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts, tcgcsvPrices, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg,
   isRecent, addTcgplayerVariants, productTag, addSetImages,
 } from './lib.mjs';
@@ -55,6 +55,7 @@ async function addVariants(sets, { categoryId, groups, cm, fx, lang, enCards }) 
       groupOf: (p) => p.idExpansion,
       refOfCard: (x) => (tcgplayerRef(x.product.prices) || 0) * fx || null,
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct), { foil: true }),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       maxRatio: 3,
       tolerant: () => isRecent(set.date),
     });
@@ -103,6 +104,7 @@ export async function build(outDir) {
     groupOf: (p) => p.idExpansion,
     refOfCard: (c) => (tcgplayerRef(tcgEntriesOf(c)) || 0) * fx || null,
     refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct), { foil: true }),
+    floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
     minRatio: 0.5,
   });
   console.log(`  lorcana : secours TCGplayer ${fallbackTcg.size}, Cardmarket ${fallbackCm.size} (sur ${missing.length} cartes sans identifiant)`);

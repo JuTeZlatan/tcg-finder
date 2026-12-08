@@ -92,7 +92,7 @@ const sameCard = (present, code, name) =>
 const AFTER_ADD = 1500;
 // Rafale : carte devant la caméra depuis ce délai sans être validée → ses 3 possibilités les plus probables sont
 // proposées à l'écran (un toucher l'ajoute, avec le choix de la version).
-const SUGGEST_AFTER = 5000;
+const SUGGEST_AFTER = 4000;
 const SUGGEST_MAX = 3;
 const SUGGEST_MIN = 0.7; // possibilité proposée seulement au-delà de 70 %
 // Pourcentage de chaque possibilité : la fiabilité du résultat pour la première, au prorata du score pour les autres.
@@ -403,7 +403,10 @@ export default function ScanScreen() {
             let seen = { text, fp };
             // Aucun code exploitable : recherche par le nom puis comparaison des illustrations, sur l'image la plus
             // lisible, une image sur deux, pour une carte pas encore ajoutée.
-            if (LIVE && !m.present && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
+            // (carte ajoutée il y a plus de 3 s et son code plus lu : peut-être déjà une autre carte, cherchée aussi ;
+            // retrouvée, la carte ajoutée reste reconnue comme telle et n'est pas rajoutée)
+            const moved = !m.present || Date.now() - m.present.at > AFTER_ADD * 2;
+            if (LIVE && moved && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
               seen = m.richest;
               first = await identify(seen.text, cardLang, { votes: m.votes, context });
             }
@@ -425,6 +428,10 @@ export default function ScanScreen() {
             if (stop) break;
             if (!best) {
               setLook(m.present ? 'added' : 'card'); // carte vue, code pas encore lisible
+              // Nouvelle carte sans résultat sur cette image : le délai part quand même, et les possibilités déjà
+              // trouvées sur ses autres images sont proposées une fois le délai passé.
+              if (!m.present && !m.since) m.since = Date.now();
+              if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest(suggestionsOf(m.best));
             } else if (m.rejected?.has(`${best.tcgId}:${best.id}`)) {
               setLook('card'); // carte retirée par l'utilisateur, toujours devant la caméra : jamais rajoutée
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {

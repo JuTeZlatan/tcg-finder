@@ -3,7 +3,7 @@
 // Utilisé pour Dragon Ball Super (Fusion World et Masters), Star Wars Unlimited et Cyberpunk, en anglais ; renvoie les
 // extensions (pour en dériver une autre langue).
 import {
-  sleep, clean, htmlToText, loadCardmarket, cardmarketBlock, cardmarketRef, buildProductIndex, matchByPrice,
+  sleep, clean, htmlToText, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice,
   getUsdToEur, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg, addSetImages,
 } from './lib.mjs';
 
@@ -29,6 +29,7 @@ export async function buildTcgcsvGame(outDir, { id, label, categoryId, cardmarke
       keyOfCard: cardKey,
       refOfCard: (p) => (tcgplayerRef(p.prices) || 0) * fx || null,
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       minRatio: 0.3,
     });
 

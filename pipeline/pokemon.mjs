@@ -6,7 +6,7 @@
 // Format : { [id]: [productId, [[finition, marché, plus bas], …]] }
 import {
   getJSON, getText, sleep, writeJSON, similarity, normName, tcgcsvGroups, tcgcsvGroupProducts, productTag, groupImage,
-  versionPrices, loadCardmarket, cardmarketRef, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
+  versionPrices, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
 } from './lib.mjs';
 import { officialImages } from './pokemonOfficial.mjs';
 import { prices as cardPrices, versionsBlock } from '../src/api/pokemonPrices.js';
@@ -199,6 +199,7 @@ function matchCardmarket(sets, tcgOut, cm, fx) {
       keyOfCard: (c) => normName(c.name),
       refOfCard: (c) => usd(c.id) * fx,
       refOfProduct: (p) => cardmarketRef(cm.prices.get(p.idProduct)),
+      floorOfProduct: (p) => cardmarketLow(cm.prices.get(p.idProduct)),
       minRatio: 0.4,
       maxRatio: 3,
     });
