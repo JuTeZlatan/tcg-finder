@@ -100,8 +100,10 @@ const SUGGEST_MIN = 0.7; // possibilité proposée seulement au-delà de 70 %
 const suggestionsOf = ({ result, confidence }) => {
   const list = result.candidates || [];
   const top = list[0]?.score || 1;
+  // (carte trouvée par son nom seul : sa fiabilité de validation reste basse, plusieurs versions du même nom ; la
+  // ressemblance de chaque carte, nom, code et image compris, compte alors, jamais au-delà de 94 %)
   const shown = list.slice(0, SUGGEST_MAX)
-    .map((c, i) => ({ c, pct: i ? Math.min(confidence, confidence * Math.max(0, c.score) / top) : confidence }))
+    .map((c, i) => ({ c, pct: Math.max(i ? Math.min(confidence, confidence * Math.max(0, c.score) / top) : confidence, Math.min(0.94, c.score || 0)) }))
     .filter((x) => x.pct >= SUGGEST_MIN);
   return shown.length ? shown : null;
 };
