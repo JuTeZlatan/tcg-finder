@@ -107,6 +107,12 @@ const suggestionsOf = ({ result, confidence }) => {
     .filter((x) => x.pct >= SUGGEST_MIN);
   return shown.length ? shown : null;
 };
+// Possibilités inchangées (mêmes cartes, mêmes pourcentages affichés) : l'affichage actuel est gardé, sans redessiner
+// l'écran à chaque image.
+const keepSame = (prev, next) => {
+  const key = (l) => (l || []).map((x) => `${x.c.tcgId}:${x.c.id}:${Math.round(x.pct * 100)}`).join('|');
+  return prev && next && key(prev) === key(next) ? prev : next;
+};
 
 // Fiche d'une carte reconnue : dans la langue de ses données, à défaut en anglais (carte absente de cette langue,
 // ex. après un changement de langue).
@@ -295,14 +301,14 @@ export default function ScanScreen() {
   // Rafale : boucle de lecture tant que l'écran est affiché.
   // present : carte déjà ajoutée et toujours dans le cadre ({ code, name }) ;
   // pending : code en cours de lecture, pas encore assez sûr ({ code, agree : images d'accord }).
-  const memory = useRef({ pending: null, present: null, empty: 0, frames: 0, richest: null });
+  const memory = useRef({ pending: null, present: null, empty: 0, frames: 0, nextName: null, misses: 0, richest: null });
   const [look, setLook] = useState('none'); // none | card | added : retour visuel sur le cadre
   // Possibilités proposées après SUGGEST_AFTER sans validation ([{ c, pct }]) : un toucher ajoute la carte.
   const [suggest, setSuggest] = useState(null);
   // Liste vidée (cartes supprimées du récapitulatif) : on repart de zéro, la carte encore devant la caméra sera relue.
   useEffect(() => {
     if (batch.length) return;
-    Object.assign(memory.current, { pending: null, present: null, frames: 0, richest: null, counts: null, since: null, best: null });
+    Object.assign(memory.current, { pending: null, present: null, frames: 0, nextName: null, misses: 0, richest: null, counts: null, since: null, best: null });
     setLook('none'); // eslint-disable-line react-hooks/set-state-in-effect -- état d'affichage dérivé de la liste
     setSuggest(null);
   }, [batch.length]);
@@ -323,7 +329,7 @@ export default function ScanScreen() {
     const c = row.candidates[row.selected];
     const m = memory.current;
     m.rejected = new Set([...(m.rejected || []), `${c.tcgId}:${c.id}`]);
-    Object.assign(m, { present: null, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
+    Object.assign(m, { present: null, pending: null, frames: 0, nextName: null, misses: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
     setAsking(null);
     setSuggest(null);
     setBatch((b) => b.filter((x) => x.key !== row.key));
@@ -336,7 +342,7 @@ export default function ScanScreen() {
     const list = applyLanguage(candidates, pickLanguage(m.votes));
     const cardTexts = (m.texts || []).join(' ');
     const cardVotes = m.votes;
-    Object.assign(m, { present: { code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
+    Object.assign(m, { present: { code, name: list[0].name, at: Date.now() }, pending: null, frames: 0, nextName: null, misses: 0, richest: null, votes: null, texts: null, counts: null, since: null, best: null });
     setSuggest(null);
     const row = { key: `${Date.now()}`, candidates: twoChoices ? choicesOf(list, confidence) : list, selected: 0, finish: null, finishName: null, price: null, confidence, twoChoices };
     setBatch((rows) => [...rows, row]);
@@ -354,7 +360,7 @@ export default function ScanScreen() {
   // Possibilité touchée : ajoutée en tête, les autres restent proposées dans la liste.
   const pickSuggestion = useCallback((c) => {
     const m = memory.current;
-    const all = (m.best?.result.candidates || []).filter((x) => x !== c);
+    const all = (m.best?.result.candidates || []).filter((x) => x.tcgId !== c.tcgId || x.id !== c.id || x.lang !== c.lang);
     addScanned([c, ...all], suggest?.find((x) => x.c === c)?.pct ?? 0, m.best?.code || `${c.tcgId}:${c.id}`, false);
   }, [addScanned, suggest]);
   const running = mode === 'batch' && focused && ready && state.step === 'camera' && !askRow;
@@ -383,7 +389,7 @@ export default function ScanScreen() {
             // cadre vide : après deux images, la même carte pourra être ajoutée à nouveau
             m.empty += 1;
             m.pending = null;
-            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, richest: null, votes: null, texts: null, counts: null, rejected: null, since: null, best: null });
+            if (m.empty >= EMPTY_FRAMES) Object.assign(m, { present: null, frames: 0, nextName: null, misses: 0, richest: null, votes: null, texts: null, counts: null, rejected: null, since: null, best: null });
             if (m.empty >= EMPTY_FRAMES) setSuggest(null);
             if (m.empty >= EMPTY_FRAMES) setLook('none'); // une seule image vide ne change pas le cadre (pas de clignotement)
           } else if (!hasCode && !readable) {
@@ -409,9 +415,14 @@ export default function ScanScreen() {
             // lue comme la première carte de la rafale (recherche par le nom, validation à 95 %) ; si c'est encore elle,
             // elle est reconnue comme déjà ajoutée et jamais rajoutée.
             const gone = !m.present || Date.now() - (m.present.seen ?? m.present.at) > AFTER_ADD;
-            if (LIVE && gone && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
+            // Recherche sans résultat (texte du décor, autres cartes sur la table) : la suivante attend deux fois plus
+            // d'images, jusqu'à une sur 16 (la recherche parcourt des catalogues entiers : relancée sans cesse, elle
+            // ralentissait tout l'écran).
+            if (LIVE && gone && !first.candidates.length && m.frames >= (m.nextName ?? NAME_AFTER)) {
               seen = m.richest;
               first = await identify(seen.text, cardLang, { votes: m.votes, context });
+              m.misses = first.candidates.length ? 0 : (m.misses || 0) + 1;
+              m.nextName = m.frames + Math.min(16, NAME_EVERY * 2 ** m.misses);
             }
             const code = codeOf(first);
             // Lectures de ce code sur cette carte, même non consécutives (une image floue ou un reflet de carte brillante
@@ -434,7 +445,7 @@ export default function ScanScreen() {
               // Nouvelle carte sans résultat sur cette image : le délai part quand même, et les possibilités déjà
               // trouvées sur ses autres images sont proposées une fois le délai passé.
               if (gone && !m.since) m.since = Date.now();
-              if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest(suggestionsOf(m.best));
+              if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest((prev) => keepSame(prev, suggestionsOf(m.best)));
             } else if (m.rejected?.has(`${best.tcgId}:${best.id}`)) {
               setLook('card'); // carte retirée par l'utilisateur, toujours devant la caméra : jamais rajoutée
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {
@@ -466,7 +477,7 @@ export default function ScanScreen() {
                   const kept = candidates.filter((c) => !m.rejected?.has(`${c.tcgId}:${c.id}`));
                   if (kept.length) m.best = { result: { ...result, candidates: kept }, confidence, code: cardCode };
                 }
-                if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest(suggestionsOf(m.best));
+                if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest((prev) => keepSame(prev, suggestionsOf(m.best)));
                 setLook('card'); // pas encore assez sûr : on continue à lire
               }
             }

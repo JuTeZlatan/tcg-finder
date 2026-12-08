@@ -271,6 +271,23 @@ const BY_GAME = { onepiece: onePiece, riftbound, lorcana, magic, yugioh, pokemon
 // Nom tel qu'imprimé, sans les mentions de version du catalogue entre parenthèses ou crochets.
 const printedName = (name) => String(name).replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || String(name);
 
+// Nom imprimé et sa première partie (« Ariel » pour « Ariel - Chanteuse exceptionnelle »), gardés en mémoire : les
+// catalogues entiers sont parcourus à chaque recherche par le nom.
+const PRINTED = new Map();
+const printedParts = (name) => {
+  let hit = PRINTED.get(name);
+  if (!hit) {
+    const base = printedName(name);
+    hit = { base, head: base.split(/ - |, | \/\/ /)[0] };
+    if (PRINTED.size > 80000) PRINTED.clear();
+    PRINTED.set(name, hit);
+  }
+  return hit;
+};
+
+// Rend la main à l'écran (touchers, glissements) pendant une longue recherche.
+const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 // Dernier recours : le nom seul, dans chaque jeu (moins fiable, l'utilisateur choisit).
 async function byName(text, preferred) {
   const out = [];
@@ -293,10 +310,12 @@ async function byName(text, preferred) {
         const minSim = name.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 6 ? 0.95 : 0.72;
         // Mentions de version du catalogue (« (Foil) », « (Epic) », « (Oversized) »…) : pas imprimées sur la carte,
         // elles ne doivent pas faire reculer la version qui les porte.
-        const scored = (await tcg.findCards(() => true, lang))
+        const all = await tcg.findCards(() => true, lang);
+        await breathe(); // (catalogue entier comparé : l'écran reste réactif entre deux jeux)
+        const scored = all
           .map((r) => {
-            const base = printedName(r.name);
-            return { r, base, sim: Math.max(similarity(name, base), similarity(name, base.split(/ - |, | \/\/ /)[0])) };
+            const { base, head } = printedParts(r.name);
+            return { r, base, sim: Math.max(similarity(name, base, minSim), similarity(name, head, minSim)) };
           })
           .filter((x) => x.sim >= minSim)
           .sort((a, b) => b.sim - a.sim)

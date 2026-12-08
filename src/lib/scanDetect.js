@@ -252,26 +252,35 @@ export function textOverlap(cardText, ocrText) {
 
 // Similarité de deux textes (coefficient de Dice sur les paires de lettres) : tolère les fautes de lecture
 // de l'OCR (« Lufiy » ≈ « Luffy »). 1 = identiques, 0 = rien en commun.
-export function similarity(a, b) {
-  const pairs = (s) => {
-    const f = fold(s).replace(/ /g, '');
-    const out = new Map();
-    for (let i = 0; i < f.length - 1; i++) {
-      const p = f.slice(i, i + 2);
-      out.set(p, (out.get(p) || 0) + 1);
-    }
-    return out;
-  };
-  const pa = pairs(a);
-  const pb = pairs(b);
-  let inter = 0;
-  let total = 0;
-  for (const n of pa.values()) total += n;
-  for (const [p, n] of pb) {
-    total += n;
-    inter += Math.min(n, pa.get(p) || 0);
+// Paires de lettres d'un nom, gardées en mémoire (les noms des catalogues sont comparés à chaque recherche par le nom :
+// les recalculer bloquait l'application).
+const PAIRS = new Map();
+const pairsOf = (s) => {
+  const key = String(s);
+  let hit = PAIRS.get(key);
+  if (hit) return hit;
+  const f = fold(key).replace(/ /g, '');
+  const map = new Map();
+  for (let i = 0; i < f.length - 1; i++) {
+    const p = f.slice(i, i + 2);
+    map.set(p, (map.get(p) || 0) + 1);
   }
-  return total ? (2 * inter) / total : 0;
+  hit = { map, total: Math.max(0, f.length - 1) };
+  if (PAIRS.size > 80000) PAIRS.clear();
+  PAIRS.set(key, hit);
+  return hit;
+};
+
+export function similarity(a, b, min = 0) {
+  const pa = pairsOf(a);
+  const pb = pairsOf(b);
+  const total = pa.total + pb.total;
+  if (!total) return 0;
+  // Borne haute (tailles trop différentes) : inutile de comparer si elle reste sous le minimum demandé.
+  if (min && (2 * Math.min(pa.total, pb.total)) / total < min) return 0;
+  let inter = 0;
+  for (const [p, n] of pb.map) inter += Math.min(n, pa.map.get(p) || 0);
+  return (2 * inter) / total;
 }
 
 const fold =(s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
