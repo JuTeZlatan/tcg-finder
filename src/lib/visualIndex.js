@@ -6,7 +6,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { available, loadIndex } from '../../modules/card-vision';
 import { DATA_URL } from '../config';
-import { TCGS, dataLang, getTcg } from '../api';
+import { TCGS, copyLang, dataLang, getTcg } from '../api';
 
 const REFRESH = 3 * 86400000; // index encore en cours de remplissage : rafraîchi tous les 3 jours
 const SAME_IMAGES = new Set(['magic', 'yugioh']);
@@ -73,8 +73,11 @@ export function visualCandidates(visual, preferredLang) {
     const meta = metas.get(v.index);
     for (const [id, setId, name, number] of meta?.cards[v.i] || []) {
       const tcg = getTcg(meta.tcg);
+      // Langue de l'exemplaire : celle de la carte (ou du réglage), même si les données sont anglaises (Riftbound
+      // français : la rune reconnue par son image n'est pas une carte anglaise).
+      const lang = SAME_IMAGES.has(meta.tcg) ? preferredLang : preferredLang ? copyLang(tcg, preferredLang) : meta.lang;
       out.push({
-        tcgId: meta.tcg, lang: SAME_IMAGES.has(meta.tcg) ? preferredLang : meta.lang, dataLang: SAME_IMAGES.has(meta.tcg) ? dataLang(tcg, preferredLang) : meta.lang,
+        tcgId: meta.tcg, lang, dataLang: SAME_IMAGES.has(meta.tcg) ? dataLang(tcg, preferredLang) : meta.lang,
         setId, id: String(id), name, number, image: null, setName: null, score: v.score, visual: v.score, why: 'image',
       });
     }

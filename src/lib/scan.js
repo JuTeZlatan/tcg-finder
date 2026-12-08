@@ -1,5 +1,5 @@
 // Identification d'une carte à partir du texte lu par l'OCR : codes imprimés → cartes candidates, classées.
-import { getTcg, dataLang } from '../api';
+import { getTcg, dataLang, copyLang } from '../api';
 import { getJSON } from '../api/http';
 import { imageMatchAvailable, refFingerprint, similarity as imageSimilarity } from './imageMatch';
 import { detectCodes, pickLanguage, languageScores, nameCandidates, nameScore, similarity, textOverlap, toLetters, POKEMON_SET_CODES } from './scanDetect';
@@ -45,7 +45,8 @@ async function onePiece(d, text, preferred) {
 
 async function riftbound(d, text, preferred) {
   const tcg = getTcg('riftbound');
-  for (const lang of langOrder(preferred, 'riftbound')) {
+  // Langue imprimée dans le code (« VEN • R03a • FR ») : langue de l'exemplaire, données dans la langue publiée.
+  for (const lang of langOrder(d.lang || preferred, 'riftbound')) {
     // Extension non lue (« SP5/005 ») : numéro cherché dans toutes les extensions (« RAD-SP5/005 »).
     // Numéro exact : « SFD-020 » n'est pas « SFD-020a » (illustration alternative, lettre imprimée sur la carte) ;
     // « 223 » peut être la signature « 223* » (étoile souvent mal lue, l'illustration départage). Numéro imprimé sans
@@ -54,7 +55,13 @@ async function riftbound(d, text, preferred) {
     const exact = new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`);
     const full = (r) => (String(r.number).includes('-') ? String(r.number) : `${r.setId}-${r.number}`).toUpperCase();
     const rows = await tcg.findCards((r) => (d.set === null ? full(r).endsWith(`-${code}`) : exact.test(full(r))), lang);
-    if (rows.length) return rows.map((r) => cand('riftbound', lang, r, 0.9 + 0.1 * nameScore(r.name, text), d.code, d.set !== null));
+    // (langue non lue : celle de la carte devinée ou du réglage « Cartes en », pas l'anglais des données : Riftbound français)
+    if (rows.length) {
+      return rows.map((r) => ({
+        ...cand('riftbound', d.lang || copyLang(tcg, preferred), { ...r, dataLang: lang }, 0.9 + 0.1 * nameScore(r.name, text), d.code, d.set !== null),
+        ...(d.lang ? { langRead: true } : {}),
+      }));
+    }
   }
   return [];
 }
@@ -379,7 +386,7 @@ const CODED_LANG = new Set(['lorcana', 'magic', 'yugioh']);
 export function applyLanguage(candidates, lang) {
   if (!lang) return candidates;
   for (const c of candidates) {
-    if (CODED_LANG.has(c.tcgId) || c.lang === lang) continue;
+    if (CODED_LANG.has(c.tcgId) || c.langRead || c.lang === lang) continue; // (langue lue dans le code : gardée)
     c.lang = lang;
     c.dataLang = dataLang(getTcg(c.tcgId), lang);
   }
@@ -400,7 +407,7 @@ const cardTextOf = (card) => [
   ...(card.details || []).map(([, v]) => (typeof v === 'string' ? v : '')),
 ].filter(Boolean).join(' ');
 export async function confirmLanguage(c, text, votes) {
-  if (!c || CODED_LANG.has(c.tcgId)) return null;
+  if (!c || CODED_LANG.has(c.tcgId) || c.langRead) return null;
   const tcg = getTcg(c.tcgId);
   const scores = votes || languageScores(text);
   const asian = Object.keys(scores).filter((l) => ASIAN.has(l)).sort((a, b) => scores[b] - scores[a])[0];
@@ -528,7 +535,7 @@ export async function identify(text, preferredLang, { codesOnly = false, votes =
   // cette langue (affiché et rangé comme carte française, images et prix de la version anglaise).
   if (printed) {
     for (const c of candidates) {
-      if (!CODED_LANG.has(c.tcgId)) c.lang = printed; // dataLang garde la langue des données trouvées
+      if (!CODED_LANG.has(c.tcgId) && !c.langRead) c.lang = printed; // dataLang garde la langue des données trouvées
     }
   }
   const seen = new Set();

@@ -124,6 +124,13 @@ export function detectCodes(rawText) {
     const num = `SP${parseInt(toDigits(m[2]), 10)}/${toDigits(m[3])}`;
     add({ game: 'riftbound', set, code: set ? `${set}-${num}` : num, total: toDigits(m[3]) });
   }
+  // Langue imprimée à la fin du code Riftbound (« VEN • R03a • FR », « OGN • 030/298 • FR », promo « RAD • R03b • P •
+  // EN ») : la langue de l'exemplaire, même sans texte pour la deviner (runes, jetons, champs de bataille).
+  const rift = found.filter((f) => f.game === 'riftbound');
+  if (rift.length) {
+    const m = t.match(new RegExp(`\\d[A-Z]?\\*?\\s?${CODE_SEP}\\s?(?:P\\s?${CODE_SEP}\\s?)?(EN|FR|DE|IT|ES|ZH|JA|KO)\\b`));
+    if (m) for (const f of rift) f.lang = m[1].toLowerCase();
+  }
 
   // Lorcana : numéro/total • langue • extension (point mal lu toléré)
   for (const m of t.matchAll(new RegExp(`\\b(${D}{1,3})\\s?\\/\\s?(${D}{2,3})\\s*${CODE_SEP}\\s*(EN|FR|DE|IT|ES|JA|ZH)\\s*${CODE_SEP}\\s*(${D}{1,2}|Q${D})\\b`, 'g'))) {
