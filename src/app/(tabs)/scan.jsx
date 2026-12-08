@@ -58,8 +58,17 @@ async function evaluate(first, fp, text, agree, visual) {
     if (at >= 0) {
       // L'illustration désigne une des cartes qui portent le code lu (« 224/182 » : Ariane ou Tutankafer-ex) : elle
       // départage, et passe en tête.
-      const candidates = at ? [list[at], ...list.filter((_, i) => i !== at)] : list;
-      best = { result: { ...best.result, candidates, tie: false }, confidence: Math.min(0.995, Math.max(best.confidence, byImage.confidence) + 0.03) };
+      // Même illustration pour plusieurs de ces cartes (rune R03a de Vendetta et d'Unleashed, rééditions) : l'image ne
+      // départage pas, toutes passent en tête et l'égalité reste (choix proposé, jamais de validation seule).
+      const same = byImage.tie ? byImage.candidates.filter((c) => Math.abs(c.visual - seen.visual) < 1e-6) : [seen];
+      // Version de même nom sans photo (pas encore publiée) : l'image ne peut pas l'écarter, elle reste au choix.
+      const base = (n) => String(n || '').toLowerCase();
+      const unseen = list.filter((c, i) => i !== at && !c.image && base(c.name) === base(list[at].name));
+      const front = list.filter((c, i) => i === at || unseen.includes(c) || same.some((s) => s.tcgId === c.tcgId && s.id === c.id));
+      const candidates = [...front, ...list.filter((c) => !front.includes(c))];
+      const tie = front.length > 1;
+      const confidence = Math.min(0.995, Math.max(best.confidence, byImage.confidence) + 0.03);
+      best = { result: { ...best.result, candidates, tie }, confidence: tie ? Math.min(confidence, 0.94) : confidence };
     } else if (!first.detections?.length && byImage.confidence > best.confidence) {
       // Aucun code lu (recherche par le nom au mieux) : la carte reconnue par l'image, retenue seulement si son nom
       // est aussi lu (voir la rafale).

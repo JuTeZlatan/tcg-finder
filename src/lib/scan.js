@@ -642,7 +642,13 @@ export async function withVisual(result, fp, text) {
   const [a, b] = sorted;
   let { confidence, tie } = base;
   if (a.visual != null) {
-    const clear = a.visual >= VISUAL_SAME && (b?.visual == null || a.visual - b.visual >= VISUAL_GAP);
+    // Une version de même nom sans photo (pas encore publiée) ne peut pas être écartée par l'image.
+    const blind = sorted.slice(1).some((c) => !c.image && String(c.name).toLowerCase() === String(a.name).toLowerCase());
+    const clear = !blind && a.visual >= VISUAL_SAME && (b?.visual == null || a.visual - b.visual >= VISUAL_GAP);
+    if (blind) {
+      tie = true; // (relire le même code n'y change rien : choix proposé)
+      confidence = Math.min(confidence, 0.94);
+    }
     if (clear) {
       tie = false;
       // Illustration nettement reconnue : preuve forte. Avec le code (ou le nom) lu, la carte est sûre ; avec le nom
