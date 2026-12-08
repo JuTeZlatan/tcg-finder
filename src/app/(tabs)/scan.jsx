@@ -405,10 +405,11 @@ export default function ScanScreen() {
             let seen = { text, fp };
             // Aucun code exploitable : recherche par le nom puis comparaison des illustrations, sur l'image la plus
             // lisible, une image sur deux, pour une carte pas encore ajoutée.
-            // (carte ajoutée il y a plus de 3 s et son code plus lu : peut-être déjà une autre carte, cherchée aussi ;
-            // retrouvée, la carte ajoutée reste reconnue comme telle et n'est pas rajoutée)
-            const moved = !m.present || Date.now() - m.present.at > AFTER_ADD * 2;
-            if (LIVE && moved && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
+            // Carte ajoutée plus reconnue depuis AFTER_ADD (code ni nom relus) : sans doute déjà remplacée par la suivante,
+            // lue comme la première carte de la rafale (recherche par le nom, validation à 95 %) ; si c'est encore elle,
+            // elle est reconnue comme déjà ajoutée et jamais rajoutée.
+            const gone = !m.present || Date.now() - (m.present.seen ?? m.present.at) > AFTER_ADD;
+            if (LIVE && gone && !first.candidates.length && m.frames >= NAME_AFTER && (m.frames - NAME_AFTER) % NAME_EVERY === 0) {
               seen = m.richest;
               first = await identify(seen.text, cardLang, { votes: m.votes, context });
             }
@@ -432,13 +433,14 @@ export default function ScanScreen() {
               setLook(m.present ? 'added' : 'card'); // carte vue, code pas encore lisible
               // Nouvelle carte sans résultat sur cette image : le délai part quand même, et les possibilités déjà
               // trouvées sur ses autres images sont proposées une fois le délai passé.
-              if (!m.present && !m.since) m.since = Date.now();
+              if (gone && !m.since) m.since = Date.now();
               if (m.best && m.since && Date.now() - m.since >= SUGGEST_AFTER) setSuggest(suggestionsOf(m.best));
             } else if (m.rejected?.has(`${best.tcgId}:${best.id}`)) {
               setLook('card'); // carte retirée par l'utilisateur, toujours devant la caméra : jamais rajoutée
             } else if (m.present && sameCard(m.present, cardCode, best.name)) {
               setLook('added'); // même carte toujours dans le cadre (ou son code relu un peu différemment)
               m.since = null; // (le délai des possibilités ne compte pas tant que la carte ajoutée est là)
+              m.present.seen = Date.now();
             } else {
               // Carte trouvée par l'image seule (aucun code lu) : retenue seulement si son nom est aussi lu sur la
               // carte filmée (les couleurs seules désignent souvent une mauvaise carte).
@@ -449,7 +451,7 @@ export default function ScanScreen() {
               // est relu à l'identique sur 3 images de suite, et pas dans la seconde et demie qui suit l'ajout (la
               // carte ajoutée, encore devant la caméra, donne parfois un autre code ou une autre carte).
               const sure = named && (confidence >= SURE || (result.tie && confidence >= TWO_CHOICES))
-                && (!m.present || (!!code && agreeCard >= 3 && Date.now() - m.present.at > AFTER_ADD));
+                && (gone || (!!code && agreeCard >= 3 && Date.now() - m.present.at > AFTER_ADD));
               if (sure) {
                 addScanned(result.candidates, confidence, cardCode, confidence < SURE && result.candidates.length > 1);
               } else {
