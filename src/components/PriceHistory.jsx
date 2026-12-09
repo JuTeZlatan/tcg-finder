@@ -1,6 +1,7 @@
 // Évolution du prix d'une carte (version choisie : normale, foil, reverse…) : courbe à parcourir au doigt et variations sur 7 j, 30 j, 90 j, 1 an et depuis
 // le premier prix connu, d'après l'historique collecté chaque jour (même source de prix que le prix affiché).
-// Tant que cet historique est trop court : évolution récente d'après les moyennes Cardmarket (30 j, 7 j, 1 j, tendance).
+// Tant que cet historique est trop court (carte ou prix récents, jeux sans historique collecté) : même courbe, d'après
+// les moyennes de vente Cardmarket (30 j, 7 j, 1 j, tendance) placées à leur date, signalée comme telle.
 import { useMemo, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
@@ -13,14 +14,16 @@ import { colors, radius } from '../lib/theme';
 
 const RANGES = [[7, '7 j'], [30, '30 j'], [90, '90 j'], [365, '1 an'], [Infinity, 'Tout']];
 // Moyennes Cardmarket de la version choisie, de la plus ancienne à la plus récente.
-const RECENT = [['avg30', 'Moy. 30 j'], ['avg7', 'Moy. 7 j'], ['avg1', 'Moy. 1 j'], ['trend', 'Tendance']];
+const RECENT = [['avg30', 30], ['avg7', 7], ['avg1', 1], ['trend', 0]]; // [moyenne, il y a n jours]
 function recentCardmarket(prices, finish) {
   const cm = (prices || []).find((p) => p.source === 'Cardmarket' && !p.versions);
   const all = cm?.items || [];
   // Version de base : prix sans version précise, sinon la version que Cardmarket cote (ex. holo seulement).
   const variant = finish ?? (all.some((i) => !i.variant) ? null : all[0]?.variant ?? null);
   const items = all.filter((i) => (i.variant ?? null) === variant);
-  return RECENT.map(([label, name]) => ({ name, value: items.find((i) => i.label === label)?.value })).filter((r) => r.value != null);
+  const day = Date.now() - (Date.now() % 86400000);
+  return RECENT.map(([label, ago]) => ({ date: new Date(day - ago * 86400000).toISOString().slice(0, 10), value: items.find((i) => i.label === label)?.value }))
+    .filter((r) => r.value != null);
 }
 
 export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finish, prices }) {
@@ -39,7 +42,13 @@ export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finis
       <Text style={styles.title}>{t('Évolution du prix')}</Text>
       {/* Version choisie sans historique propre (pas encore collecté) : courbe de la carte de base, signalée. */}
       {finish && history.data?.base ? <Text style={styles.muted}>{t('Historique de la version de base de la carte.')}</Text> : null}
-      {values.length < 2 ? <RecentTrend recent={recent} since={values[0]?.date} /> : <ValueCurve values={values} />}
+      {values.length < 2 ? (
+        <>
+          <Text style={styles.muted}>{t('Évolution sur le dernier mois (moyennes de vente Cardmarket) :')}</Text>
+          <ValueCurve values={recent} />
+          {values[0] ? <Text style={styles.axisText}>{t('Courbe jour par jour enregistrée depuis le {date}.', { date: new Date(values[0].date).toLocaleDateString(locale()) })}</Text> : null}
+        </>
+      ) : <ValueCurve values={values} />}
     </View>
   );
 }
@@ -181,45 +190,7 @@ function PriceCurve({ points }) {
   );
 }
 
-// Historique encore trop court : moyennes Cardmarket du dernier mois (barres), variation sur 30 jours.
-function RecentTrend({ recent, since }) {
-  if (recent.length < 2) {
-    return <Text style={styles.muted}>{t('Le prix de cette carte est enregistré chaque jour : la courbe se remplira au fil des jours.')}</Text>;
-  }
-  const max = Math.max(...recent.map((r) => r.value), 0.01);
-  const first = recent[0].value;
-  const last = recent[recent.length - 1].value;
-  const pct = first ? ((last - first) / first) * 100 : null;
-  return (
-    <>
-      <Text style={styles.muted}>{t('Évolution sur le dernier mois (moyennes de vente Cardmarket) :')}</Text>
-      {pct != null ? (
-        <Text style={[styles.recentPct, { color: pct >= 0 ? colors.success : colors.danger }]}>
-          {pct >= 0 ? '▲ +' : '▼ '}{pct.toLocaleString(locale(), { maximumFractionDigits: 1 })} %
-        </Text>
-      ) : null}
-      <View style={styles.recentRow}>
-        {recent.map((r) => (
-          <View key={r.name} style={styles.recentSlot}>
-            <Text style={styles.recentValue} numberOfLines={1} adjustsFontSizeToFit>{formatPrice(r.value, 'EUR')}</Text>
-            <View style={styles.recentBarBox}>
-              <View style={[styles.bar, { height: `${Math.max(6, (r.value / max) * 100)}%` }]} />
-            </View>
-            <Text style={styles.axisText} numberOfLines={1}>{t(r.name)}</Text>
-          </View>
-        ))}
-      </View>
-      {since ? <Text style={styles.axisText}>{t('Courbe jour par jour enregistrée depuis le {date}.', { date: new Date(since).toLocaleDateString(locale()) })}</Text> : null}
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
-  recentPct: { fontWeight: '800', fontSize: 16 },
-  recentRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-end' },
-  recentSlot: { flex: 1, alignItems: 'center', gap: 4 },
-  recentValue: { color: colors.text, fontWeight: '700', fontSize: 12 },
-  recentBarBox: { width: '70%', height: 70, justifyContent: 'flex-end' },
   box: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10 },
   title: { color: colors.text, fontWeight: '700', fontSize: 15 },
   muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
@@ -233,7 +204,6 @@ const styles = StyleSheet.create({
   readoutPrice: { color: colors.text, fontWeight: '800', fontSize: 20 },
   readoutDiff: { fontWeight: '700', fontSize: 13 },
   readoutDate: { color: colors.muted, fontSize: 12, marginLeft: 'auto' },
-  bar: { backgroundColor: colors.accent, borderRadius: 2, opacity: 0.85 },
   axis: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
   axisText: { color: colors.muted, fontSize: 11 },
   scaleText: { position: 'absolute', color: colors.muted, fontSize: 10, width: SCALE_W - 4 },

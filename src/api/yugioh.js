@@ -6,6 +6,7 @@ import { getJSON, memo, num, clean } from './http';
 import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
 import { compareNumber } from '../lib/compare';
+import { historyFile } from '../lib/priceHistory';
 
 const BASE = 'https://db.ygoprodeck.com/api/v7';
 
@@ -126,8 +127,26 @@ const archetypeList = memo(async () => {
   }
 });
 
+// Historique des prix collecté chaque jour (pipeline/yugioh.mjs) : un fichier par préfixe de code (LOB, MRD…).
+const loadHistory = memo((prefix) => loadData(historyFile('yugioh', prefix), async () => null).catch(() => null));
+
 const adapter = {
   id: 'yugioh',
+
+  // Historique de l'impression affichée (première impression de la carte dans l'extension ouverte, celle du prix
+  // affiché) ; les tirages (1re édition…) suivent celui de l'impression.
+  getPriceHistory: async (cardId, setName, lang, finish = null) => {
+    const card = await adapter.getCard(cardId, setName, lang).catch(() => null);
+    // Comme le prix affiché : Cardmarket de la première impression, TCGplayer de la première impression cotée.
+    const keys = card?.editionKeys || [];
+    if (!keys.length) return null;
+    const h = await loadHistory(keys[0].split('|')[0].split('-')[0]);
+    const cm = h?.cards?.[keys[0]];
+    const tcp = keys.map((k) => h?.cards?.[k]).find((series) => series?.some(([, v]) => v != null));
+    if (!cm && !tcp) return null;
+    const points = h.days.map((_, i) => [cm?.[i]?.[0] ?? null, tcp?.[i]?.[1] ?? null]);
+    return { days: h.days, points, base: !!finish };
+  },
   facetNames: { color: 'Attribut' }, // filtres d'une extension
   name: 'Yu-Gi-Oh!',
   tagline: 'Yu-Gi-Oh! Trading Card Game',
@@ -240,6 +259,7 @@ const adapter = {
       name: c.name,
       setId: ownSet,
       setName: ownSet,
+      editionKeys: inSet.map((e) => `${e.set_code}|${e.set_rarity}`), // (historique des prix)
       subtitle: c.name_en && c.name_en !== c.name ? c.name_en : null,
       image: c.card_images?.[0]?.image_url,
       details: clean([

@@ -4,7 +4,7 @@
 // Sortie : pipeline/out/yugioh/cardmarket.json = { "LOB-EN001|Ultra Rare": [idProduct, réf, tendance, plus bas, moy. 30 j] }
 import {
   getJSON, getText, htmlToText, writeJSON, num, sleep, normName, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur,
-  tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts,
+  tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts, updateHistory, fileId,
 } from './lib.mjs';
 
 const CARDMARKET_GAME = 3;
@@ -150,4 +150,21 @@ export async function build(outDir) {
   }
   await writeJSON(`${outDir}/yugioh/tcgplayer.json`, tcg);
   console.log(`  yugioh : ${Object.keys(tcg).length} impressions avec prix TCGplayer par tirage`);
+
+  // Historique des prix (history/yugioh/<préfixe du code>.json, ex. LOB) : par impression « code|rareté », le prix de
+  // référence affiché par l'appli (src/api/yugioh.js) : Cardmarket de l'impression, TCGplayer « marché » en
+  // Unlimited (sinon le premier tirage coté).
+  const round = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
+  const byPrefix = new Map();
+  for (const key of new Set([...Object.keys(out), ...Object.keys(tcg)])) {
+    const rows = tcg[key]?.[1] || [];
+    const market = (rows.find(([sub, m]) => sub === 'Unlimited' && m) || rows.find(([, m]) => m))?.[1] ?? null;
+    const value = [round(out[key]?.[1] ?? null), round(market)];
+    if (value[0] == null && value[1] == null) continue;
+    const prefix = key.split('|')[0].split('-')[0];
+    if (!byPrefix.has(prefix)) byPrefix.set(prefix, {});
+    byPrefix.get(prefix)[key] = value;
+  }
+  for (const [prefix, values] of byPrefix) await updateHistory(outDir, `yugioh/${fileId(prefix)}`, values);
+  console.log(`  yugioh : historique des prix de ${byPrefix.size} extensions`);
 }
