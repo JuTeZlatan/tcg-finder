@@ -22,6 +22,7 @@ import { useSettings } from '../../lib/settings';
 import { finishLabel, finishesOf, storedFinish } from '../../lib/finishes';
 import { plural, t } from '../../lib/i18n';
 import { scanFeedback } from '../../lib/scanFeedback';
+import { parseTopps } from '../../lib/topps';
 
 // Fiabilité (voir lib/scan.js) : ≥ 95 % → carte validée ; 90-95 % → deux choix proposés ; en dessous → on continue
 // à lire (chaque image qui relit le même code renforce la fiabilité).
@@ -282,8 +283,14 @@ export default function ScanScreen() {
         const { result, confidence } = await evaluate(first, richest.fp, richest.text, 1);
         best = { text: richest.text, ...result, confidence };
       }
-      // Photo de la carte (ajout à la main dans « Autres ») : dernière image analysée.
+      // Photo de la carte (fiche Topps) : dernière image analysée.
       if (LIVE && !best.photo) best.photo = (await scanner.current?.capture?.().catch(() => null)) || undefined;
+      // Carte Topps (« TOPPS », « Match Attax » lus) sans carte de jeu sûre : fiche Topps pré-remplie proposée.
+      const allText = [...(texts || []), best.text || ''].join('\n');
+      if (!(best.confidence >= SURE) && parseTopps(allText).isTopps) {
+        setState({ step: 'result', candidates: [], detections: [], text: allText, photo: best.photo, topps: true });
+        return;
+      }
       // Langue décidée sur l'ensemble des images (le meilleur résultat peut venir d'une image où elle était illisible).
       applyLanguage(best.candidates, pickLanguage(votes));
       // … puis confirmée par le nom et le texte de la carte reconnue dans chaque langue.
@@ -804,9 +811,11 @@ function Result({ state, setState, onRetry }) {
       <ScrollView contentContainerStyle={styles.resultPage}>
         <NewScanButton onPress={onRetry} />
         <Ionicons name="help-circle-outline" size={56} color={colors.muted} style={{ alignSelf: 'center' }} />
-        <Text style={styles.title}>{t('Carte non reconnue')}</Text>
+        <Text style={styles.title}>{state.topps ? t('Carte Topps détectée') : t('Carte non reconnue')}</Text>
         <Text style={styles.muted}>
-          {state.error
+          {state.topps
+            ? t('Les cartes Topps n’ont pas de catalogue : la fiche est pré-remplie avec ce qui a été lu sur la carte, vérifie-la avant de l’ajouter.')
+            : state.error
             ? t('Erreur : {0}', { 0: state.error })
             : t('Aucun code de carte lisible. Rapproche-toi, évite les reflets (sleeve brillante) et vérifie que le bas de la carte est net.')}
         </Text>
@@ -823,15 +832,16 @@ function Result({ state, setState, onRetry }) {
         <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(explore)')}>
           <Text style={styles.secondaryText}>{t('Chercher à la main')}</Text>
         </Pressable>
-        {/* Carte hors catalogue : saisie manuelle (rangée dans « Autres ») avec la photo et le nom lus. */}
+        {/* Carte Topps (sport) : fiche pré-remplie d'après le texte lu, avec la photo. */}
         <Pressable
-          style={styles.secondary}
+          style={state.topps ? styles.primary : styles.secondary}
           onPress={() => router.push({
             pathname: '/(tabs)/(owned)/collection/custom',
-            params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '' },
+            params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '', text: state.text || '' },
           })}
         >
-          <Text style={styles.secondaryText}>{t('L’ajouter à la main (dans « Autres »)')}</Text>
+          {state.topps ? <Ionicons name="add-circle" size={18} color="#1A1A1A" /> : null}
+          <Text style={state.topps ? styles.primaryText : styles.secondaryText}>{t('L’ajouter comme carte Topps')}</Text>
         </Pressable>
       </ScrollView>
     );

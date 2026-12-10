@@ -204,11 +204,12 @@ export function CollectionProvider({ children }) {
     };
   }, [loaded, provisionalKeys, update, patchItem]);
 
-  // Carte « Autres » (absente des catalogues) : toutes les informations sont saisies à la main, prix compris ;
-  // elle n'est jamais mise à jour automatiquement. (`category` : cartes enregistrées avant sa suppression du formulaire.)
+  // Carte Topps (ex-« Autres », sans catalogue) : toutes les informations sont saisies à la main (pré-remplies par le
+  // scan), prix compris ; elle n'est jamais mise à jour automatiquement. Rangée par série (« 2023 Topps Chrome »).
+  // (`category` : cartes « Autres » enregistrées avant sa suppression du formulaire.)
   const saveCustom = useCallback((fields, existingKey) => {
     const key = existingKey || `custom|en|${fields.series || ''}|c${Date.now()}`;
-    const series = [fields.category, fields.series].filter(Boolean).join(' · ') || 'Sans série';
+    const series = [fields.category, [fields.year, fields.series].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sans série';
     update((prev) => {
       const old = prev.items[key];
       const item = {
@@ -216,14 +217,19 @@ export function CollectionProvider({ children }) {
         name: fields.name,
         number: fields.number || null,
         image: fields.image || null,
-        rarity: fields.year ? String(fields.year) : null,
+        // Sous le nom : la version (parallèle, numérotation, RC, auto, patch), sinon l'année.
+        rarity: [fields.parallel, fields.serial, fields.rookie && 'RC', fields.auto && 'Auto', fields.relic && 'Patch'].filter(Boolean).join(' · ') || (fields.year ? String(fields.year) : null),
         setId: series,
         setName: series,
         setCount: null,
         qty: Math.max(1, fields.qty || 1),
         price: fields.price ?? null,
         purchase: fields.purchase ?? old?.purchase ?? null,
-        custom: { category: fields.category, series: fields.series, year: fields.year, notes: fields.notes },
+        custom: {
+          category: fields.category, series: fields.series, year: fields.year, notes: fields.notes,
+          sport: fields.sport, team: fields.team, parallel: fields.parallel, serial: fields.serial,
+          rookie: !!fields.rookie, auto: !!fields.auto, relic: !!fields.relic,
+        },
         priceAt: Date.now(),
         updatedAt: Date.now(),
       };

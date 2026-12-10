@@ -1,4 +1,5 @@
-// Ajout / modification d'une carte « Autres » : carte absente des catalogues, saisie à la main.
+// Ajout / modification d'une carte Topps (sport, Marvel, Star Wars…, ex-« Autres ») : pas de catalogue, la fiche est pré-remplie
+// d'après le texte lu par le scan (src/lib/topps.js) puis complétée ou corrigée à la main.
 import { useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -10,6 +11,7 @@ import { useCollection } from '../../../../lib/collection';
 import { colors, radius } from '../../../../lib/theme';
 import { CURRENCY_SYMBOLS, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { t } from '../../../../lib/i18n';
+import { parseTopps, SPORTS } from '../../../../lib/topps';
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {
@@ -43,12 +45,21 @@ export default function CustomCardScreen() {
   const { items, saveCustom, remove } = useCollection();
   const existing = params.key ? items.find((i) => i.key === params.key) : null;
   const c = existing?.custom || {};
+  // Carte scannée : champs lus sur la carte (à vérifier).
+  const [read] = useState(() => (!existing && params.text ? parseTopps(params.text) : null));
   const [form, setForm] = useState({
-    name: existing?.name ?? params.name ?? '',
+    name: existing?.name ?? (read?.name || params.name || ''),
     category: c.category ?? null,
-    series: c.series ?? '',
-    year: c.year ?? '',
-    number: existing?.number ?? '',
+    sport: c.sport ?? read?.sport ?? '',
+    team: c.team ?? read?.team ?? '',
+    series: c.series ?? read?.series ?? '',
+    year: c.year ?? read?.year ?? '',
+    number: existing?.number ?? read?.number ?? '',
+    parallel: c.parallel ?? read?.parallel ?? '',
+    serial: c.serial ?? read?.serial ?? '',
+    rookie: c.rookie ?? read?.rookie ?? false,
+    auto: c.auto ?? read?.auto ?? false,
+    relic: c.relic ?? read?.relic ?? false,
     qty: existing?.qty ?? 1,
     price: toText(existing?.price),
     purchase: toText(existing?.purchase),
@@ -70,16 +81,23 @@ export default function CustomCardScreen() {
 
   const save = async () => {
     if (!form.name.trim()) {
-      Alert.alert(t('Nom manquant'), t('Indique au moins le nom de la carte.'));
+      Alert.alert(t('Nom manquant'), t('Indique au moins le nom du joueur ou du personnage.'));
       return;
     }
     const image = await keepPhoto(form.image).catch(() => form.image);
     saveCustom({
       name: form.name.trim(),
       category: form.category,
+      sport: form.sport,
+      team: form.team.trim(),
       series: form.series.trim(),
       year: form.year.trim(),
       number: form.number.trim(),
+      parallel: form.parallel.trim(),
+      serial: form.serial.trim(),
+      rookie: form.rookie,
+      auto: form.auto,
+      relic: form.relic,
       qty: form.qty,
       price: toNumber(form.price),
       purchase: toNumber(form.purchase),
@@ -97,7 +115,7 @@ export default function CustomCardScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: existing ? t('Autre carte') : t('Ajouter une autre carte') }} />
+      <Stack.Screen options={{ title: existing ? t('Carte Topps') : t('Ajouter une carte Topps') }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         <View style={styles.photoRow}>
           <View style={styles.photo}>
@@ -116,13 +134,42 @@ export default function CustomCardScreen() {
           </View>
         </View>
 
-        <Field label={t('Nom de la carte *')} value={form.name} onChangeText={set('name')} />
+        {read ? <Text style={styles.readHint}>{t('Fiche pré-remplie d’après la carte scannée : vérifie chaque champ.')}</Text> : null}
 
-        <Field label={t('Jeu / série')} value={form.series} onChangeText={set('series')} placeholder={t('ex. nom du jeu ou de l’extension')} />
+        <Field label={t('Nom (joueur, personnage) *')} value={form.name} onChangeText={set('name')} />
+
+        <View style={{ gap: 6 }}>
+          <Text style={styles.label}>{t('Catégorie')}</Text>
+          <View style={styles.chips}>
+            {SPORTS.map((sp) => (
+              <Pressable key={sp} style={[styles.chip, form.sport === sp && styles.chipOn]} onPress={() => set('sport')(form.sport === sp ? '' : sp)}>
+                <Text style={[styles.chipText, form.sport === sp && styles.chipTextOn]}>{t(sp)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <Field label={t('Équipe / univers')} value={form.team} onChangeText={set('team')} />
+
+        <Field label={t('Série')} value={form.series} onChangeText={set('series')} placeholder={t('ex. Topps Chrome, Match Attax, Star Wars Chrome')} />
 
         <View style={styles.row2}>
-          <Field label={t('Année')} value={form.year} onChangeText={set('year')} style={{ flex: 1 }} />
+          <Field label={t('Année / saison')} value={form.year} onChangeText={set('year')} style={{ flex: 1 }} />
           <Field label={t('Numéro')} value={form.number} onChangeText={set('number')} style={{ flex: 1 }} />
+        </View>
+
+        <View style={styles.row2}>
+          <Field label={t('Parallèle')} value={form.parallel} onChangeText={set('parallel')} placeholder={t('ex. Refractor, Gold')} style={{ flex: 1 }} />
+          <Field label={t('Numérotée')} value={form.serial} onChangeText={set('serial')} placeholder="12/99" style={{ flex: 1 }} />
+        </View>
+
+        <View style={styles.chips}>
+          {[['rookie', t('Recrue (RC)')], ['auto', t('Autographe')], ['relic', t('Patch / relique')]].map(([k, label]) => (
+            <Pressable key={k} style={[styles.chip, form[k] && styles.chipOn]} onPress={() => set(k)(!form[k])}>
+              <Ionicons name={form[k] ? 'checkbox' : 'square-outline'} size={16} color={form[k] ? '#1A1A1A' : colors.muted} />
+              <Text style={[styles.chipText, form[k] && styles.chipTextOn]}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
 
         <View style={styles.row2}>
@@ -139,10 +186,10 @@ export default function CustomCardScreen() {
           </View>
         </View>
 
-        <Field label={t('Notes (version, numérotée, gradée…)')} value={form.notes} onChangeText={set('notes')} multiline />
+        <Field label={t('Notes')} value={form.notes} onChangeText={set('notes')} multiline />
 
         <Text style={styles.hint}>
-          {t('Carte hors catalogue, rangée dans « Autres » : les informations et le prix sont ceux que tu saisis. Le bouton « Ventes réussies eBay » de la fiche peut t’aider à estimer le prix.')}
+          {t('Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis. Le bouton « Ventes réussies eBay » de la fiche peut t’aider à estimer le prix.')}
         </Text>
 
         <Pressable style={styles.save} onPress={save}>
@@ -151,7 +198,7 @@ export default function CustomCardScreen() {
         </Pressable>
         {existing ? (
           <>
-            {marketSearches([form.series, form.year, form.name, form.number].filter(Boolean).join(' ')).map((m) => (
+            {marketSearches([form.year, form.series, form.name, form.parallel, form.serial && `/${form.serial.split('/')[1]}`, form.number && `#${form.number}`].filter(Boolean).join(' ')).map((m) => (
               <Pressable key={m.label} style={styles.secondary} onPress={() => Linking.openURL(m.url)}>
                 <Text style={styles.secondaryText}>{m.label} ↗</Text>
               </Pressable>
@@ -190,6 +237,12 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 13 },
   input: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius, color: colors.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   row2: { flexDirection: 'row', gap: 10 },
+  readHint: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipText: { color: colors.text, fontWeight: '600', fontSize: 13 },
+  chipTextOn: { color: '#1A1A1A' },
   qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceAlt, borderRadius: 999, padding: 3 },
   stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },

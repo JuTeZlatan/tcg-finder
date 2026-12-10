@@ -77,7 +77,7 @@ export default function CollectionScreen() {
         </Pressable>
         <Pressable style={styles.ctaSecondary} onPress={() => router.push('/collection/custom')}>
           <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
-          <Text style={styles.ctaSecondaryText}>{t('Ajouter une autre carte (saisie manuelle)')}</Text>
+          <Text style={styles.ctaSecondaryText}>{t('Ajouter une carte Topps')}</Text>
         </Pressable>
       </View>
     );
@@ -188,8 +188,8 @@ export default function CollectionScreen() {
       <Pressable style={styles.allButton} onPress={() => router.push('/collection/custom')}>
         <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.allButtonText}>{t('Ajouter une autre carte')}</Text>
-          <Text style={styles.muted}>{t('Carte hors catalogue, saisie à la main avec ta photo et ton prix (rangée dans « Autres »)')}</Text>
+          <Text style={styles.allButtonText}>{t('Ajouter une carte Topps')}</Text>
+          <Text style={styles.muted}>{t('Sport, Marvel, Star Wars… : scanne-la ou saisis-la, avec ta photo et ton prix')}</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>

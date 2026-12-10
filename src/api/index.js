@@ -153,8 +153,9 @@ const SCREEN_DATA = ['getSets', 'getCards', 'getVersions', 'getCharacters', 'get
 for (const tcg of TCGS) {
   for (const name of SCREEN_DATA) if (tcg[name]) tcg[name] = snapshot(`${tcg.id}.${name}`, tcg[name]);
 }
-// « Autres » : cartes hors catalogue saisies à la main, présentes seulement dans la collection.
-export const CUSTOM_TCG = { id: 'custom', name: 'Autres', tagline: 'Cartes saisies à la main', color: '#9B8AFB', languages: ['en'] };
+// Topps (sport, Marvel, Star Wars, Disney…, ex-« Autres ») : sans catalogue, saisies à la main (pré-remplies par le scan), présentes
+// seulement dans la collection. Identifiant « custom » gardé : les cartes déjà saisies restent dans la collection.
+export const CUSTOM_TCG = { id: 'custom', name: 'Topps', tagline: 'Cartes Topps : sport, Marvel, Star Wars…', color: '#E31837', languages: ['en'] };
 export const getTcg = (id) => (id === 'custom' ? CUSTOM_TCG : TCGS.find((t) => t.id === id));
 export const dataLang = (tcg, lang) => (tcg.languages.includes(lang) ? lang : 'en');
 // Langue d'un exemplaire de la collection : celle choisie, même quand le jeu n'a pas de données dans cette langue
