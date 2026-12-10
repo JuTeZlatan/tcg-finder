@@ -229,6 +229,8 @@ export function CollectionProvider({ children }) {
           category: fields.category, series: fields.series, year: fields.year, notes: fields.notes,
           sport: fields.sport, team: fields.team, parallel: fields.parallel, serial: fields.serial,
           rookie: !!fields.rookie, auto: !!fields.auto, relic: !!fields.relic,
+          // Cote PriceCharting choisie (carte trouvée, cotes en dollars, date)
+          pc: fields.pc ?? old?.custom?.pc ?? null,
         },
         priceAt: Date.now(),
         updatedAt: Date.now(),

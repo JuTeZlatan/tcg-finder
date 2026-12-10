@@ -24,3 +24,15 @@ La clé Google reste dans le relais (secret Cloudflare), jamais dans l'appli.
 4. Adresse du Worker (`https://tcg-lens.<compte>.workers.dev`) dans `.env` : `EXPO_PUBLIC_LENS_URL=…`, puis recompiler l'appli.
 
 Sans `EXPO_PUBLIC_LENS_URL`, l'appli fonctionne comme avant (lecture du texte seulement).
+
+## Cote PriceCharting (cartes Topps)
+
+Le même Worker donne la cote PriceCharting d'une carte Topps (sans grade, grades 7 à 9.5, PSA / BGS / CGC / SGC 10).
+1. Abonnement payant PriceCharting (l'API en fait partie) → page Subscription → bouton « API/Download » : jeton de 40
+   caractères. Le garder secret : il ne va jamais dans l'appli ni dans le code.
+2. Cloudflare → le Worker → Modifier le code : recoller `lens-worker.js` (version avec PriceCharting), déployer.
+3. Paramètres → Variables et secrets : secret **PRICECHARTING_TOKEN** = le jeton ; déployer.
+
+Réponses gardées 24 h en cache par le Worker (l'API est limitée à une requête par seconde ; cotes mises à jour une fois
+par jour). Licence : les données de l'API sont réservées à un usage interne ; les montrer aux utilisateurs d'une appli
+publiée demande une licence commerciale et un accord écrit de PriceCharting (à demander avant la sortie sur le store).

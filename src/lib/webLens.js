@@ -31,3 +31,29 @@ export async function lookupWeb(uri) {
     return null;
   }
 }
+
+// Cote PriceCharting d'une carte Topps (option payante, par le même relais : le jeton PriceCharting y est gardé en
+// secret). lookupPrice('2023 Topps Chrome Messi #1') : cartes trouvées ; lookupPrice(null, id) : cotes d'une carte.
+// → { products: [{ id, name, set, prices: { ungraded, grade9, psa10… en dollars ou null }, sales }] },
+// { error } si le relais ne répond pas (pas de réseau, jeton absent…).
+export const priceEnabled = !!LENS_URL;
+export async function lookupPrice(query, id = null) {
+  if (!LENS_URL || (!id && !query?.trim())) return { error: true };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+  try {
+    const res = await fetch(LENS_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(id ? { priceId: String(id) } : { price: query.trim() }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { error: true };
+    const out = await res.json();
+    return { products: Array.isArray(out.products) ? out.products : [] };
+  } catch {
+    return { error: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -9,10 +9,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useCollection } from '../../../../lib/collection';
 import { colors, radius } from '../../../../lib/theme';
-import { CURRENCY_SYMBOLS, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
+import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { lensEnabled, lookupWeb } from '../../../../lib/webLens';
+import { lensEnabled, lookupPrice, lookupWeb, priceEnabled } from '../../../../lib/webLens';
 import { readCard } from '../../../../lib/scanImage';
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
@@ -77,6 +77,7 @@ export default function CustomCardScreen() {
     purchase: toText(existing?.purchase),
     notes: c.notes ?? '',
     image: existing?.image ?? params.photo ?? null,
+    pc: c.pc ?? null,
   });
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -103,6 +104,34 @@ export default function CustomCardScreen() {
     });
     setLens('done');
   };
+  // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
+  // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
+  // cote touchée devient le prix estimé (converti de dollars dans la devise affichée).
+  const [pcState, setPcState] = useState(null); // null | 'busy' | 'none' | 'error' | [produits]
+  const pcQuery = [form.year, form.series, form.name, form.parallel, form.serial && `/${form.serial.split('/').pop()}`, form.number && `#${form.number.replace(/^#/, '')}`].filter(Boolean).join(' ');
+  const searchPrice = async () => {
+    setPcState('busy');
+    const res = await lookupPrice(pcQuery);
+    setPcState(res.error ? 'error' : res.products.length ? res.products : 'none');
+  };
+  const applyPcPrice = (usd) => {
+    const v = convert(usd, 'USD', getDisplayCurrency());
+    if (v != null) set('price')(String(Math.round(v * 100) / 100));
+  };
+  // Carte choisie (ou « Actualiser ») : ses cotes sont demandées (la recherche ne les donne pas toujours).
+  const choosePc = async (p) => {
+    setPcState('busy');
+    const res = await lookupPrice(null, p.id);
+    const full = res.products?.[0];
+    if (!full) {
+      setPcState('error');
+      return;
+    }
+    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now() });
+    setPcState(null);
+    if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
+  };
+
   const scanCard = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return;
@@ -153,6 +182,7 @@ export default function CustomCardScreen() {
       price: toNumber(form.price),
       purchase: toNumber(form.purchase),
       notes: form.notes.trim(),
+      pc: form.pc,
       image,
     }, existing?.key);
     router.back();
@@ -242,6 +272,53 @@ export default function CustomCardScreen() {
           <Field label={t('Prix d\'achat ({0})', { 0: CURRENCY_SYMBOLS[getDisplayCurrency()] })} value={form.purchase} onChangeText={set('purchase')} keyboardType="decimal-pad" placeholder="—" style={{ flex: 1 }} />
         </View>
 
+        {priceEnabled ? (
+          <View style={styles.pcBox}>
+            <View style={styles.pcHead}>
+              <Text style={styles.pcTitle}>{t('Cote PriceCharting')}</Text>
+              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
+                {pcState === 'busy' ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="trending-up" size={16} color={colors.accent} />}
+                <Text style={styles.photoBtnText}>{form.pc ? t('Actualiser') : t('Chercher la cote')}</Text>
+              </Pressable>
+            </View>
+            {!form.name.trim() ? <Text style={styles.hint}>{t('Renseigne au moins le nom de la carte pour chercher sa cote.')}</Text> : null}
+            {pcState === 'none' ? <Text style={styles.hint}>{t('Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.')}</Text> : null}
+            {pcState === 'error' ? <Text style={styles.hint}>{t('Cote indisponible pour le moment (réseau ou service).')}</Text> : null}
+            {Array.isArray(pcState) ? (
+              <>
+                <Text style={styles.hint}>{t('Choisis ta carte exacte (parallèle, numérotation…) :')}</Text>
+                {pcState.map((p) => (
+                  <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.pcName}>{p.name}</Text>
+                      <Text style={styles.hint}>{p.set}</Text>
+                    </View>
+                    {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
+                  </Pressable>
+                ))}
+              </>
+            ) : null}
+            {form.pc && !Array.isArray(pcState) ? (
+              <>
+                <Text style={styles.pcName}>{form.pc.name}</Text>
+                <Text style={styles.hint}>{form.pc.set} · {t('cote du {0}', { 0: new Date(form.pc.at).toLocaleDateString() })}</Text>
+                {[['ungraded', t('Sans grade')], ['grade7', t('Grade 7')], ['grade8', t('Grade 8')], ['grade9', t('Grade 9')], ['grade95', t('Grade 9.5')], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']]
+                  .filter(([k]) => form.pc.prices?.[k] != null)
+                  .map(([k, label]) => (
+                    <Pressable key={k} style={styles.pcRow} onPress={() => applyPcPrice(form.pc.prices[k])}>
+                      <Text style={styles.chipText}>{label}</Text>
+                      <Text style={styles.pcValue}>{formatPrice(form.pc.prices[k], 'USD')}</Text>
+                    </Pressable>
+                  ))}
+                <Text style={styles.hint}>{t('Touche une cote pour en faire le prix estimé. Source : PriceCharting.')}</Text>
+                <Pressable onPress={searchPrice} disabled={pcState === 'busy'}>
+                  <Text style={styles.readHint}>{t('Ce n’est pas ma carte : chercher à nouveau')}</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.qtyRow}>
           <Text style={styles.label}>{t('Quantité')}</Text>
           <View style={styles.stepper}>
@@ -254,7 +331,7 @@ export default function CustomCardScreen() {
         <Field label={t('Notes')} value={form.notes} onChangeText={set('notes')} multiline />
 
         <Text style={styles.hint}>
-          {t('Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis. Le bouton « Ventes réussies eBay » de la fiche peut t’aider à estimer le prix.')}
+          {t('Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis (ou la cote PriceCharting choisie). Le bouton « Ventes réussies eBay » de la fiche peut aussi t’aider à estimer le prix.')}
         </Text>
 
         <Pressable style={styles.save} onPress={save}>
@@ -308,6 +385,14 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   chipText: { color: colors.text, fontWeight: '600', fontSize: 13 },
   chipTextOn: { color: '#1A1A1A' },
+  pcBox: { backgroundColor: colors.surface, borderRadius: radius, padding: 12, gap: 8 },
+  pcHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pcTitle: { color: colors.text, fontWeight: '800', fontSize: 15 },
+  pcBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
+  pcItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  pcName: { color: colors.text, fontWeight: '700' },
+  pcRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
+  pcValue: { color: colors.accent, fontWeight: '800' },
   qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceAlt, borderRadius: 999, padding: 3 },
   stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
