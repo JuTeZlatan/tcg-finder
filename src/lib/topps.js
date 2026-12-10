@@ -67,6 +67,8 @@ export function parseTopps(text) {
     || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1] || '';
   // Numérotation « 12/99 » (tirage limité connu).
   const serialMatch = [...flat.matchAll(/\b(\d{1,4})\s?\/\s?(\d{1,4})\b/g)].find((m) => SERIAL_RUNS.has(Number(m[2])) && Number(m[1]) <= Number(m[2]));
+  // Tirage seul (« Gold Refractor /50 » des annonces) : « /50 ».
+  const runOnly = [...flat.matchAll(/(?:^|\s)\/\s?(\d{1,4})\b/g)].find((m) => SERIAL_RUNS.has(Number(m[1])));
   const series = find(SERIES);
   // Joueur ou personnage : première ligne lisible qui ressemble à un nom (ni série, ni équipe, ni mention), de
   // préférence en deux mots ou plus (« Darth Vader »), sinon un seul assez long (« Spider-Man », « Pelé »).
@@ -84,9 +86,45 @@ export function parseTopps(text) {
     year,
     number,
     parallel: find(PARALLELS),
-    serial: serialMatch ? `${serialMatch[1]}/${serialMatch[2]}` : '',
+    serial: serialMatch ? `${serialMatch[1]}/${serialMatch[2]}` : runOnly ? `/${runOnly[1]}` : '',
     rookie: /\b(RC|ROOKIE)\b/i.test(flat),
     auto: /\b(AUTOGRAPH|AUTO|SIGNED)\b/i.test(flat),
     relic: /\b(RELIC|PATCH|MEMORABILIA|GAME[- ]WORN|JERSEY)\b/i.test(flat),
+  };
+}
+
+// Fiche d'après la recherche de l'image sur le web (src/lib/webLens.js) et le texte lu sur la carte. Chaque titre de
+// page trouvée (« 2023 Topps Chrome Lionel Messi #1 Gold Refractor /50 PSA 10 ») vote pour chaque champ : la valeur
+// la plus citée l'emporte. Le nom vient des entités reconnues par Google (personne, personnage). Ce qui est lu sur
+// la carte elle-même prime pour la numérotation complète (« 12/50 » : le numéro de l'exemplaire n'est que sur la carte).
+export function parseToppsWeb(web, ocrText = '') {
+  const ocr = parseTopps(ocrText);
+  if (!web) return ocr;
+  const sources = [...web.bestGuess, ...web.titles].map((x) => parseTopps(x));
+  const vote = (key) => {
+    const counts = new Map();
+    for (const s of sources) if (s[key]) counts.set(s[key], (counts.get(s[key]) || 0) + 1);
+    // Série : « Topps Chrome » plutôt que « Topps » quand les deux sont cités (la plus précise des plus citées).
+    return [...counts].sort((a, b) => b[1] - a[1] || String(b[0]).length - String(a[0]).length)[0]?.[0] || '';
+  };
+  const share = (key) => sources.filter((s) => s[key]).length >= Math.max(2, sources.length * 0.3);
+  const person = web.entities
+    .map(([n]) => n)
+    .find((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n) && !/\b(CARD|CARDS|TRADING|COLLECT|SPORTS?|FOOTBALL|BASEBALL|BASKETBALL|SOCCER)\b/i.test(n)
+      && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4);
+  const all = [...sources, ocr];
+  return {
+    isTopps: ocr.isTopps || sources.some((s) => s.isTopps),
+    name: person || vote('name') || ocr.name,
+    team: vote('team') || web.entities.map(([n]) => n).find((n) => TEAM.test(n) && n.split(/\s+/).length <= 4) || ocr.team,
+    sport: vote('sport') || ocr.sport || (all.some((s) => s.sport) ? all.find((s) => s.sport).sport : ''),
+    series: vote('series') || ocr.series,
+    year: vote('year') || ocr.year,
+    number: vote('number') || ocr.number,
+    parallel: vote('parallel') || ocr.parallel,
+    serial: ocr.serial.includes('/') && !ocr.serial.startsWith('/') ? ocr.serial : vote('serial') || ocr.serial,
+    rookie: ocr.rookie || share('rookie'),
+    auto: ocr.auto || share('auto'),
+    relic: ocr.relic || share('relic'),
   };
 }

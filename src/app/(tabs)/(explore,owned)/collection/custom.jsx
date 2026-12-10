@@ -11,7 +11,7 @@ import { useCollection } from '../../../../lib/collection';
 import { colors, radius } from '../../../../lib/theme';
 import { CURRENCY_SYMBOLS, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { t } from '../../../../lib/i18n';
-import { parseTopps, SPORTS } from '../../../../lib/topps';
+import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {
@@ -45,8 +45,18 @@ export default function CustomCardScreen() {
   const { items, saveCustom, remove } = useCollection();
   const existing = params.key ? items.find((i) => i.key === params.key) : null;
   const c = existing?.custom || {};
-  // Carte scannée : champs lus sur la carte (à vérifier).
-  const [read] = useState(() => (!existing && params.text ? parseTopps(params.text) : null));
+  // Carte scannée : champs lus sur la carte et, si le relais « à la Google Lens » est configuré, trouvés en cherchant
+  // sa photo sur le web (à vérifier).
+  const [read] = useState(() => {
+    if (existing || (!params.text && !params.web)) return null;
+    let web = null;
+    try {
+      web = params.web ? JSON.parse(params.web) : null;
+    } catch {
+      web = null;
+    }
+    return parseToppsWeb(web, params.text || '');
+  });
   const [form, setForm] = useState({
     name: existing?.name ?? (read?.name || params.name || ''),
     category: c.category ?? null,

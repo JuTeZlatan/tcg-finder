@@ -23,6 +23,7 @@ import { finishLabel, finishesOf, storedFinish } from '../../lib/finishes';
 import { plural, t } from '../../lib/i18n';
 import { scanFeedback } from '../../lib/scanFeedback';
 import { parseTopps } from '../../lib/topps';
+import { lensEnabled, lookupWeb, webText } from '../../lib/webLens';
 
 // Fiabilité (voir lib/scan.js) : ≥ 95 % → carte validée ; 90-95 % → deux choix proposés ; en dessous → on continue
 // à lire (chaque image qui relit le même code renforce la fiabilité).
@@ -285,11 +286,26 @@ export default function ScanScreen() {
       }
       // Photo de la carte (fiche Topps) : dernière image analysée.
       if (LIVE && !best.photo) best.photo = (await scanner.current?.capture?.().catch(() => null)) || undefined;
-      // Carte Topps (« TOPPS », « Match Attax » lus) sans carte de jeu sûre : fiche Topps pré-remplie proposée.
       const allText = [...(texts || []), best.text || ''].join('\n');
-      if (!(best.confidence >= SURE) && parseTopps(allText).isTopps) {
-        setState({ step: 'result', candidates: [], detections: [], text: allText, photo: best.photo, topps: true });
+      // Carte pas reconnue avec certitude : sa photo est cherchée sur le web (relais « à la Google Lens », s'il est
+      // configuré), comme Google Lens : titre probable, joueur ou personnage, pages où la carte apparaît.
+      const web = lensEnabled && !(best.confidence >= SURE) && best.photo ? await lookupWeb(best.photo) : null;
+      // Carte Topps (« TOPPS », « Match Attax » lus, ou la plupart des pages trouvées parlent de Topps) sans carte
+      // de jeu sûre : fiche Topps pré-remplie (texte lu + recherche web).
+      const toppsWeb = web && web.titles.filter((x) => parseTopps(x).isTopps).length >= Math.max(2, web.titles.length * 0.3);
+      if (!(best.confidence >= SURE) && (parseTopps(allText).isTopps || toppsWeb)) {
+        setState({ step: 'result', candidates: [], detections: [], text: allText, photo: best.photo, topps: true, web });
         return;
+      }
+      // Autres jeux : le titre et les pages trouvés sur le web s'ajoutent au texte lu pour chercher la carte (code
+      // illisible, langue sans données…). Jamais validée seule : proposée « à vérifier ».
+      if (web && !(best.confidence >= TWO_CHOICES)) {
+        const withWeb = [allText, webText(web)].join('\n');
+        const first = await identify(withWeb, cardLang, { votes });
+        const found = first.candidates.length ? await evaluate(first, richest?.fp, withWeb, 1) : null;
+        if (found && found.confidence > (best.confidence || 0)) {
+          best = { text: best.text, photo: best.photo, ...found.result, confidence: Math.min(found.confidence, TWO_CHOICES - 0.01) };
+        }
       }
       // Langue décidée sur l'ensemble des images (le meilleur résultat peut venir d'une image où elle était illisible).
       applyLanguage(best.candidates, pickLanguage(votes));
@@ -837,7 +853,7 @@ function Result({ state, setState, onRetry }) {
           style={state.topps ? styles.primary : styles.secondary}
           onPress={() => router.push({
             pathname: '/(tabs)/(owned)/collection/custom',
-            params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '', text: state.text || '' },
+            params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '', text: state.text || '', web: state.web ? JSON.stringify({ ...state.web, titles: state.web.titles.slice(0, 15) }) : '' },
           })}
         >
           {state.topps ? <Ionicons name="add-circle" size={18} color="#1A1A1A" /> : null}
