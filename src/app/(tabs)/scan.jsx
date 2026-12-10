@@ -300,8 +300,11 @@ export default function ScanScreen() {
       // Autres jeux : le titre et les pages trouvés sur le web s'ajoutent au texte lu pour chercher la carte (code
       // illisible, langue sans données…). Jamais validée seule : proposée « à vérifier ».
       if (web && !(best.confidence >= TWO_CHOICES)) {
-        const withWeb = [allText, webText(web)].join('\n');
-        const first = await identify(withWeb, cardLang, { votes });
+        const withWeb = [webText(web), allText].join('\n');
+        // (pages souvent en anglais : « Charizard ex » cherché aussi parmi les noms anglais si la langue des cartes
+        // ne donne rien ; la langue de l'exemplaire reste celle lue sur la carte)
+        let first = await identify(withWeb, cardLang, { votes });
+        if (!first.candidates.length && cardLang !== 'en') first = await identify(withWeb, 'en', { votes });
         const found = first.candidates.length ? await evaluate(first, richest?.fp, withWeb, 1) : null;
         if (found && found.confidence > (best.confidence || 0)) {
           best = { text: best.text, photo: best.photo, ...found.result, confidence: Math.min(found.confidence, TWO_CHOICES - 0.01) };
