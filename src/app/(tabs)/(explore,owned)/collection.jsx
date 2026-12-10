@@ -75,6 +75,10 @@ export default function CollectionScreen() {
           <Ionicons name="notifications-outline" size={18} color={colors.accent} />
           <Text style={styles.ctaSecondaryText}>{t('Mes alertes de prix ({n})', { n: alertCount })}</Text>
         </Pressable>
+        <Pressable style={styles.ctaSecondary} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
+          <Ionicons name="scan-outline" size={18} color={colors.accent} />
+          <Text style={styles.ctaSecondaryText}>{t('Scanner une carte Topps')}</Text>
+        </Pressable>
         <Pressable style={styles.ctaSecondary} onPress={() => router.push('/collection/custom')}>
           <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
           <Text style={styles.ctaSecondaryText}>{t('Ajouter une carte Topps')}</Text>
@@ -185,11 +189,19 @@ export default function CollectionScreen() {
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>
+      <Pressable style={styles.allButton} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
+        <Ionicons name="scan-outline" size={18} color={colors.accent} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.allButtonText}>{t('Scanner une carte Topps')}</Text>
+          <Text style={styles.muted}>{t('Photo de la carte : joueur ou personnage, série, année, numéro et parallèle remplis pour toi')}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
       <Pressable style={styles.allButton} onPress={() => router.push('/collection/custom')}>
         <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
         <View style={{ flex: 1 }}>
           <Text style={styles.allButtonText}>{t('Ajouter une carte Topps')}</Text>
-          <Text style={styles.muted}>{t('Sport, Marvel, Star Wars… : scanne-la ou saisis-la, avec ta photo et ton prix')}</Text>
+          <Text style={styles.muted}>{t('Saisie à la main : sport, Marvel, Star Wars…, avec ta photo et ton prix')}</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>

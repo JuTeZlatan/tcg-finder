@@ -1,8 +1,8 @@
 // Ajout / modification d'une carte Topps (sport, Marvel, Star Wars…, ex-« Autres ») : pas de catalogue, la fiche est pré-remplie
 // d'après le texte lu par le scan (src/lib/topps.js) puis complétée ou corrigée à la main.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,6 +12,8 @@ import { colors, radius } from '../../../../lib/theme';
 import { CURRENCY_SYMBOLS, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
+import { lensEnabled, lookupWeb } from '../../../../lib/webLens';
+import { readCard } from '../../../../lib/scanImage';
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {
@@ -78,6 +80,45 @@ export default function CustomCardScreen() {
   });
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
+  // Scan Topps (séparé du scanner des jeux) : photo de la carte, texte lu dessus et, si le relais « à la Google Lens »
+  // est configuré (réservé à Topps, payant à l'usage), recherche de la photo sur le web. Les champs encore vides sont
+  // remplis (ce qui est déjà saisi est gardé). « Reconnaître la carte » refait la recherche sur la photo choisie.
+  const [lens, setLens] = useState(null); // null | 'busy' | 'done' | 'none'
+  const recognize = async (photo = { uri: form.image }) => {
+    if (!photo?.uri) return;
+    setLens('busy');
+    const text = await readCard(photo, null, null).catch(() => '');
+    const web = lensEnabled ? await lookupWeb(photo.uri) : null;
+    const found = parseToppsWeb(web, [params.text || '', text].join('\n'));
+    const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
+    if (!any) {
+      setLens('none');
+      return;
+    }
+    setForm((f) => {
+      const next = { ...f };
+      for (const k of ['name', 'sport', 'team', 'series', 'year', 'number', 'parallel', 'serial']) if (!String(f[k] ?? '').trim() && found[k]) next[k] = found[k];
+      for (const k of ['rookie', 'auto', 'relic']) next[k] = f[k] || found[k];
+      return next;
+    });
+    setLens('done');
+  };
+  const scanCard = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return;
+    const res = await ImagePicker.launchCameraAsync({ quality: 0.8, allowsEditing: true, aspect: [63, 88] });
+    if (res.canceled) return;
+    set('image')(res.assets[0].uri);
+    await recognize(res.assets[0]);
+  };
+  // Ouverte par « Scanner une carte Topps » : l'appareil photo s'ouvre tout de suite.
+  const autoScan = useRef(params.scan === '1' && !existing);
+  useEffect(() => {
+    if (!autoScan.current) return;
+    autoScan.current = false;
+    scanCard();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const pickPhoto = async (camera) => {
     if (camera) {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -127,6 +168,12 @@ export default function CustomCardScreen() {
     <>
       <Stack.Screen options={{ title: existing ? t('Carte Topps') : t('Ajouter une carte Topps') }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        {!existing ? (
+          <Pressable style={styles.save} onPress={scanCard} disabled={lens === 'busy'}>
+            {lens === 'busy' ? <ActivityIndicator size="small" color="#1A1A1A" /> : <Ionicons name="scan" size={20} color="#1A1A1A" />}
+            <Text style={styles.saveText}>{lens === 'busy' ? t('Reconnaissance de la carte…') : t('Scanner la carte Topps')}</Text>
+          </Pressable>
+        ) : null}
         <View style={styles.photoRow}>
           <View style={styles.photo}>
             {form.image ? <Image source={form.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : <Ionicons name="image-outline" size={40} color={colors.muted} />}
@@ -141,10 +188,18 @@ export default function CustomCardScreen() {
               <Text style={styles.photoBtnText}>{t('Choisir une photo')}</Text>
             </Pressable>
             <Text style={styles.hint}>{t('La photo sert d’image à la carte dans ta collection.')}</Text>
+            {lensEnabled && form.image ? (
+              <Pressable style={styles.photoBtn} onPress={() => recognize()} disabled={lens === 'busy'}>
+                {lens === 'busy' ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="sparkles" size={18} color={colors.accent} />}
+                <Text style={styles.photoBtnText}>{t('Reconnaître la carte')}</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
         {read ? <Text style={styles.readHint}>{t('Fiche pré-remplie d’après la carte scannée : vérifie chaque champ.')}</Text> : null}
+        {lens === 'done' ? <Text style={styles.readHint}>{t('Fiche complétée d’après la recherche de la photo sur le web : vérifie chaque champ.')}</Text> : null}
+        {lens === 'none' ? <Text style={styles.hint}>{t('Carte introuvable sur le web (ou pas de réseau) : complète la fiche à la main.')}</Text> : null}
 
         <Field label={t('Nom (joueur, personnage) *')} value={form.name} onChangeText={set('name')} />
 
