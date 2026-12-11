@@ -311,10 +311,11 @@ export default function CustomCardScreen() {
                     </Pressable>
                   ))}
                 <Text style={styles.hint}>{t('Touche une cote pour en faire le prix estimé.')}</Text>
-                {/* Mention demandée par PriceCharting : source et lien vers la page de la carte. */}
-                <Pressable style={styles.pcCredit} onPress={() => Linking.openURL(`https://www.pricecharting.com/game/${form.pc.id}`)}>
+                {/* Mention demandée par PriceCharting : source et lien vers la page de la carte (cartes de sport : site
+                    jumeau SportsCardsPro, identifiants « s:… »). */}
+                <Pressable style={styles.pcCredit} onPress={() => Linking.openURL(String(form.pc.id).startsWith('s:') ? `https://www.sportscardspro.com/game/${String(form.pc.id).slice(2)}` : `https://www.pricecharting.com/game/${form.pc.id}`)}>
                   <Ionicons name="open-outline" size={14} color={colors.accent} />
-                  <Text style={styles.pcCreditText}>{t('Cotes : PriceCharting')}</Text>
+                  <Text style={styles.pcCreditText}>{String(form.pc.id).startsWith('s:') ? t('Cotes : SportsCardsPro (PriceCharting)') : t('Cotes : PriceCharting')}</Text>
                 </Pressable>
                 <Pressable onPress={searchPrice} disabled={pcState === 'busy'}>
                   <Text style={styles.readHint}>{t('Ce n’est pas ma carte : chercher à nouveau')}</Text>

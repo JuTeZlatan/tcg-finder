@@ -646,4 +646,5 @@ export default {
   "Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis (ou la cote PriceCharting choisie). Le bouton « Ventes réussies eBay » de la fiche peut aussi t’aider à estimer le prix.": "Topps-Karte, nach Serie sortiert: Infos und Preis sind die, die du eingibst (oder der gewählte PriceCharting-Wert). Die Schaltfläche „Verkaufte eBay-Angebote“ hilft dir auch beim Schätzen.",
   "Touche une cote pour en faire le prix estimé.": "Tippe auf einen Wert, um ihn als Schätzpreis zu nutzen.",
   "Cotes : PriceCharting": "Werte: PriceCharting",
+  "Cotes : SportsCardsPro (PriceCharting)": "Werte: SportsCardsPro (PriceCharting)",
 };
