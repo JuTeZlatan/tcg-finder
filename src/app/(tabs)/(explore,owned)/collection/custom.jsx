@@ -10,7 +10,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { useCollection } from '../../../../lib/collection';
 import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
-import { t } from '../../../../lib/i18n';
+import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled } from '../../../../lib/webLens';
@@ -147,6 +147,8 @@ export default function CustomCardScreen() {
       return;
     }
     set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now(), auto });
+    // Version choisie → champ « Parallèle » de la fiche (vide pour la base).
+    set('parallel')(full.name.match(/\[(.*?)\]/)?.[1] || '');
     setPcState(null);
     if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
   };
@@ -342,7 +344,7 @@ export default function CustomCardScreen() {
               <>
                 <Text style={styles.pcName}>{form.pc.name}</Text>
                 {form.pc.auto ? <Text style={styles.readHint}>{t('Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.')}</Text> : null}
-                <Text style={styles.hint}>{form.pc.set} · {t('cote du {0}', { 0: new Date(form.pc.at).toLocaleDateString() })}</Text>
+                <Text style={styles.hint}>{form.pc.set} · {t('cote du {0}', { 0: new Date(form.pc.at).toLocaleDateString(locale()) })}</Text>
                 {[['ungraded', t('Sans grade')], ['grade7', t('Grade 7')], ['grade8', t('Grade 8')], ['grade9', t('Grade 9')], ['grade95', t('Grade 9.5')], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']]
                   .filter(([k]) => form.pc.prices?.[k] != null)
                   .map(([k, label]) => (
