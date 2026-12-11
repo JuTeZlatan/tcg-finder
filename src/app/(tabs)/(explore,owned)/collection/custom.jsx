@@ -13,8 +13,12 @@ import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurren
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { pcQueries, rankProducts } from '../../../../lib/pcMatch';
-import { lensEnabled, lookupPrice, lookupWeb, priceEnabled } from '../../../../lib/webLens';
+import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
+import { canUse } from '../../../../lib/premium';
 import { readCard } from '../../../../lib/scanImage';
+
+// Cote PriceCharting : réservée aux cartes Topps (et plus tard aux abonnés).
+const priceEnabled = priceService && canUse('pricecharting');
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {

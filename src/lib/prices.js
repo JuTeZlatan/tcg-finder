@@ -25,11 +25,12 @@ export const RECENT_DAYS = 40;
 export const isRecentSet = (date) => !!date && Date.now() - Date.parse(date) < RECENT_DAYS * 86400000;
 
 // Sites de prix retenus, choisis dans le menu (chaque site s'ajoute ou s'enlève ; au moins un reste) :
-// réglage « cardmarket,tcgplayer,pricecharting » (ancien 'both' = Cardmarket + TCGplayer). Réglage global
+// réglage « cardmarket,tcgplayer » (ancien 'both' = Cardmarket + TCGplayer). Réglage global
 // (src/lib/settings.js le tient à jour) : toute l'appli calcule ses prix avec les mêmes sites (moyenne s'il y en a plusieurs).
-export const PRICE_SOURCES = { cardmarket: 'Cardmarket', tcgplayer: 'TCGplayer', pricecharting: 'PriceCharting' };
+// (PriceCharting n'en fait pas partie : sa cote ne sert qu'aux cartes Topps, voir collection/custom.jsx.)
+export const PRICE_SOURCES = { cardmarket: 'Cardmarket', tcgplayer: 'TCGplayer' };
 export const DEFAULT_SOURCES = 'cardmarket,tcgplayer';
-// Sites réservés aux abonnés : voir src/lib/premium.js.
+// Sites réservés aux abonnés (aucun pour l'instant) : voir src/lib/premium.js.
 export const canUseSource = (key) => canUse(key);
 // Liste des sites d'un réglage, dans l'ordre du menu.
 export const sourceKeys = (source) => {
