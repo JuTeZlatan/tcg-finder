@@ -635,7 +635,6 @@ export default {
   "Renseigne au moins le nom de la carte pour chercher sa cote.": "Indica pelo menos o nome da carta para procurar a cotação.",
   "Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.": "Nenhuma carta encontrada no PriceCharting: verifica o ano, a série e o número.",
   "Cote indisponible pour le moment (réseau ou service).": "Cotação indisponível de momento (rede ou serviço).",
-  "Choisis ta carte exacte (parallèle, numérotation…) :": "Escolhe a tua carta exata (paralela, numeração…):",
   "cote du {0}": "cotação de {0}",
   "Sans grade": "Sem grade",
   "Grade 7": "Grau 7",
@@ -647,4 +646,10 @@ export default {
   "Touche une cote pour en faire le prix estimé.": "Toca numa cotação para a usar como preço estimado.",
   "Cotes : PriceCharting": "Cotações: PriceCharting",
   "Cotes : SportsCardsPro (PriceCharting)": "Cotações: SportsCardsPro (PriceCharting)",
+  "Choisis ta carte exacte (parallèle, numérotation…), la plus probable en premier :": "Escolhe a tua carta exata (paralela, numeração…), a mais provável primeiro:",
+  "Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.": "Carta encontrada a partir da ficha: verifica se é mesmo a tua.",
+  "Carte trouvée : {0}": "Carta encontrada: {0}",
+  "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "Que versão tens? (borda, reflexo, numeração no verso…)",
+  "Base (sans parallèle)": "Base (sem paralela)",
+  "Ce n’est pas cette carte : voir tous les résultats": "Não é esta carta: ver todos os resultados",
 };

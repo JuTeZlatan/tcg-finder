@@ -97,32 +97,49 @@ export function parseTopps(text) {
 // page trouvée (« 2023 Topps Chrome Lionel Messi #1 Gold Refractor /50 PSA 10 ») vote pour chaque champ : la valeur
 // la plus citée l'emporte. Le nom vient des entités reconnues par Google (personne, personnage). Ce qui est lu sur
 // la carte elle-même prime pour la numérotation complète (« 12/50 » : le numéro de l'exemplaire n'est que sur la carte).
+// Titre d'une page qui parle d'une carte à collectionner.
+const CARD_PAGE = /\b(cards?|topps|rookie|rc|refractor|prizm|panini|chrome|psa|bgs|sgc|cgc|#\s?[A-Z]*-?\d+|\/\d+|trading|sticker|parallel|auto(graph)?)\b/i;
+
 export function parseToppsWeb(web, ocrText = '') {
   const ocr = parseTopps(ocrText);
   if (!web) return ocr;
-  const sources = [...web.bestGuess, ...web.titles].map((x) => parseTopps(x));
-  const vote = (key) => {
-    const counts = new Map();
-    for (const s of sources) if (s[key]) counts.set(s[key], (counts.get(s[key]) || 0) + 1);
-    // Série : « Topps Chrome » plutôt que « Topps » quand les deux sont cités (la plus précise des plus citées).
-    return [...counts].sort((a, b) => b[1] - a[1] || String(b[0]).length - String(a[0]).length)[0]?.[0] || '';
-  };
-  const share = (key) => sources.filter((s) => s[key]).length >= Math.max(2, sources.length * 0.3);
+  // Seulement les pages qui parlent d'une carte (annonces, cotes, checklists) : une photo mal cadrée renvoie
+  // aussi des pages sans rapport (« How to take a screenshot », affiches…), jamais prises pour la carte.
+  const cardTitles = [...web.bestGuess, ...web.titles].filter((x) => CARD_PAGE.test(x));
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // Joueur ou personnage : entité reconnue par Google ET citée par une page de carte (ou lue sur la carte) ;
+  // sinon rien (« Drew Struzan », l'illustrateur d'une affiche, n'est pas le personnage de la carte).
   const person = web.entities
     .map(([n]) => n)
-    .find((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n) && !/\b(CARD|CARDS|TRADING|COLLECT|SPORTS?|FOOTBALL|BASEBALL|BASKETBALL|SOCCER)\b/i.test(n)
-      && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4);
-  const all = [...sources, ocr];
+    .find((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n) && !/\b(CARD|CARDS|TRADING|COLLECT|SPORTS?|FOOTBALL|BASEBALL|BASKETBALL|SOCCER|SCREENSHOT|POSTER)\b/i.test(n)
+      && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4
+      && (cardTitles.some((x) => fold(x).includes(fold(n))) || fold(ocrText).includes(fold(n).split(' ').pop())));
+  // Pages de cette carte-là (qui citent le joueur) : numéro, année, série votés sur elles seules.
+  const last = person ? fold(person).split(' ').pop() : null;
+  const sources = cardTitles.filter((x) => !last || fold(x).includes(last)).map((x) => parseTopps(x));
+  const vote = (key, min = 1) => {
+    const counts = new Map();
+    for (const x of sources) if (x[key]) counts.set(x[key], (counts.get(x[key]) || 0) + 1);
+    // Série : « Topps Chrome » plutôt que « Topps » quand les deux sont cités (la plus précise des plus citées).
+    const [first, second] = [...counts].sort((x, y) => y[1] - x[1] || String(y[0]).length - String(x[0]).length);
+    // Numéro : seulement s'il fait l'unanimité relative (plus cité que tout autre) — un mauvais numéro ferait
+    // choisir une autre carte.
+    if (!first || first[1] < min || (key === 'number' && second && second[1] === first[1])) return '';
+    return first[0];
+  };
+  const share = (key) => sources.filter((x) => x[key]).length >= Math.max(2, sources.length * 0.3);
   return {
-    isTopps: ocr.isTopps || sources.some((s) => s.isTopps),
-    name: person || vote('name') || ocr.name,
+    isTopps: ocr.isTopps || sources.some((x) => x.isTopps),
+    name: ocr.name && person && fold(ocr.name).includes(last) ? ocr.name : person || ocr.name || vote('name', 2),
     team: vote('team') || web.entities.map(([n]) => n).find((n) => TEAM.test(n) && n.split(/\s+/).length <= 4) || ocr.team,
-    sport: vote('sport') || ocr.sport || (all.some((s) => s.sport) ? all.find((s) => s.sport).sport : ''),
+    sport: vote('sport') || ocr.sport,
     series: vote('series') || ocr.series,
     year: vote('year') || ocr.year,
-    number: vote('number') || ocr.number,
-    parallel: vote('parallel') || ocr.parallel,
-    serial: ocr.serial.includes('/') && !ocr.serial.startsWith('/') ? ocr.serial : vote('serial') || ocr.serial,
+    number: ocr.number || vote('number'),
+    // Parallèle : jamais d'après le web (les versions d'une carte ont presque la même image, les pages trouvées
+    // parlent souvent d'une autre version) ; seulement s'il est lu sur la carte. La version est choisie à la cote.
+    parallel: ocr.parallel,
+    serial: ocr.serial.includes('/') && !ocr.serial.startsWith('/') ? ocr.serial : ocr.serial,
     rookie: ocr.rookie || share('rookie'),
     auto: ocr.auto || share('auto'),
     relic: ocr.relic || share('relic'),

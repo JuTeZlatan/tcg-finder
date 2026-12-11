@@ -66,7 +66,7 @@ async function priceCharting(body, env, ctx) {
   const path = `products?q=${encodeURIComponent(query)}`;
   const [sports, other] = await Promise.all([askSite('s', path, env, ctx), askSite('p', path, env, ctx)]);
   if (sports.error && other.error) return new Response(`PriceCharting : ${other.error}`, { status: 502 });
-  const products = [...(sports.products || []), ...(other.products || [])].filter(isCard).slice(0, 30);
+  const products = [...(sports.products || []), ...(other.products || [])].filter(isCard);
   return Response.json({ products, sources: { sportscardspro: sports.error || 'ok', pricecharting: other.error || 'ok' } });
 }
 

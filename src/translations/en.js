@@ -635,7 +635,6 @@ export default {
   "Renseigne au moins le nom de la carte pour chercher sa cote.": "Enter at least the card name to look up its value.",
   "Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.": "No card found on PriceCharting: check the year, series and number.",
   "Cote indisponible pour le moment (réseau ou service).": "Value unavailable for now (network or service).",
-  "Choisis ta carte exacte (parallèle, numérotation…) :": "Pick your exact card (parallel, numbering…):",
   "cote du {0}": "value as of {0}",
   "Sans grade": "Ungraded",
   "Grade 7": "Grade 7",
@@ -647,4 +646,10 @@ export default {
   "Touche une cote pour en faire le prix estimé.": "Tap a value to use it as the estimated price.",
   "Cotes : PriceCharting": "Prices: PriceCharting",
   "Cotes : SportsCardsPro (PriceCharting)": "Prices: SportsCardsPro (PriceCharting)",
+  "Choisis ta carte exacte (parallèle, numérotation…), la plus probable en premier :": "Pick your exact card (parallel, numbering…), most likely first:",
+  "Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.": "Card found from the form: check that it really is yours.",
+  "Carte trouvée : {0}": "Card found: {0}",
+  "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "Which version do you have? (border, shine, numbering on the back…)",
+  "Base (sans parallèle)": "Base (no parallel)",
+  "Ce n’est pas cette carte : voir tous les résultats": "Not this card: see all results",
 };

@@ -12,6 +12,7 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
+import { pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled } from '../../../../lib/webLens';
 import { readCard } from '../../../../lib/scanImage';
 
@@ -96,30 +97,48 @@ export default function CustomCardScreen() {
       setLens('none');
       return;
     }
-    setForm((f) => {
-      const next = { ...f };
-      for (const k of ['name', 'sport', 'team', 'series', 'year', 'number', 'parallel', 'serial']) if (!String(f[k] ?? '').trim() && found[k]) next[k] = found[k];
-      for (const k of ['rookie', 'auto', 'relic']) next[k] = f[k] || found[k];
-      return next;
-    });
+    const next = { ...form };
+    for (const k of ['name', 'sport', 'team', 'series', 'year', 'number', 'parallel', 'serial']) if (!String(form[k] ?? '').trim() && found[k]) next[k] = found[k];
+    for (const k of ['rookie', 'auto', 'relic']) next[k] = form[k] || found[k];
+    setForm((f) => ({ ...next, image: f.image, pc: f.pc }));
     setLens('done');
+    // Fiche remplie : sa cote est cherchée tout de suite (carte choisie d'office si elle concorde sans ambiguïté).
+    if (priceEnabled && next.name?.trim() && !form.pc) await searchPrice(next);
   };
   // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
   // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
   // cote touchée devient le prix estimé (converti de dollars dans la devise affichée).
-  const [pcState, setPcState] = useState(null); // null | 'busy' | 'none' | 'error' | [produits]
-  const pcQuery = [form.year, form.series, form.name, form.parallel, form.serial && `/${form.serial.split('/').pop()}`, form.number && `#${form.number.replace(/^#/, '')}`].filter(Boolean).join(' ');
-  const searchPrice = async () => {
+  // Recherches de la plus précise à la plus large (arrêt dès qu'une carte concorde sans ambiguïté), résultats
+  // réunis puis classés d'après la fiche (src/lib/pcMatch.js).
+  // pcState : null | 'busy' | 'none' | 'error' | { card: versions de la carte identifiée | null, ranked: autres }
+  const [pcState, setPcState] = useState(null);
+  const searchPrice = async (f = form) => {
     setPcState('busy');
-    const res = await lookupPrice(pcQuery);
-    setPcState(res.error ? 'error' : res.products.length ? res.products : 'none');
+    const seen = new Map();
+    let failed = 0;
+    for (const q of pcQueries(f)) {
+      const res = await lookupPrice(q);
+      if (res.error) failed++;
+      for (const p of res.products || []) seen.set(p.id, p);
+    }
+    const ranking = rankProducts([...seen.values()], f);
+    if (ranking.auto) {
+      await choosePc(ranking.auto, true);
+      return;
+    }
+    if (!ranking.ranked.length) {
+      setPcState(failed ? 'error' : 'none');
+      return;
+    }
+    setPcState({ card: ranking.card, ranked: ranking.ranked.slice(0, 25), all: false });
   };
   const applyPcPrice = (usd) => {
     const v = convert(usd, 'USD', getDisplayCurrency());
     if (v != null) set('price')(String(Math.round(v * 100) / 100));
   };
   // Carte choisie (ou « Actualiser ») : ses cotes sont demandées (la recherche ne les donne pas toujours).
-  const choosePc = async (p) => {
+  // auto : choisie d'office par la recherche (signalé sur la fiche, « Ce n'est pas ma carte » pour corriger).
+  const choosePc = async (p, auto = false) => {
     setPcState('busy');
     const res = await lookupPrice(null, p.id);
     const full = res.products?.[0];
@@ -127,7 +146,7 @@ export default function CustomCardScreen() {
       setPcState('error');
       return;
     }
-    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now() });
+    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now(), auto });
     setPcState(null);
     if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
   };
@@ -276,7 +295,7 @@ export default function CustomCardScreen() {
           <View style={styles.pcBox}>
             <View style={styles.pcHead}>
               <Text style={styles.pcTitle}>{t('Cote PriceCharting')}</Text>
-              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
+              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc, form.pc.auto) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
                 {pcState === 'busy' ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="trending-up" size={16} color={colors.accent} />}
                 <Text style={styles.photoBtnText}>{form.pc ? t('Actualiser') : t('Chercher la cote')}</Text>
               </Pressable>
@@ -284,23 +303,45 @@ export default function CustomCardScreen() {
             {!form.name.trim() ? <Text style={styles.hint}>{t('Renseigne au moins le nom de la carte pour chercher sa cote.')}</Text> : null}
             {pcState === 'none' ? <Text style={styles.hint}>{t('Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.')}</Text> : null}
             {pcState === 'error' ? <Text style={styles.hint}>{t('Cote indisponible pour le moment (réseau ou service).')}</Text> : null}
-            {Array.isArray(pcState) ? (
+            {pcState?.ranked ? (
               <>
-                <Text style={styles.hint}>{t('Choisis ta carte exacte (parallèle, numérotation…) :')}</Text>
-                {pcState.map((p) => (
-                  <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.pcName}>{p.name}</Text>
-                      <Text style={styles.hint}>{p.set}</Text>
-                    </View>
-                    {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
-                  </Pressable>
-                ))}
+                {pcState.card && !pcState.all ? (
+                  <>
+                    <Text style={styles.readHint}>{t('Carte trouvée : {0}', { 0: `${pcState.card[0].name.replace(/\s*\[.*?\]\s*/g, ' ')} · ${pcState.card[0].set}` })}</Text>
+                    <Text style={styles.hint}>{t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}</Text>
+                    {pcState.card.map((p) => (
+                      <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pcName}>{p.name.match(/\[(.*?)\]/)?.[1] || t('Base (sans parallèle)')}</Text>
+                          {p.set !== pcState.card[0].set ? <Text style={styles.hint}>{p.set}</Text> : null}
+                        </View>
+                        {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
+                      </Pressable>
+                    ))}
+                    <Pressable onPress={() => setPcState({ ...pcState, all: true })}>
+                      <Text style={styles.readHint}>{t('Ce n’est pas cette carte : voir tous les résultats')}</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.hint}>{t('Choisis ta carte exacte (parallèle, numérotation…), la plus probable en premier :')}</Text>
+                    {pcState.ranked.map((p) => (
+                      <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pcName}>{p.name}</Text>
+                          <Text style={styles.hint}>{p.set}</Text>
+                        </View>
+                        {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
+                      </Pressable>
+                    ))}
+                  </>
+                )}
               </>
             ) : null}
-            {form.pc && !Array.isArray(pcState) ? (
+            {form.pc && !pcState?.ranked ? (
               <>
                 <Text style={styles.pcName}>{form.pc.name}</Text>
+                {form.pc.auto ? <Text style={styles.readHint}>{t('Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.')}</Text> : null}
                 <Text style={styles.hint}>{form.pc.set} · {t('cote du {0}', { 0: new Date(form.pc.at).toLocaleDateString() })}</Text>
                 {[['ungraded', t('Sans grade')], ['grade7', t('Grade 7')], ['grade8', t('Grade 8')], ['grade9', t('Grade 9')], ['grade95', t('Grade 9.5')], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']]
                   .filter(([k]) => form.pc.prices?.[k] != null)
@@ -317,7 +358,7 @@ export default function CustomCardScreen() {
                   <Ionicons name="open-outline" size={14} color={colors.accent} />
                   <Text style={styles.pcCreditText}>{String(form.pc.id).startsWith('s:') ? t('Cotes : SportsCardsPro (PriceCharting)') : t('Cotes : PriceCharting')}</Text>
                 </Pressable>
-                <Pressable onPress={searchPrice} disabled={pcState === 'busy'}>
+                <Pressable onPress={() => searchPrice()} disabled={pcState === 'busy'}>
                   <Text style={styles.readHint}>{t('Ce n’est pas ma carte : chercher à nouveau')}</Text>
                 </Pressable>
               </>

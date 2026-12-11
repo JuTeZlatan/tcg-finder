@@ -635,7 +635,6 @@ export default {
   "Renseigne au moins le nom de la carte pour chercher sa cote.": "请至少填写卡名以查询行情。",
   "Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.": "PriceCharting 上未找到该卡：请检查年份、系列和编号。",
   "Cote indisponible pour le moment (réseau ou service).": "暂时无法获取行情（网络或服务）。",
-  "Choisis ta carte exacte (parallèle, numérotation…) :": "选择你的确切卡片（平行版、编号…）：",
   "cote du {0}": "{0} 的行情",
   "Sans grade": "未评级",
   "Grade 7": "7 级",
@@ -647,4 +646,10 @@ export default {
   "Touche une cote pour en faire le prix estimé.": "点按某个行情即可设为估价。",
   "Cotes : PriceCharting": "行情：PriceCharting",
   "Cotes : SportsCardsPro (PriceCharting)": "行情：SportsCardsPro（PriceCharting）",
+  "Choisis ta carte exacte (parallèle, numérotation…), la plus probable en premier :": "选择你的确切卡片（平行版、编号…），最可能的排在最前：",
+  "Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.": "根据表单找到的卡片：请确认确实是你的卡。",
+  "Carte trouvée : {0}": "找到卡片：{0}",
+  "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "你的是哪个版本？（边框、反光、背面编号…）",
+  "Base (sans parallèle)": "基础版（无平行版）",
+  "Ce n’est pas cette carte : voir tous les résultats": "不是这张卡：查看全部结果",
 };
