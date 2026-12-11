@@ -93,8 +93,9 @@ const asianSetDates = memo(async () => {
 
 // { [id carte TCGdex]: [productId, [[finition, marché, plus bas], …]] }
 // Cartes japonaises : catalogue TCGplayer « Pokemon Japan » ; cartes chinoises : pas de prix TCGplayer.
-// Cartes chinoises : même numérotation que les japonaises → prix et photo de la carte japonaise équivalente.
-const TCGPLAYER_FILE = { fr: 'tcgplayer', en: 'tcgplayer', de: 'tcgplayer', it: 'tcgplayer', es: 'tcgplayer', ja: 'tcgplayer-ja', zh: 'tcgplayer-ja' };
+// Cartes chinoises : même numérotation que les japonaises → prix et photo de la carte japonaise équivalente, gardés par la
+// collecte seulement quand c'est le même Pokémon (pokemon/tcgplayer-zh.json).
+const TCGPLAYER_FILE = { fr: 'tcgplayer', en: 'tcgplayer', de: 'tcgplayer', it: 'tcgplayer', es: 'tcgplayer', ja: 'tcgplayer-ja', zh: 'tcgplayer-zh' };
 // Cartes absentes d'une extension dans une langue chez TCGdex, reprises de la même extension dans une autre langue
 // (pokemon/completions.json, contrôlé chaque jour) : chaque extension est complète.
 const completions = memo(async () => loadData('pokemon/completions.json', async () => ({})).catch(() => ({})));

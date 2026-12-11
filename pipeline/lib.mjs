@@ -755,3 +755,43 @@ export async function restorePrevious(outDir, prefixes) {
   if (done < wanted.length) throw new Error(`${wanted.length - done} fichier(s) de la veille introuvable(s)`);
   return done;
 }
+
+// ---------- Pokémon : espèces citées dans un nom de carte (toutes langues) ----------
+// « Flying Pikachu », « ピカチュウ（デルタ種） », « マチスのピカチュウ », « 皮卡丘 » → { 25 }. Sert à vérifier qu'un produit
+// TCGplayer relié à une carte (par son numéro) montre bien le même Pokémon : jamais l'image ni le prix d'un autre.
+let speciesNames = null;
+export async function pokemonSpecies() {
+  speciesNames ||= (async () => {
+    const csv = await getText('https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon_species_names.csv');
+    const seen = new Set();
+    const list = [];
+    for (const line of csv.split('\n').slice(1)) {
+      const [id, , name] = line.split(',');
+      const n = String(name || '').normalize('NFKC').toLowerCase().trim();
+      const latin = /^[a-z0-9]/.test(n);
+      if (!n || n.length < (latin ? 3 : 2) || seen.has(`${id}|${n}`)) continue;
+      seen.add(`${id}|${n}`);
+      list.push({ id: Number(id), n, latin, re: latin ? new RegExp(`(^|[^a-z])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^a-z])`) : null });
+    }
+    if (list.length < 1000) throw new Error('liste des espèces Pokémon incomplète');
+    return list.sort((a, b) => b.n.length - a.n.length);
+  })();
+  const list = await speciesNames;
+  return (name) => {
+    let s = String(name || '').normalize('NFKC').toLowerCase().replace(/[’']/g, "'");
+    const out = new Set();
+    for (const x of list) {
+      if (x.latin ? !x.re.test(s) : !s.includes(x.n)) continue;
+      out.add(x.id);
+      s = x.latin ? s.replace(x.re, '$1 ') : s.split(x.n).join(' ');
+    }
+    return out;
+  };
+}
+// Deux noms désignent-ils le même Pokémon ? false seulement si les deux en citent un et qu'aucun n'est commun
+// (dresseurs, énergies, noms illisibles : rien à comparer → true).
+export const sameSpecies = (speciesOf, a, b) => {
+  const x = speciesOf(a);
+  const y = speciesOf(b);
+  return !x.size || !y.size || [...x].some((id) => y.has(id));
+};

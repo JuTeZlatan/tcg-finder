@@ -642,7 +642,8 @@ export default {
   "Grade 8": "8 级",
   "Grade 9": "9 级",
   "Grade 9.5": "9.5 级",
-  "Touche une cote pour en faire le prix estimé. Source : PriceCharting.": "点按某个行情即可设为估价。来源：PriceCharting。",
   "Ce n’est pas ma carte : chercher à nouveau": "不是我的卡：重新搜索",
   "Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis (ou la cote PriceCharting choisie). Le bouton « Ventes réussies eBay » de la fiche peut aussi t’aider à estimer le prix.": "Topps 卡按系列归类：信息和价格为你输入的内容（或所选的 PriceCharting 行情）。“eBay 成交记录”按钮也可帮助估价。",
+  "Touche une cote pour en faire le prix estimé.": "点按某个行情即可设为估价。",
+  "Cotes : PriceCharting": "行情：PriceCharting",
 };

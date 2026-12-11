@@ -6,7 +6,7 @@
 // Format : { [id]: [productId, [[finition, marché, plus bas], …]] }
 import {
   getJSON, getText, sleep, writeJSON, similarity, normName, tcgcsvGroups, tcgcsvGroupProducts, productTag, groupImage,
-  versionPrices, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
+  versionPrices, pokemonSpecies, sameSpecies, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
 } from './lib.mjs';
 import { officialImages } from './pokemonOfficial.mjs';
 import { prices as cardPrices, versionsBlock } from '../src/api/pokemonPrices.js';
@@ -17,7 +17,7 @@ const TCGDEX = 'https://api.tcgdex.net/v2';
 const normNum = (s) => String(s).toUpperCase().replace(/^([A-Z]*)0*(\d)/, '$1$2');
 const normCode = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/([a-z])0+(\d)/g, '$1$2');
 
-async function internationalSets() {
+export async function internationalSets() {
   let sets;
   try {
     // Une seule requête GraphQL pour toutes les extensions, réessayée en cas de panne passagère.
@@ -54,7 +54,7 @@ async function internationalSets() {
   return sets.filter((s) => s.serie?.id !== 'tcgp');
 }
 
-async function japaneseSets() {
+export async function japaneseSets() {
   const list = (await getJSON(`${TCGDEX}/ja/sets`)) || [];
   const out = [];
   for (const s of list) {
@@ -65,12 +65,15 @@ async function japaneseSets() {
   return out;
 }
 
-async function catalog(categoryId) {
+// Nom de tous les produits lus (numérotés ou non) : vérification « même Pokémon » des photos reprises.
+const PRODUCT_NAMES = new Map();
+export async function catalog(categoryId) {
   const groups = await tcgcsvGroups(categoryId);
   const byGroup = new Map();
   for (const g of groups) {
     const byNumber = new Map();
     for (const p of await tcgcsvGroupProducts(categoryId, g.groupId)) {
+      PRODUCT_NAMES.set(p.productId, p.name);
       if (!p.number) continue;
       const [n, total] = p.number.split('/');
       const key = normNum(n);
@@ -88,8 +91,12 @@ async function catalog(categoryId) {
 // Total imprimé comparé sans préfixe ni zéros : « SV94 » (Shiny Vault) ↔ 94. Promos : pas de total chez TCGplayer.
 const sameTotal = (p, official) => !official || !p.total || normNum(String(p.total).replace(/^[A-Z]+/i, '')) === normNum(official);
 
-function matchSets(sets, byGroup, { compareNames }) {
+// speciesOf (pokemonSpecies) : chaque carte n'est reliée qu'à un produit du même Pokémon (jamais l'image ni le prix
+// d'un autre : promos Wizards reliées par erreur aux promos Écarlate et Violet, PMCG1 à une extension récente…) ;
+// une extension dont les Pokémon ne concordent pas (plus de 2 cartes et 10 %) est entièrement déliée.
+export function matchSets(sets, byGroup, { compareNames, speciesOf }) {
   const out = {};
+  const rejected = [];
   const groupOfSet = {}; // id TCGdex → groupe TCGplayer (pour le visuel de l'extension)
   let matchedSets = 0;
   let matchedCards = 0;
@@ -123,32 +130,48 @@ function matchSets(sets, byGroup, { compareNames }) {
     const byName = compareNames && matchByName(set, cards, byGroup);
     const nameWins = byName && byName.pairs.length >= cards.length * 0.8 && byName.groupId !== best?.group.groupId;
     if (!best || best.hits < Math.min(5, cards.length * 0.5) || nameWins) {
-      if (byName) {
+      const pairs = byName ? byName.pairs.filter(([c, p]) => sameSpecies(speciesOf, c.name, p.name)) : [];
+      if (pairs.length) {
         matchedSets++;
         groupOfSet[set.id] = byName.groupId;
-        for (const [c, p] of byName.pairs) {
+        for (const [c, p] of pairs) {
           out[c.id] = [p.productId, p.prices.map((x) => [x.subTypeName, x.marketPrice ?? null, x.lowPrice ?? null])];
           matchedCards++;
         }
       }
       continue;
     }
-    matchedSets++;
-    groupOfSet[set.id] = best.group.groupId;
     // Sous-ensembles vendus à part chez TCGplayer : « Crown Zenith: Galarian Gallery », « Hidden Fates: Shiny Vault »…
     const subGroups = [...byGroup.values()].filter(({ group }) => group !== best.group && group.name.startsWith(`${best.group.name}:`));
+    const found = [];
+    let wrong = 0;
     for (const c of cards) {
-      const list = [best, ...subGroups].map((g) => g.byNumber.get(normNum(c.localId)) || []).find((l) => l.length) || [];
-      // Plusieurs produits au même numéro : celui dont le nom ressemble le plus (cartes internationales seulement).
+      const all = [best, ...subGroups].map((g) => g.byNumber.get(normNum(c.localId)) || []).find((l) => l.length) || [];
+      // Même Pokémon seulement ; plusieurs produits au même numéro : celui dont le nom ressemble le plus
+      // (cartes internationales seulement).
+      const list = all.filter((x) => sameSpecies(speciesOf, c.name, x.name));
+      if (all.length && !list.length) {
+        wrong++;
+        rejected.push(`${c.id} ${c.name} ≠ ${all[0].name}`);
+      }
       const p = list.length > 1 && compareNames
         ? list.slice().sort((a, b) => similarity(c.name, b.name) - similarity(c.name, a.name))[0]
         : list[0];
       if (!p || !p.prices.length) continue;
+      found.push([c, p]);
+    }
+    if (wrong > 2 && wrong > cards.length * 0.1) {
+      rejected.push(`extension ${set.id} déliée de « ${best.group.name} » (${wrong} Pokémon différents)`);
+      continue;
+    }
+    matchedSets++;
+    groupOfSet[set.id] = best.group.groupId;
+    for (const [c, p] of found) {
       out[c.id] = [p.productId, p.prices.map((x) => [x.subTypeName, x.marketPrice ?? null, x.lowPrice ?? null])];
       matchedCards++;
     }
   }
-  return { out, groupOfSet, matchedSets, matchedCards, totalCards };
+  return { out, groupOfSet, matchedSets, matchedCards, totalCards, rejected };
 }
 
 // Extension TCGplayer au nom quasi identique (« Celebrations: Classic Collection »), cartes associées par leur nom.
@@ -250,7 +273,16 @@ function matchVersions(sets, byGroup, linked) {
 // (même identifiant TCGdex ; le chinois reprend les codes japonais). Ordre de préférence par langue de cartes.
 // Sortie : { fr: { 'sv08-001': 'https://assets.tcgdex.net/en/sv/sv08/001' }, … } (l'appli ajoute la qualité).
 const FALLBACK_LANGS = { en: ['fr'], fr: ['en'], ja: ['zh'], zh: ['ja', 'en'] };
-async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
+const productOfUrl = (url) => Number(String(url || '').match(/tcgplayer-cdn\.tcgplayer\.com\/product\/(\d+)_/)?.[1]) || null;
+
+async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja, zh, names, speciesOf }) {
+  // Photo TCGplayer d'un autre Pokémon que la carte : refusée (produit inconnu des catalogues : nom non vérifiable → refusée).
+  const sameCard = (card, url) => {
+    const id = productOfUrl(url);
+    if (!id) return true;
+    if (!card) return false;
+    return names.has(id) && sameSpecies(speciesOf, card.name, names.get(id));
+  };
   const frCards = [];
   const shown = new Set(intlSets.map((s) => s.id)); // sans les extensions TCG Pocket, absentes de l'appli
   for (const s of ((await getJSON(`${TCGDEX}/fr/sets`)) || []).filter((x) => shown.has(x.id))) {
@@ -259,8 +291,9 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
     await sleep(40);
   }
   const cardsOf = { en: intlSets.flatMap((s) => s.cards), fr: frCards, ja: jaSets.flatMap((s) => s.cards), zh: zhCards };
+  const cardById = Object.fromEntries(Object.entries(cardsOf).map(([l, cards]) => [l, new Map(cards.map((c) => [c.id, c]))]));
   const imageOf = Object.fromEntries(Object.entries(cardsOf).map(([l, cards]) => [l, new Map(cards.filter((c) => c.image).map((c) => [c.id, c.image]))]));
-  const tcgplayer = { en: intl, fr: intl, ja, zh: ja }; // photos TCGplayer déjà utilisées par l'appli
+  const tcgplayer = { en: intl, fr: intl, ja, zh }; // photos TCGplayer déjà utilisées par l'appli
   const out = {};
   const missing = {};
   for (const [lang, cards] of Object.entries(cardsOf)) {
@@ -268,7 +301,10 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
     missing[lang] = new Set();
     for (const c of cards) {
       if (c.image || tcgplayer[lang][c.id]) continue;
-      const other = FALLBACK_LANGS[lang].map((l) => imageOf[l].get(c.id)).find(Boolean);
+      // (japonais ↔ chinois : même code d'extension, pas toujours la même carte au même numéro → même Pokémon exigé)
+      const other = FALLBACK_LANGS[lang]
+        .filter((l) => imageOf[l].has(c.id) && sameSpecies(speciesOf, c.name, cardById[l].get(c.id)?.name || ''))
+        .map((l) => imageOf[l].get(c.id))[0];
       if (other) out[lang][c.id] = other;
       else missing[lang].add(c.id);
     }
@@ -277,7 +313,8 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
   const previous = (await previousJSON('pokemon/images.json')) || {};
   const zhSets = [...Map.groupBy(zhCards, (c) => c.id.slice(0, c.id.lastIndexOf('-')))].map(([id, cards]) => ({ id, cards }));
   for (const [lang, sets] of [['ja', jaSets], ['zh', zhSets]]) {
-    const found = await officialImages(lang, sets, missing[lang], previous[lang] || {});
+    const known = Object.fromEntries(Object.entries(previous[lang] || {}).filter(([id, url]) => sameCard(cardById[lang].get(id), url)));
+    const found = await officialImages(lang, sets, missing[lang], known);
     Object.assign(out[lang], found);
     for (const id of Object.keys(found)) missing[lang].delete(id);
   }
@@ -288,12 +325,15 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja }) {
   const jaVintage = jaVintageMatcher();
   for (const [lang, ids] of Object.entries(missing)) {
     for (const id of [...ids]) {
+      const card = cardById[lang].get(id);
       let url = previous[lang]?.[id];
+      if (url?.includes('tcgplayer-cdn') && !sameCard(card, url)) url = null;
       if (!url?.includes('tcgplayer-cdn') && asked < 700) {
         asked++;
         const full = await getJSON(`${TCGDEX}/${lang === 'zh' ? 'zh-tw' : lang}/cards/${encodeURIComponent(id)}`).catch(() => null);
         const product = (full?.variants_detailed || []).map((v) => v.thirdParty?.tcgplayer).find(Boolean);
         url = product ? `https://tcgplayer-cdn.tcgplayer.com/product/${product}_400w.jpg` : lang === 'ja' ? await jaVintage(full) : null;
+        if (url && !sameCard(card, url)) url = null;
         await sleep(40);
       }
       if (url?.includes('tcgplayer-cdn')) {
@@ -557,8 +597,10 @@ async function writeHistory(outDir, key, tcgplayer, cardmarket = {}, versions = 
 
 export async function build(outDir) {
   console.log('Pokémon (prix TCGplayer international)…');
+  const speciesOf = await pokemonSpecies();
   const [intlSets, intlCatalog] = [await internationalSets(), await catalog(3)];
-  const intl = matchSets(intlSets, intlCatalog, { compareNames: true });
+  const intl = matchSets(intlSets, intlCatalog, { compareNames: true, speciesOf });
+  console.log(`  pokemon : ${intl.rejected.length} liens écartés (autre Pokémon) : ${intl.rejected.slice(0, 12).join(' ; ')}`);
   await writeJSON(`${outDir}/pokemon/tcgplayer.json`, intl.out);
   console.log(`  pokemon : ${intl.matchedSets} extensions reliées, ${intl.matchedCards}/${intl.totalCards} cartes avec prix TCGplayer`);
   const [cm, fx] = await Promise.all([loadCardmarket(6), getUsdToEur()]);
@@ -573,7 +615,8 @@ export async function build(outDir) {
   console.log('Pokémon (prix TCGplayer japonais)…');
   const jaSets = await japaneseSets();
   const jaCatalog = await catalog(85);
-  const ja = matchSets(jaSets, jaCatalog, { compareNames: false });
+  const ja = matchSets(jaSets, jaCatalog, { compareNames: false, speciesOf });
+  console.log(`  pokemon ja : ${ja.rejected.length} liens écartés (autre Pokémon) : ${ja.rejected.slice(0, 12).join(' ; ')}`);
   await writeJSON(`${outDir}/pokemon/tcgplayer-ja.json`, ja.out);
   await writeHistory(outDir, 'ja', ja.out);
   console.log(`  pokemon ja : ${ja.matchedSets}/${jaSets.length} extensions reliées, ${ja.matchedCards}/${ja.totalCards} cartes avec prix TCGplayer`);
@@ -626,7 +669,21 @@ export async function build(outDir) {
     l, sets.map((s) => s.id).filter((id) => !withheld[l]?.includes(id)),
   ])));
 
-  const { images: fallbacks, missing } = await imageFallbacks({ intlSets, jaSets, zhCards, intl: intl.out, ja: ja.out });
+  // Chinois : mêmes codes que le japonais, mais pas toujours les mêmes cartes aux mêmes numéros → produit japonais
+  // gardé seulement s'il montre le même Pokémon (pokemon/tcgplayer-zh.json, lu par l'appli pour le chinois).
+  const names = PRODUCT_NAMES;
+  const zhOut = {};
+  let zhRejected = 0;
+  for (const c of zhCards) {
+    const entry = ja.out[c.id];
+    if (!entry) continue;
+    if (sameSpecies(speciesOf, c.name, names.get(entry[0]) || '')) zhOut[c.id] = entry;
+    else zhRejected++;
+  }
+  await writeJSON(`${outDir}/pokemon/tcgplayer-zh.json`, zhOut);
+  console.log(`  pokemon zh : ${Object.keys(zhOut).length} cartes avec prix TCGplayer japonais, ${zhRejected} écartées (autre Pokémon)`);
+
+  const { images: fallbacks, missing } = await imageFallbacks({ intlSets, jaSets, zhCards, intl: intl.out, ja: ja.out, zh: zhOut, names, speciesOf });
   await writeJSON(`${outDir}/pokemon/images.json`, fallbacks);
   console.log(`  pokemon : images de remplacement ${Object.entries(fallbacks).map(([l, m]) => `${l} ${Object.keys(m).length}`).join(', ')}`);
   console.log(`  pokemon : encore sans image ${Object.entries(missing).map(([l, m]) => `${l} ${m.size}`).join(', ')}`);

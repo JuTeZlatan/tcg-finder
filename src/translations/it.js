@@ -642,7 +642,8 @@ export default {
   "Grade 8": "Grado 8",
   "Grade 9": "Grado 9",
   "Grade 9.5": "Grado 9.5",
-  "Touche une cote pour en faire le prix estimé. Source : PriceCharting.": "Tocca una quotazione per usarla come prezzo stimato. Fonte: PriceCharting.",
   "Ce n’est pas ma carte : chercher à nouveau": "Non è la mia carta: cerca di nuovo",
   "Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis (ou la cote PriceCharting choisie). Le bouton « Ventes réussies eBay » de la fiche peut aussi t’aider à estimer le prix.": "Carta Topps, ordinata per serie: le informazioni e il prezzo sono quelli che inserisci (o la quotazione PriceCharting scelta). Il pulsante « Vendite eBay » può aiutarti a stimare il prezzo.",
+  "Touche une cote pour en faire le prix estimé.": "Tocca una quotazione per usarla come prezzo stimato.",
+  "Cotes : PriceCharting": "Quotazioni: PriceCharting",
 };
