@@ -10,8 +10,8 @@ const DEFAULTS = {
   avatar: null,
   // Vue d'une extension à l'ouverture : 'simple' (une carte par numéro) ou 'master' (chaque version)
   setView: 'simple',
-  // Site(s) de prix : 'both', 'cardmarket' ou 'tcgplayer' (voir src/lib/prices.js)
-  priceSource: 'both',
+  // Sites de prix retenus, ex. 'cardmarket,tcgplayer' (voir src/lib/prices.js)
+  priceSource: 'cardmarket,tcgplayer',
   // Devise d'affichage des prix : 'EUR', 'USD' ou 'GBP' (voir src/lib/prices.js)
   currency: 'EUR',
   // Scan : son et vibration à chaque carte reconnue, selon sa valeur (src/lib/scanFeedback.js)

@@ -652,4 +652,5 @@ export default {
   "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "Que versão tens? (borda, reflexo, numeração no verso…)",
   "Base (sans parallèle)": "Base (sem paralela)",
   "Ce n’est pas cette carte : voir tous les résultats": "Não é esta carta: ver todos os resultados",
+  "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Toca num site para o adicionar ou remover; com vários sites, o preço é a sua média.",
 };

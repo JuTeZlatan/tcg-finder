@@ -2,6 +2,7 @@
 import { getJSON, memo } from '../api/http';
 import { pricesForFinish } from './finishes';
 import { locale } from './i18n';
+import { canUse } from './premium';
 
 // Taux de change du jour (BCE via Frankfurter). En cas d'échec, taux approximatif.
 export const getUsdToEur = memo(async () => {
@@ -23,18 +24,36 @@ export function toEur(value, currency, usdToEur) {
 export const RECENT_DAYS = 40;
 export const isRecentSet = (date) => !!date && Date.now() - Date.parse(date) < RECENT_DAYS * 86400000;
 
-// Site(s) de prix choisi(s) dans le menu : 'both' (moyenne Cardmarket + TCGplayer), 'cardmarket' ou 'tcgplayer'.
-// Réglage global (src/lib/settings.js le tient à jour) : toute l'appli calcule ses prix avec la même source.
-export const PRICE_SOURCES = { both: 'Les deux', cardmarket: 'Cardmarket', tcgplayer: 'TCGplayer' };
-const SOURCE_NAMES = { cardmarket: 'Cardmarket', tcgplayer: 'TCGplayer' };
-let preferredSource = 'both';
+// Sites de prix retenus, choisis dans le menu (chaque site s'ajoute ou s'enlève ; au moins un reste) :
+// réglage « cardmarket,tcgplayer,pricecharting » (ancien 'both' = Cardmarket + TCGplayer). Réglage global
+// (src/lib/settings.js le tient à jour) : toute l'appli calcule ses prix avec les mêmes sites (moyenne s'il y en a plusieurs).
+export const PRICE_SOURCES = { cardmarket: 'Cardmarket', tcgplayer: 'TCGplayer', pricecharting: 'PriceCharting' };
+export const DEFAULT_SOURCES = 'cardmarket,tcgplayer';
+// Sites réservés aux abonnés : voir src/lib/premium.js.
+export const canUseSource = (key) => canUse(key);
+// Liste des sites d'un réglage, dans l'ordre du menu.
+export const sourceKeys = (source) => {
+  const parts = String(source || '').split(',');
+  const keys = Object.keys(PRICE_SOURCES).filter((k) => parts.includes(k) && canUseSource(k));
+  return keys.length ? keys : DEFAULT_SOURCES.split(',');
+};
+// Ajoute / enlève un site du réglage (le dernier site retenu ne s'enlève pas).
+export const toggleSource = (source, key) => {
+  const keys = sourceKeys(source);
+  const next = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+  return next.length ? Object.keys(PRICE_SOURCES).filter((k) => next.includes(k)).join(',') : keys.join(',');
+};
+export const sourceLabel = (source) => sourceKeys(source).map((k) => PRICE_SOURCES[k]).join(' + ');
+let preferredSource = DEFAULT_SOURCES;
 export const setPreferredSource = (source) => {
-  preferredSource = PRICE_SOURCES[source] ? source : 'both';
+  preferredSource = sourceKeys(source).join(',');
 };
 export const getPreferredSource = () => preferredSource;
-// Blocs de prix à afficher / utiliser selon la source choisie (les autres blocs, ex. eBay, restent affichés).
-export const isShownSource = (p, source = preferredSource) =>
-  source === 'both' || !Object.values(SOURCE_NAMES).includes(p.source) || p.source === SOURCE_NAMES[source];
+// Blocs de prix à afficher / utiliser selon les sites retenus (les autres blocs, ex. eBay, restent affichés).
+export const isShownSource = (p, source = preferredSource) => {
+  const key = Object.keys(PRICE_SOURCES).find((k) => PRICE_SOURCES[k] === p.source);
+  return !key || sourceKeys(source).includes(key);
+};
 
 // `recent` : marge d'erreur élargie (écart toléré ×6 au lieu de ×2,5 avant de signaler des prix divergents).
 // `finish` : version de la carte (foil, reverse…) ; par défaut la version de référence de chaque site.

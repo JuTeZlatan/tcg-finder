@@ -12,7 +12,7 @@ import { useCollection, summarize } from '../lib/collection';
 import { CARD_LANGS, LANG_ENDONYMS, useCardLang } from '../lib/cardLang';
 import { GAME_ICONS } from '../lib/gameIcons';
 import { scanFeedback } from '../lib/scanFeedback';
-import { CURRENCIES, PRICE_SOURCES, formatPrice } from '../lib/prices';
+import { CURRENCIES, PRICE_SOURCES, formatPrice, sourceKeys, toggleSource } from '../lib/prices';
 import { colors, radius } from '../lib/theme';
 import AccountSection, { DataActions } from './AccountSection';
 import { APP_LANGS, plural, t, useI18n } from '../lib/i18n';
@@ -168,15 +168,17 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
                 <Chip
                   key={k}
                   label={t(label)}
-                  active={settings.priceSource === k}
+                  active={sourceKeys(settings.priceSource).includes(k)}
                   onPress={() => {
-                    if (settings.priceSource === k) return;
-                    update({ priceSource: k });
+                    const next = toggleSource(settings.priceSource, k);
+                    if (next === sourceKeys(settings.priceSource).join(',')) return; // dernier site retenu
+                    update({ priceSource: next });
                     if (!refresh) refreshPrices(); // valeur de la collection recalculée avec la nouvelle source
                   }}
                 />
               ))}
             </View>
+            <Text style={styles.sourceHint}>{t('Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.')}</Text>
             <Text style={styles.label}>{t('Devise')}</Text>
             <View style={styles.chipRow}>
               {Object.entries(CURRENCIES).map(([k, label]) => (
@@ -266,6 +268,7 @@ const PANEL_BG = 'rgba(35, 39, 51, 0.94)'; // colors.surfaceAlt
 const ITEM_BG = 'rgba(25, 28, 35, 0.85)'; // colors.surface
 
 const styles = StyleSheet.create({
+  sourceHint: { color: colors.muted, fontSize: 12, marginTop: 6 },
   root: { flex: 1 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
   panel: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: PANEL_BG, borderTopRightRadius: 20, borderBottomRightRadius: 20 },

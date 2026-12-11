@@ -22,6 +22,7 @@ import { useSettings } from '../../lib/settings';
 import { finishLabel, finishesOf, storedFinish } from '../../lib/finishes';
 import { plural, t } from '../../lib/i18n';
 import { scanFeedback } from '../../lib/scanFeedback';
+import { canUse } from '../../lib/premium';
 
 // Fiabilité (voir lib/scan.js) : ≥ 95 % → carte validée ; 90-95 % → deux choix proposés ; en dessous → on continue
 // à lire (chaque image qui relit le même code renforce la fiabilité).
@@ -577,6 +578,12 @@ export default function ScanScreen() {
               <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{label}</Text>
             </Pressable>
           ))}
+          {/* Topps : scan à part (recherche de la photo sur le web, fiche et cote), réservé plus tard aux abonnés. */}
+          {canUse('toppsScan') ? (
+            <Pressable style={styles.modeChip} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
+              <Text style={styles.modeText}>{t('Topps')}</Text>
+            </Pressable>
+          ) : null}
         </View>
         <Text style={styles.hint}>
           {batchMode ? t('Cartes une par une, code en bas bien net.') : t('Carte bien éclairée, code en bas net, puis le bouton.')}

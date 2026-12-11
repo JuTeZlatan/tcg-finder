@@ -652,4 +652,5 @@ export default {
   "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "Which version do you have? (border, shine, numbering on the back…)",
   "Base (sans parallèle)": "Base (no parallel)",
   "Ce n’est pas cette carte : voir tous les résultats": "Not this card: see all results",
+  "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Tap a site to add or remove it; with several sites, the price is their average.",
 };

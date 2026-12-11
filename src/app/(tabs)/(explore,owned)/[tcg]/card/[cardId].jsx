@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { getTcg, dataLang, copyLang } from '../../../../../api';
 import { useAsync } from '../../../../../lib/useAsync';
 import { CARD_LANGS, useGameLang } from '../../../../../lib/cardLang';
-import { PRICE_SOURCES, averagePrice, formatPrice, getUsdToEur, isRecentSet, isShownSource } from '../../../../../lib/prices';
+import { averagePrice, formatPrice, getUsdToEur, isRecentSet, isShownSource, sourceKeys, sourceLabel as sitesLabel } from '../../../../../lib/prices';
 import { useSettings } from '../../../../../lib/settings';
 import { fieldLabel, fieldValue, priceLabel, sourceLabel } from '../../../../../lib/labels';
 import { colors, radius } from '../../../../../lib/theme';
@@ -48,7 +48,8 @@ export default function CardScreen() {
   // Site(s) de prix choisi(s) dans le menu : prix moyen et blocs affichés en dépendent.
   const { priceSource } = useSettings().settings;
   const avg = c && fx.data ? averagePrice(c.prices, fx.data, { recent: isRecentSet(set?.date), finish: chosen, source: priceSource }) : null;
-  const priceTitle = priceSource === 'both' ? t('Prix moyen') : t('Prix {0}', { 0: PRICE_SOURCES[priceSource] });
+  const several = sourceKeys(priceSource).length > 1;
+  const priceTitle = several ? t('Prix moyen') : t('Prix {0}', { 0: sitesLabel(priceSource) });
   // Image en grand (toucher la vignette) : la fiche commence par l'image réduite pour que le prix soit visible d'emblée.
   const [zoom, setZoom] = useState(false);
   const thumbWidth = Math.min((width - 32) * 0.42, 200);
@@ -79,12 +80,12 @@ export default function CardScreen() {
                   {avg ? (
                     <>
                       <Text style={styles.avgValue} adjustsFontSizeToFit numberOfLines={1}>{formatPrice(avg.value, 'EUR')}</Text>
-                      {priceSource === 'both' ? (
+                      {several ? (
                         <Text style={styles.avgSources}>{avg.sources.length > 1 ? t('Moyenne de {sources}', { sources: avg.sources.join(' + ') }) : t('Moyenne de {sources} (une seule source)', { sources: avg.sources.join(' + ') })}</Text>
                       ) : null}
                     </>
                   ) : (
-                    <Text style={styles.avgSources}>{fx.loading ? t('Calcul…') : (priceSource === 'both' ? t('Aucun prix disponible pour cette carte.') : t('Pas de prix {0} pour cette carte.', { 0: PRICE_SOURCES[priceSource] }))}</Text>
+                    <Text style={styles.avgSources}>{fx.loading ? t('Calcul…') : (several ? t('Aucun prix disponible pour cette carte.') : t('Pas de prix {0} pour cette carte.', { 0: sitesLabel(priceSource) }))}</Text>
                   )}
                 </View>
               </View>

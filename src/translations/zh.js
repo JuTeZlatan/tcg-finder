@@ -652,4 +652,5 @@ export default {
   "Quelle version as-tu ? (bordure, reflet, numérotation au dos…)": "你的是哪个版本？（边框、反光、背面编号…）",
   "Base (sans parallèle)": "基础版（无平行版）",
   "Ce n’est pas cette carte : voir tous les résultats": "不是这张卡：查看全部结果",
+  "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "点按网站即可添加或移除；选择多个网站时，价格为它们的平均值。",
 };
