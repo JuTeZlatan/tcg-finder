@@ -2,8 +2,8 @@
 // L'appli envoie la photo d'une carte (JPEG en base64) ; le relais la soumet à Google Cloud Vision (recherche de
 // l'image sur le web, « Web Detection ») avec la clé Google gardée ici en secret (jamais dans l'appli), et renvoie :
 //   { bestGuess: ['2023 topps chrome lionel messi'], entities: [['Lionel Messi', 1.2], …], titles: ['2023 Topps Chrome Lionel Messi #1 Gold Refractor /50', …] }
-// Cote PriceCharting / SportsCardsPro (cartes Topps) : l'appli envoie { price: '2023 Topps Chrome Messi #1' } (recherche :
-// 30 cartes au plus, sport d'abord) ou { priceId: '123' | 's:123' } (cotes d'une carte) ; le relais interroge l'API PriceCharting avec le jeton gardé ici en
+// Cote PriceCharting / SportsCardsPro (cartes Topps) : l'appli envoie { price: '2023 Topps Chrome Messi #1', sites: ['s'] }
+// (recherche sur SportsCardsPro « s », PriceCharting « p » ou les deux ; cartes seulement) ou { priceId: '123' | 's:123' } (cotes d'une carte) ; le relais interroge l'API PriceCharting avec le jeton gardé ici en
 // secret et renvoie { products: [{ id, name, set, prices: { ungraded, grade7, grade8, grade9, grade95, psa10, bgs10,
 // cgc10, sgc10 } en dollars (null si absente), sales }] }. Réponses gardées 24 h en cache (cotes mises à jour une fois
 // par jour, API limitée à une requête par seconde).
@@ -34,22 +34,59 @@ const CARD_SET = /cards|topps|bowman|panini|upper deck|fleer|donruss|garbage pai
 const NOT_CARD = /lego|funko|amiibo|skylanders|infinity|comic|coin|figure/i;
 const isCard = (p) => CARD_SET.test(p.set) && !NOT_CARD.test(p.set);
 
+// File d'attente : l'API accepte une requête par seconde. Les appels de ce relais passent un par un, espacés d'au
+// moins 1,1 s ; une même recherche demandée par plusieurs utilisateurs à la fois n'est faite qu'une fois (les autres
+// attendent sa réponse) ; refus « trop de requêtes », panne passagère ou coupure réseau → nouvel essai après une
+// attente croissante, jusqu'à ~40 s, plutôt qu'un échec. Les erreurs ne sont jamais gardées en cache.
+const GAP = 1100;
+const RETRY_WAITS = [1500, 3000, 5000, 8000, 10000, 12000];
+let lastCall = 0;
+let queue = Promise.resolve();
+const inflight = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const inTurn = (fn) => {
+  const run = queue.then(async () => {
+    const wait = lastCall + GAP - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+    return fn();
+  });
+  queue = run.catch(() => {});
+  return run;
+};
+async function callApi(site, path, env) {
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    let out = null;
+    try {
+      res = await inTurn(() => fetch(`${SITES[site]}/api/${path}&t=${encodeURIComponent(env.PRICECHARTING_TOKEN)}`, { signal: AbortSignal.timeout(15000) }));
+      out = await res.json().catch(() => null);
+    } catch {
+      res = null; // coupure réseau
+    }
+    if (res?.ok && out?.status === 'success') return { out };
+    const message = out?.['error-message'] || (res ? `HTTP ${res.status}` : 'réseau');
+    const passing = !res || res.status === 429 || res.status >= 500 || /limit|too many|rate|busy|try again/i.test(message);
+    if (!passing || attempt >= RETRY_WAITS.length) return { error: message };
+    await sleep(RETRY_WAITS[attempt]);
+  }
+}
 async function askSite(site, path, env, ctx) {
   const cacheKey = new Request(`https://cache.tcg-finder/${site}/${path}`);
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached.json();
-  const res = await fetch(`${SITES[site]}/api/${path}&t=${encodeURIComponent(env.PRICECHARTING_TOKEN)}`);
-  let out;
-  try {
-    out = await res.json();
-  } catch {
-    return { error: `HTTP ${res.status}` };
+  const key = `${site}/${path}`;
+  if (!inflight.has(key)) {
+    inflight.set(key, (async () => {
+      const { out, error } = await callApi(site, path, env);
+      if (error) return { error };
+      const data = { products: path.startsWith('product?') ? [toProduct(out)] : (out.products || []).map(toProduct) };
+      data.products.forEach((x) => { x.id = site === 's' ? `s:${x.id}` : x.id; });
+      ctx?.waitUntil?.(caches.default.put(cacheKey, Response.json(data, { headers: { 'cache-control': 'public, max-age=86400' } })));
+      return data;
+    })().finally(() => inflight.delete(key)));
   }
-  if (!res.ok || out.status !== 'success') return { error: out['error-message'] || `HTTP ${res.status}` };
-  const data = { products: path.startsWith('product?') ? [toProduct(out)] : (out.products || []).map(toProduct) };
-  data.products.forEach((x) => { x.id = site === 's' ? `s:${x.id}` : x.id; });
-  ctx?.waitUntil?.(caches.default.put(cacheKey, Response.json(data, { headers: { 'cache-control': 'public, max-age=86400' } })));
-  return data;
+  return inflight.get(key);
 }
 
 async function priceCharting(body, env, ctx) {
@@ -64,8 +101,13 @@ async function priceCharting(body, env, ctx) {
   const query = typeof body.price === 'string' ? body.price.trim().toLowerCase() : '';
   if (query.length < 3 || query.length > 200) return new Response('recherche invalide', { status: 400 });
   const path = `products?q=${encodeURIComponent(query)}`;
-  const [sports, other] = await Promise.all([askSite('s', path, env, ctx), askSite('p', path, env, ctx)]);
-  if (sports.error && other.error) return new Response(`PriceCharting : ${other.error}`, { status: 502 });
+  // sites : ['s'] (cartes de sport), ['p'] (Star Wars, Marvel, Disney…) ou les deux (par défaut).
+  const sites = Array.isArray(body.sites) && body.sites.length ? body.sites.filter((x) => x in SITES) : ['s', 'p'];
+  const skipped = { error: 'non demandé' };
+  const [sports, other] = await Promise.all(['s', 'p'].map((x) => (sites.includes(x) ? askSite(x, path, env, ctx) : skipped)));
+  // Un site demandé en échec → échec de toute la recherche (des résultats incomplets pourraient tromper le choix).
+  const failed = [sports, other].find((r, i) => r !== skipped && r.error && sites.includes(['s', 'p'][i]));
+  if (failed) return new Response(`PriceCharting : ${failed.error}`, { status: 502 });
   const products = [...(sports.products || []), ...(other.products || [])].filter(isCard);
   return Response.json({ products, sources: { sportscardspro: sports.error || 'ok', pricecharting: other.error || 'ok' } });
 }

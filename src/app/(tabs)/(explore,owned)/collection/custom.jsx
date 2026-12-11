@@ -19,6 +19,8 @@ import { readCard } from '../../../../lib/scanImage';
 
 // Cote PriceCharting : réservée aux cartes Topps (et plus tard aux abonnés).
 const priceEnabled = priceService && canUse('pricecharting');
+// Catégories rangées sur PriceCharting ; les autres (sports) sur SportsCardsPro.
+const NON_SPORT = ['Marvel', 'Star Wars', 'Disney', 'Garbage Pail Kids'];
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {
@@ -116,22 +118,32 @@ export default function CustomCardScreen() {
   // réunis puis classés d'après la fiche (src/lib/pcMatch.js).
   // pcState : null | 'busy' | 'none' | 'error' | { card: versions de la carte identifiée | null, ranked: autres }
   const [pcState, setPcState] = useState(null);
+  // Appels réduits sans rien perdre : le site qui correspond à la catégorie d'abord (sport → SportsCardsPro,
+  // Star Wars, Marvel, Disney, Garbage Pail Kids → PriceCharting) ; l'autre seulement si la carte n'y est pas
+  // identifiée (catégorie absente ou erronée). Une recherche en échec → aucun choix sur des résultats incomplets.
   const searchPrice = async (f = form) => {
     setPcState('busy');
     const seen = new Map();
-    let failed = 0;
-    for (const q of pcQueries(f)) {
-      const res = await lookupPrice(q);
-      if (res.error) failed++;
-      for (const p of res.products || []) seen.set(p.id, p);
+    const order = NON_SPORT.includes(f.category) ? [['p'], ['s']] : SPORTS.includes(f.category) && f.category !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
+    let ranking = null;
+    for (const sites of order) {
+      for (const q of pcQueries(f)) {
+        const res = await lookupPrice(q, null, sites);
+        if (res.error) {
+          setPcState('error');
+          return;
+        }
+        for (const p of res.products || []) seen.set(p.id, p);
+      }
+      ranking = rankProducts([...seen.values()], f);
+      if (ranking.card) break;
     }
-    const ranking = rankProducts([...seen.values()], f);
     if (ranking.auto) {
       await choosePc(ranking.auto, true);
       return;
     }
     if (!ranking.ranked.length) {
-      setPcState(failed ? 'error' : 'none');
+      setPcState('none');
       return;
     }
     setPcState({ card: ranking.card, ranked: ranking.ranked.slice(0, 25), all: false });
@@ -140,12 +152,14 @@ export default function CustomCardScreen() {
     const v = convert(usd, 'USD', getDisplayCurrency());
     if (v != null) set('price')(String(Math.round(v * 100) / 100));
   };
-  // Carte choisie (ou « Actualiser ») : ses cotes sont demandées (la recherche ne les donne pas toujours).
-  // auto : choisie d'office par la recherche (signalé sur la fiche, « Ce n'est pas ma carte » pour corriger).
-  const choosePc = async (p, auto = false) => {
-    setPcState('busy');
-    const res = await lookupPrice(null, p.id);
-    const full = res.products?.[0];
+  // Carte choisie : ses cotes viennent de la recherche (mêmes cotes du jour, aucun appel de plus) ; « Actualiser »
+  // (refresh) les redemande. auto : choisie d'office par la recherche (signalé sur la fiche, « Ce n'est pas ma carte »).
+  const choosePc = async (p, auto = false, refresh = false) => {
+    let full = !refresh && p.prices && Object.values(p.prices).some((v) => v != null) ? p : null;
+    if (!full) {
+      setPcState('busy');
+      full = (await lookupPrice(null, p.id)).products?.[0];
+    }
     if (!full) {
       setPcState('error');
       return;
@@ -301,7 +315,7 @@ export default function CustomCardScreen() {
           <View style={styles.pcBox}>
             <View style={styles.pcHead}>
               <Text style={styles.pcTitle}>{t('Cote PriceCharting')}</Text>
-              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc, form.pc.auto) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
+              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc, form.pc.auto, true) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
                 {pcState === 'busy' ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="trending-up" size={16} color={colors.accent} />}
                 <Text style={styles.photoBtnText}>{form.pc ? t('Actualiser') : t('Chercher la cote')}</Text>
               </Pressable>

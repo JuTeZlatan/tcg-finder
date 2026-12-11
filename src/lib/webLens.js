@@ -37,23 +37,31 @@ export async function lookupWeb(uri) {
 // → { products: [{ id, name, set, prices: { ungraded, grade9, psa10… en dollars ou null }, sales }] },
 // { error } si le relais ne répond pas (pas de réseau, jeton absent…).
 export const priceEnabled = !!LENS_URL;
-export async function lookupPrice(query, id = null) {
+// sites : ['s'] SportsCardsPro (sport), ['p'] PriceCharting (Star Wars, Marvel…), par défaut les deux.
+// En cas d'affluence le relais met les demandes en file d'attente (jusqu'à ~1 min) : délai long, puis un nouvel essai.
+const PRICE_TIMEOUT = 90000;
+export async function lookupPrice(query, id = null, sites = null) {
   if (!LENS_URL || (!id && !query?.trim())) return { error: true };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
-  try {
-    const res = await fetch(LENS_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(id ? { priceId: String(id) } : { price: query.trim() }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) return { error: true };
-    const out = await res.json();
-    return { products: Array.isArray(out.products) ? out.products : [] };
-  } catch {
-    return { error: true };
-  } finally {
-    clearTimeout(timer);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PRICE_TIMEOUT);
+    try {
+      const res = await fetch(LENS_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(id ? { priceId: String(id) } : { price: query.trim(), ...(sites ? { sites } : {}) }),
+        signal: ctrl.signal,
+      });
+      if (res.ok) {
+        const out = await res.json();
+        return { products: Array.isArray(out.products) ? out.products : [] };
+      }
+      if (res.status < 500) return { error: true }; // demande refusée : inutile de réessayer
+    } catch {
+      // réseau : nouvel essai
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return { error: true };
 }
