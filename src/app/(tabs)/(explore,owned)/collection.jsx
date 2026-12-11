@@ -75,7 +75,7 @@ export default function CollectionScreen() {
           <Ionicons name="notifications-outline" size={18} color={colors.accent} />
           <Text style={styles.ctaSecondaryText}>{t('Mes alertes de prix ({n})', { n: alertCount })}</Text>
         </Pressable>
-        <Pressable style={styles.ctaSecondary} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
+        <Pressable style={styles.ctaSecondary} onPress={() => router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } })}>
           <Ionicons name="scan-outline" size={18} color={colors.accent} />
           <Text style={styles.ctaSecondaryText}>{t('Scanner une carte Topps')}</Text>
         </Pressable>
@@ -189,7 +189,7 @@ export default function CollectionScreen() {
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>
-      <Pressable style={styles.allButton} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
+      <Pressable style={styles.allButton} onPress={() => router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } })}>
         <Ionicons name="scan-outline" size={18} color={colors.accent} />
         <View style={{ flex: 1 }}>
           <Text style={styles.allButtonText}>{t('Scanner une carte Topps')}</Text>

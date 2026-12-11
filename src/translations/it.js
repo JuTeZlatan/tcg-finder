@@ -653,4 +653,6 @@ export default {
   "Base (sans parallèle)": "Base (senza parallela)",
   "Ce n’est pas cette carte : voir tous les résultats": "Non è questa carta: vedi tutti i risultati",
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Tocca un sito per aggiungerlo o toglierlo; con più siti, il prezzo è la loro media.",
+  "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Carta Topps intera nello schermo, ben illuminata, poi il pulsante.",
+  "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "Nessuna carta individuata: mostrala intera nello schermo e riprova.",
 };

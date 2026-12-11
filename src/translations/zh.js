@@ -653,4 +653,6 @@ export default {
   "Base (sans parallèle)": "基础版（无平行版）",
   "Ce n’est pas cette carte : voir tous les résultats": "不是这张卡：查看全部结果",
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "点按网站即可添加或移除；选择多个网站时，价格为它们的平均值。",
+  "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Topps 卡片完整入镜、光线充足，然后按按钮。",
+  "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "未检测到卡片：请让整张卡片出现在屏幕中，然后重试。",
 };

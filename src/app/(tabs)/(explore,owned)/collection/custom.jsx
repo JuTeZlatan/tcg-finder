@@ -1,7 +1,7 @@
 // Ajout / modification d'une carte Topps (sport, Marvel, Star Wars…, ex-« Autres ») : pas de catalogue, la fiche est pré-remplie
 // d'après le texte lu par le scan (src/lib/topps.js) puis complétée ou corrigée à la main.
 import { useEffect, useRef, useState } from 'react';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -124,7 +124,7 @@ export default function CustomCardScreen() {
   const searchPrice = async (f = form) => {
     setPcState('busy');
     const seen = new Map();
-    const order = NON_SPORT.includes(f.category) ? [['p'], ['s']] : SPORTS.includes(f.category) && f.category !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
+    const order = NON_SPORT.includes(f.sport) ? [['p'], ['s']] : SPORTS.includes(f.sport) && f.sport !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
     let ranking = null;
     for (const sites of order) {
       for (const q of pcQueries(f)) {
@@ -171,21 +171,26 @@ export default function CustomCardScreen() {
     if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
   };
 
-  const scanCard = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return;
-    const res = await ImagePicker.launchCameraAsync({ quality: 0.8, allowsEditing: true, aspect: [63, 88] });
-    if (res.canceled) return;
-    set('image')(res.assets[0].uri);
-    await recognize(res.assets[0]);
+  // Scan Topps : c'est l'onglet « Topps » du scanner (même caméra que les jeux) ; la fiche s'ouvre ensuite.
+  // On passe d'abord au scanner, puis cette fiche vide est refermée en arrière-plan (rien ne reste ouvert dessous).
+  const navigation = useNavigation();
+  const [leaving, setLeaving] = useState(false);
+  const toScanner = (action) => {
+    setLeaving(true);
+    router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } });
+    setTimeout(() => (action ? navigation.dispatch(action) : navigation.goBack()), 50);
   };
-  // Ouverte par « Scanner une carte Topps » : l'appareil photo s'ouvre tout de suite.
-  const autoScan = useRef(params.scan === '1' && !existing);
+  const scanCard = () => toScanner();
+  // Ouverte par le scanner (onglet Topps) avec la photo prise : reconnaissance lancée tout de suite.
+  const autoRecognize = useRef(params.recognize === '1' && !!params.photo && !existing);
   useEffect(() => {
-    if (!autoScan.current) return;
-    autoScan.current = false;
-    scanCard();
+    if (!autoRecognize.current) return;
+    autoRecognize.current = false;
+    recognize({ uri: params.photo });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ouverte depuis le scanner : en la quittant (retour, enregistrement, retrait), on revient au scanner, prêt
+  // pour la carte suivante ; la fiche est d'abord retirée de « Ma collection » (rien ne reste ouvert dessous).
+  usePreventRemove(params.from === 'scan' && !leaving, ({ data }) => toScanner(data.action));
 
   const pickPhoto = async (camera) => {
     if (camera) {

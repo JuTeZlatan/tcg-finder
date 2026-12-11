@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { router, useIsFocused, useNavigation } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -186,16 +186,30 @@ export default function ScanScreen() {
   const langRef = useRef(cardLang);
   useEffect(() => { langRef.current = cardLang; }, [cardLang]);
   // Scan en rafale : chaque carte lue rejoint une liste, vérifiée puis ajoutée d'un coup.
-  const [mode, setMode] = useState('single'); // single | batch
-  // Glisser le doigt sur l'écran de scan : vers la gauche → rafale, vers la droite → une carte (comme les onglets
-  // en haut). Seulement un geste nettement horizontal : les touchers des boutons ne sont pas gênés.
+  // Topps : même caméra, même déclencheur ; la photo de la carte ouvre ensuite sa fiche Topps, remplie d'après la
+  // recherche de la photo sur le web (scan à part des jeux, réservé plus tard aux abonnés : src/lib/premium.js).
+  const [mode, setMode] = useState('single'); // single | batch | topps
+  const MODES = canUse('toppsScan') ? ['single', 'batch', 'topps'] : ['single', 'batch'];
+  // Ouvert sur le mode Topps (« Scanner une carte Topps » de la collection).
+  const { mode: modeParam, at: modeAt } = useLocalSearchParams();
+  const [seenModeAt, setSeenModeAt] = useState(null);
+  if (modeAt !== seenModeAt) {
+    setSeenModeAt(modeAt);
+    if (modeParam === 'topps' && canUse('toppsScan')) setMode('topps');
+  }
+  // Glisser le doigt sur l'écran de scan : vers la gauche → onglet suivant, vers la droite → précédent (comme les
+  // onglets en haut). Seulement un geste nettement horizontal : les touchers des boutons ne sont pas gênés.
   const idle = state.step === 'camera'; // pas pendant une lecture
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => idle && Math.abs(g.dx) > 24 && Math.abs(g.dx) > 2 * Math.abs(g.dy),
     onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) >= 60) setMode(g.dx < 0 ? 'batch' : 'single');
+      if (Math.abs(g.dx) < 60) return;
+      setMode((m) => {
+        const i = MODES.indexOf(m) + (g.dx < 0 ? 1 : -1);
+        return MODES[Math.max(0, Math.min(MODES.length - 1, i))];
+      });
     },
-  }), [idle]);
+  }), [idle]); // eslint-disable-line react-hooks/exhaustive-deps
   const [batch, setBatch] = useState([]);
   // Modification d'une carte de la rafale (version choisie sous le bandeau ou dans la liste).
   const patchRow = useCallback((key, p) => setBatch((b) => b.map((r) => (r.key === key ? { ...r, ...p } : r))), []);
@@ -242,6 +256,39 @@ export default function ScanScreen() {
     const r = await readCardQuick(photo, layout.current.view, layout.current.frame);
     discard(photo.uri);
     return { ...r, fp: null };
+  };
+
+  // Mode Topps : photo de la carte (recadrée sur elle avec la caméra en direct), texte lu dessus, puis sa fiche Topps
+  // s'ouvre et se remplit (recherche de la photo sur le web, cote). Aucune lecture des jeux de cartes ici.
+  const [toppsMiss, setToppsMiss] = useState(false);
+  const scanTopps = async () => {
+    if (!ready || (!LIVE && !camera.current)) return;
+    setToppsMiss(false);
+    setState({ step: 'analyzing' });
+    let uri = null;
+    let text = '';
+    try {
+      if (LIVE) {
+        // Quelques images pour que la carte soit repérée, puis sa photo recadrée.
+        for (let i = 0; i < 6 && !uri; i++) {
+          const frame = await nextFrame(true);
+          if (frame?.text && frame.text.length > text.length) text = frame.text;
+          if (frame?.card) uri = await scanner.current?.capture?.().catch(() => null);
+        }
+      } else {
+        const photo = await camera.current.takePictureAsync({ quality: 0.9, shutterSound: false });
+        text = await readCard(photo, layout.current.view, layout.current.frame).catch(() => '');
+        uri = photo.uri;
+      }
+    } catch {
+      uri = null;
+    }
+    setState({ step: 'camera' });
+    if (!uri) {
+      setToppsMiss(true);
+      return;
+    }
+    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: uri, text, recognize: '1', from: 'scan' } });
   };
 
   // Mode une carte : au toucher du déclencheur, photos successives jusqu'à un résultat sûr, puis résultat détaillé.
@@ -573,20 +620,14 @@ export default function ScanScreen() {
           </Pressable>
         ) : null}
         <View style={styles.modeRow}>
-          {[['single', t('Une carte')], ['batch', t('En rafale')]].map(([k, label]) => (
-            <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => setMode(k)}>
-              <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{label}</Text>
+          {MODES.map((k) => (
+            <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => { setMode(k); setToppsMiss(false); }}>
+              <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Topps') }[k]}</Text>
             </Pressable>
           ))}
-          {/* Topps : scan à part (recherche de la photo sur le web, fiche et cote), réservé plus tard aux abonnés. */}
-          {canUse('toppsScan') ? (
-            <Pressable style={styles.modeChip} onPress={() => router.push({ pathname: '/collection/custom', params: { scan: '1' } })}>
-              <Text style={styles.modeText}>{t('Topps')}</Text>
-            </Pressable>
-          ) : null}
         </View>
         <Text style={styles.hint}>
-          {batchMode ? t('Cartes une par une, code en bas bien net.') : t('Carte bien éclairée, code en bas net, puis le bouton.')}
+          {batchMode ? t('Cartes une par une, code en bas bien net.') : mode === 'topps' ? t('Carte Topps entière dans l’écran, bien éclairée, puis le bouton.') : t('Carte bien éclairée, code en bas net, puis le bouton.')}
         </Text>
         {/* Cadre de visée seulement sans caméra en direct (la photo est recadrée dessus) ; avec la caméra en direct, la
             carte est repérée seule et l'espace libre laisse la place au bandeau et aux boutons, même sur petit écran. */}
@@ -611,7 +652,7 @@ export default function ScanScreen() {
               <Pressable style={styles.sideBtn} onPress={() => setTorch((tg) => !tg)}>
                 <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
               </Pressable>
-              <Pressable style={[styles.shutter, (!ready || state.step === 'analyzing') && { opacity: 0.5 }]} onPress={scan} disabled={!ready || state.step === 'analyzing'}>
+              <Pressable style={[styles.shutter, (!ready || state.step === 'analyzing') && { opacity: 0.5 }]} onPress={mode === 'topps' ? scanTopps : scan} disabled={!ready || state.step === 'analyzing'}>
                 {state.step === 'analyzing' ? <ActivityIndicator color="#1A1A1A" /> : <Ionicons name="scan" size={34} color="#1A1A1A" />}
               </Pressable>
               {/* espace vide pour centrer le déclencheur */}
@@ -619,6 +660,7 @@ export default function ScanScreen() {
             </View>
           )}
           {state.step === 'analyzing' ? <Text style={styles.analyzing}>{t('Lecture de la carte…')}</Text> : null}
+          {mode === 'topps' && toppsMiss && state.step !== 'analyzing' ? <Text style={[styles.hint, { alignSelf: 'center' }]}>{t('Aucune carte repérée : présente-la en entier dans l’écran et réessaie.')}</Text> : null}
           {batchMode ? (
             <Text style={[styles.hint, { alignSelf: 'center' }]}>
               {look === 'added' ? t('Carte ajoutée ✓ — présente la suivante') : look === 'card' ? t('Carte détectée, lecture du code…') : t('En attente d’une carte dans le cadre…')}
