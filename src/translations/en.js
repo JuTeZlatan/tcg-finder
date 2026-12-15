@@ -662,4 +662,13 @@ export default {
   "Passer": "Skip",
   "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Looking up the card: text from front and back, then web photo search…",
   "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Looking up the card in the price catalog: series, year, number, then versions…",
+  "Vérification de la fiche au catalogue…": "Checking the card against the catalog…",
+  "Carte vérifiée : elle existe bien au catalogue ({0}).": "Card verified: it exists in the catalog ({0}).",
+  "Aucune carte de ce nom au catalogue : vérifie le nom.": "No card with this name in the catalog: check the name.",
+  "Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.": "This card does not exist as is in the catalog: fix the fields in red, then check again.",
+  "Vérifier la fiche": "Check the card",
+  "ex. 12/99 — vide si non numérotée": "e.g. 12/99 — empty if not numbered",
+  "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Several cards match this information: tap yours in the price list below.",
+  "Plusieurs cartes correspondent : laquelle est la tienne ?": "Several cards match: which one is yours?",
+  "{0} versions": "{0} versions",
 };

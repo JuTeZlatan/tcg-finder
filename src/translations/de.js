@@ -662,4 +662,13 @@ export default {
   "Passer": "Überspringen",
   "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Kartensuche: Text von Vorder- und Rückseite, dann Fotosuche im Web…",
   "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Suche der Karte im Preiskatalog: Serie, Jahr, Nummer, dann Versionen…",
+  "Vérification de la fiche au catalogue…": "Karte wird im Katalog geprüft…",
+  "Carte vérifiée : elle existe bien au catalogue ({0}).": "Karte geprüft: Sie existiert im Katalog ({0}).",
+  "Aucune carte de ce nom au catalogue : vérifie le nom.": "Keine Karte mit diesem Namen im Katalog: Namen prüfen.",
+  "Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.": "Diese Karte existiert so nicht im Katalog: rote Felder korrigieren, dann erneut prüfen.",
+  "Vérifier la fiche": "Karte prüfen",
+  "ex. 12/99 — vide si non numérotée": "z. B. 12/99 — leer, wenn nicht nummeriert",
+  "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Mehrere Karten passen zu diesen Angaben: tippe unten in der Preisliste auf deine.",
+  "Plusieurs cartes correspondent : laquelle est la tienne ?": "Mehrere Karten passen: Welche ist deine?",
+  "{0} versions": "{0} Versionen",
 };

@@ -662,4 +662,13 @@ export default {
   "Passer": "跳过",
   "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "正在查找卡片：读取正反面文字，然后在网上搜索图片…",
   "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "正在价格目录中查找卡片：系列、年份、编号，然后是版本…",
+  "Vérification de la fiche au catalogue…": "正在目录中核对卡片…",
+  "Carte vérifiée : elle existe bien au catalogue ({0}).": "卡片已核实：目录中确有此卡（{0}）。",
+  "Aucune carte de ce nom au catalogue : vérifie le nom.": "目录中没有此名称的卡片：请检查名称。",
+  "Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.": "目录中没有完全相同的卡片：请修改红色字段，然后重新核对。",
+  "Vérifier la fiche": "核对卡片",
+  "ex. 12/99 — vide si non numérotée": "例如 12/99 — 无编号则留空",
+  "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "有多张卡片符合这些信息：请在下方价格列表中点选你的卡片。",
+  "Plusieurs cartes correspondent : laquelle est la tienne ?": "有多张卡片符合：哪一张是你的？",
+  "{0} versions": "{0} 个版本",
 };

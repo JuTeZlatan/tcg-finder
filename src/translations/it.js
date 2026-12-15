@@ -662,4 +662,13 @@ export default {
   "Passer": "Salta",
   "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Ricerca della carta: testo del fronte e del retro, poi la foto sul web…",
   "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Ricerca della carta nel catalogo delle quotazioni: serie, anno, numero poi versioni…",
+  "Vérification de la fiche au catalogue…": "Verifica della scheda nel catalogo…",
+  "Carte vérifiée : elle existe bien au catalogue ({0}).": "Carta verificata: esiste nel catalogo ({0}).",
+  "Aucune carte de ce nom au catalogue : vérifie le nom.": "Nessuna carta con questo nome nel catalogo: controlla il nome.",
+  "Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.": "Questa carta non esiste così nel catalogo: correggi i campi in rosso, poi verifica di nuovo.",
+  "Vérifier la fiche": "Verifica la scheda",
+  "ex. 12/99 — vide si non numérotée": "es. 12/99 — vuoto se non numerata",
+  "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Più carte corrispondono a questi dati: tocca la tua nell’elenco delle quotazioni, più in basso.",
+  "Plusieurs cartes correspondent : laquelle est la tienne ?": "Più carte corrispondono: qual è la tua?",
+  "{0} versions": "{0} versioni",
 };

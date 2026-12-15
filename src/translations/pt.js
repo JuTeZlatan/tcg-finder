@@ -662,4 +662,13 @@ export default {
   "Passer": "Saltar",
   "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "A procurar a carta: texto da frente e do verso, depois a foto na web…",
   "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "A procurar a carta no catálogo de cotações: série, ano, número e depois versões…",
+  "Vérification de la fiche au catalogue…": "A verificar a ficha no catálogo…",
+  "Carte vérifiée : elle existe bien au catalogue ({0}).": "Carta verificada: existe no catálogo ({0}).",
+  "Aucune carte de ce nom au catalogue : vérifie le nom.": "Nenhuma carta com este nome no catálogo: verifica o nome.",
+  "Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.": "Esta carta não existe assim no catálogo: corrige os campos a vermelho e verifica de novo.",
+  "Vérifier la fiche": "Verificar a ficha",
+  "ex. 12/99 — vide si non numérotée": "ex. 12/99 — vazio se não numerada",
+  "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Várias cartas correspondem a estes dados: toca na tua na lista de cotações, mais abaixo.",
+  "Plusieurs cartes correspondent : laquelle est la tienne ?": "Várias cartas correspondem: qual é a tua?",
+  "{0} versions": "{0} versões",
 };

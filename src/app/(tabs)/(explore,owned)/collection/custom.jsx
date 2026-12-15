@@ -86,30 +86,43 @@ export default function CustomCardScreen() {
     image: existing?.image ?? params.photo ?? null,
     pc: c.pc ?? null,
   });
-  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k) => (v) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    // Champ vérifié modifié à la main : la vérification est à refaire.
+    if (CHECKED[k]) setCheck(null);
+  };
 
   // Scan Topps (séparé du scanner des jeux) : photo de la carte, texte lu dessus et, si le relais « à la Google Lens »
   // est configuré (réservé à Topps, payant à l'usage), recherche de la photo sur le web. Les champs encore vides sont
   // remplis (ce qui est déjà saisi est gardé). « Reconnaître la carte » refait la recherche sur la photo choisie.
   const [lens, setLens] = useState(null); // null | 'busy' | 'done' | 'none'
-  const recognize = async (photo = { uri: form.image }) => {
+  // Au plus vite : le texte déjà lu par le scanner n'est pas relu ; la recherche au catalogue part tout de suite
+  // avec ce texte, en même temps que la recherche de la photo sur le web ; elle n'est refaite que si le web apporte
+  // un nom ou un numéro qui change la recherche et que la carte n'a pas été identifiée.
+  const recognize = async (photo = { uri: form.image }, fromScan = false) => {
     if (!photo?.uri) return;
     setLens('busy');
-    const text = await readCard(photo, null, null).catch(() => '');
-    const web = lensEnabled ? await lookupWeb(photo.uri) : null;
-    const found = parseToppsWeb(web, [params.text || '', text].join('\n'), params.back || '');
+    const webAsk = lensEnabled ? lookupWeb(photo.uri) : Promise.resolve(null);
+    const text = fromScan && params.text ? params.text : await readCard(photo, null, null).catch(() => '');
+    const ocrText = [params.text || '', text].join('\n');
+    const fill = (f, found) => {
+      const next = { ...f };
+      for (const k of ['name', 'sport', 'team', 'series', 'year', 'number', 'parallel', 'serial']) if (!String(f[k] ?? '').trim() && found[k]) next[k] = found[k];
+      for (const k of ['rookie', 'auto', 'relic']) next[k] = f[k] || found[k];
+      return next;
+    };
+    const first = fill(form, parseToppsWeb(null, ocrText, params.back || ''));
+    const early = priceEnabled && first.name?.trim() && !form.pc ? searchPrice(first) : null;
+    const found = parseToppsWeb(await webAsk, ocrText, params.back || '');
     const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
-    if (!any) {
-      setLens('none');
-      return;
-    }
-    const next = { ...form };
-    for (const k of ['name', 'sport', 'team', 'series', 'year', 'number', 'parallel', 'serial']) if (!String(form[k] ?? '').trim() && found[k]) next[k] = found[k];
-    for (const k of ['rookie', 'auto', 'relic']) next[k] = form[k] || found[k];
-    setForm((f) => ({ ...next, image: f.image, pc: f.pc }));
-    setLens('done');
-    // Fiche remplie : sa cote est cherchée tout de suite (carte choisie d'office si elle concorde sans ambiguïté).
-    if (priceEnabled && next.name?.trim() && !form.pc) await searchPrice(next);
+    // Seuls les champs encore vides sont remplis : la carte du catalogue, si elle est déjà trouvée, fait foi.
+    setForm((f) => ({ ...fill(f, found), image: f.image, pc: f.pc }));
+    setLens(any ? 'done' : 'none');
+    const next = fill(first, found);
+    if (!priceEnabled || !next.name?.trim() || form.pc) return;
+    const ranking = early ? await early : null;
+    const changed = next.name !== first.name || next.number !== first.number;
+    if (!early || (!ranking?.card && changed)) await searchPrice(next);
   };
   // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
   // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
@@ -121,34 +134,50 @@ export default function CustomCardScreen() {
   // Appels réduits sans rien perdre : le site qui correspond à la catégorie d'abord (sport → SportsCardsPro,
   // Star Wars, Marvel, Disney, Garbage Pail Kids → PriceCharting) ; l'autre seulement si la carte n'y est pas
   // identifiée (catégorie absente ou erronée). Une recherche en échec → aucun choix sur des résultats incomplets.
+  // Vérification de la fiche : la carte (nom, série, année, numéro) existe-t-elle au catalogue ?
+  // check : null | 'busy' | { ok: true, label } | { ok: false, why: champs en désaccord } | 'none'
+  const [check, setCheck] = useState(null);
+  const warned = (key) => check?.ok === false && check.why.includes(key);
   const searchPrice = async (f = form) => {
     setPcState('busy');
+    setCheck('busy');
     const seen = new Map();
     const order = NON_SPORT.includes(f.sport) ? [['p'], ['s']] : SPORTS.includes(f.sport) && f.sport !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
     let ranking = null;
     for (const sites of order) {
-      for (const q of pcQueries(f)) {
-        const res = await lookupPrice(q, null, sites);
-        if (res.error) {
-          setPcState('error');
-          return;
-        }
-        for (const p of res.products || []) seen.set(p.id, p);
+      // Recherches d'un même site lancées ensemble (le relais les enchaîne au rythme permis).
+      const answers = await Promise.all(pcQueries(f).map((q) => lookupPrice(q, null, sites)));
+      if (answers.some((res) => res.error)) {
+        setPcState('error');
+        setCheck(null);
+        return null;
       }
+      for (const res of answers) for (const p of res.products || []) seen.set(p.id, p);
       ranking = rankProducts([...seen.values()], f);
       if (ranking.card) break;
     }
-    if (ranking.auto) {
-      await choosePc(ranking.auto, true);
-      return;
-    }
     if (!ranking.ranked.length) {
       setPcState('none');
-      return;
+      setCheck('none');
+      return ranking;
     }
-    // Carte identifiée (reste à choisir sa version) : série, année, numéro et catégorie complétés d'après elle.
-    if (ranking.card) fillFromCatalog(ranking.card[0]);
-    setPcState({ card: ranking.card, ranked: ranking.ranked.slice(0, 25), all: false });
+    if (ranking.card) {
+      // Carte identifiée : la fiche est vérifiée, et série, année, numéro, catégorie alignés sur le catalogue.
+      fillFromCatalog(ranking.card[0]);
+      const head = ranking.card[0];
+      setCheck({ ok: true, label: `${head.name.replace(/\s*\[.*?\]/g, '')} · ${head.set}` });
+    } else if (ranking.choices.length > 1) {
+      // Plusieurs cartes concordent : la fiche est juste, il reste à désigner la bonne carte dans la courte liste.
+      setCheck({ ok: false, choose: true, why: [] });
+    } else {
+      setCheck({ ok: false, why: numKeyOf(f.number) ? ranking.closestWhy : [...new Set([...ranking.closestWhy, 'numéro'])] });
+    }
+    if (ranking.auto) {
+      await choosePc(ranking.auto, true);
+      return ranking;
+    }
+    setPcState({ card: ranking.card, choices: ranking.choices.length > 1 ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false });
+    return ranking;
   };
   // Fiche complétée par la carte du catalogue (identifiée ou choisie) : elle fait foi pour la série, l'année et le
   // numéro ; la catégorie n'est remplie que si elle est vide. Le nom et ce qui n'est pas au catalogue sont gardés.
@@ -178,8 +207,10 @@ export default function CustomCardScreen() {
       setPcState('error');
       return;
     }
-    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now(), auto });
+    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: stamp(), auto });
     fillFromCatalog({ ...full, name: full.name || p.name, set: full.set || p.set });
+    // Carte choisie dans la liste : c'est elle qui fait foi, la fiche est alignée dessus.
+    setCheck({ ok: true, label: `${(full.name || p.name).replace(/\s*\[.*?\]/g, '')} · ${full.set || p.set}` });
     // Version choisie → champ « Parallèle » de la fiche (vide pour la base).
     set('parallel')(full.name.match(/\[(.*?)\]/)?.[1] || '');
     setPcState(null);
@@ -201,7 +232,7 @@ export default function CustomCardScreen() {
   useEffect(() => {
     if (!autoRecognize.current) return;
     autoRecognize.current = false;
-    recognize({ uri: params.photo });
+    recognize({ uri: params.photo }, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Ouverte depuis le scanner : en la quittant (retour, enregistrement, retrait), on revient au scanner, prêt
   // pour la carte suivante ; la fiche est d'abord retirée de « Ma collection » (rien ne reste ouvert dessous).
@@ -291,7 +322,40 @@ export default function CustomCardScreen() {
         {lens === 'done' ? <Text style={styles.readHint}>{t('Fiche complétée d’après la recherche de la photo sur le web : vérifie chaque champ.')}</Text> : null}
         {lens === 'none' ? <Text style={styles.hint}>{t('Carte introuvable sur le web (ou pas de réseau) : complète la fiche à la main.')}</Text> : null}
 
-        <Field label={t('Nom (joueur, personnage) *')} value={form.name} onChangeText={set('name')} />
+        {priceEnabled && check ? (
+          <View style={[styles.checkBox, check.ok && { borderColor: colors.success }, check.ok === false && { borderColor: colors.danger }]}>
+            {check === 'busy' ? (
+              <View style={styles.checkRow}>
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={styles.checkText}>{t('Vérification de la fiche au catalogue…')}</Text>
+              </View>
+            ) : check.ok ? (
+              <View style={styles.checkRow}>
+                <Ionicons name="checkmark-circle" size={20} color={colors.success} />
+                <Text style={styles.checkText}>{t('Carte vérifiée : elle existe bien au catalogue ({0}).', { 0: check.label })}</Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.checkRow}>
+                  <Ionicons name="alert-circle" size={20} color={colors.danger} />
+                  <Text style={styles.checkText}>
+                    {check === 'none'
+                      ? t('Aucune carte de ce nom au catalogue : vérifie le nom.')
+                      : check.choose
+                        ? t('Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.')
+                        : t('Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.')}
+                  </Text>
+                </View>
+                <Pressable style={styles.pcBtn} onPress={() => searchPrice()} disabled={!form.name.trim()}>
+                  <Ionicons name="refresh" size={16} color={colors.accent} />
+                  <Text style={styles.photoBtnText}>{t('Vérifier la fiche')}</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        ) : null}
+
+        <Field label={t('Nom (joueur, personnage) *')} value={form.name} onChangeText={set('name')} warn={warned('nom')} />
 
         <View style={{ gap: 6 }}>
           <Text style={styles.label}>{t('Catégorie')}</Text>
@@ -306,11 +370,11 @@ export default function CustomCardScreen() {
 
         <Field label={t('Équipe / univers')} value={form.team} onChangeText={set('team')} />
 
-        <Field label={t('Série')} value={form.series} onChangeText={set('series')} placeholder={t('ex. Topps Chrome, Match Attax, Star Wars Chrome')} />
+        <Field label={t('Série')} value={form.series} onChangeText={set('series')} warn={warned('série')} placeholder={t('ex. Topps Chrome, Match Attax, Star Wars Chrome')} />
 
         <View style={styles.row2}>
-          <Field label={t('Année / saison')} value={form.year} onChangeText={set('year')} style={{ flex: 1 }} />
-          <Field label={t('Numéro')} value={form.number} onChangeText={set('number')} style={{ flex: 1 }} />
+          <Field label={t('Année / saison')} value={form.year} onChangeText={set('year')} style={{ flex: 1 }} warn={warned('année')} />
+          <Field label={t('Numéro')} value={form.number} onChangeText={set('number')} style={{ flex: 1 }} warn={warned('numéro')} />
         </View>
 
         <View style={styles.row2}>
@@ -347,10 +411,38 @@ export default function CustomCardScreen() {
             {pcState === 'error' ? <Text style={styles.hint}>{t('Cote indisponible pour le moment (réseau ou service).')}</Text> : null}
             {pcState?.ranked ? (
               <>
-                {pcState.card && !pcState.all ? (
+                {pcState.choices && !pcState.card && !pcState.all ? (
+                  <>
+                    <Text style={styles.hint}>{t('Plusieurs cartes correspondent : laquelle est la tienne ?')}</Text>
+                    {pcState.choices.map((versions) => (
+                      <Pressable
+                        key={versions[0].id}
+                        style={styles.pcItem}
+                        onPress={() => {
+                          // Carte désignée : fiche alignée dessus, puis ses versions proposées.
+                          fillFromCatalog(versions[0]);
+                          setCheck({ ok: true, label: `${versions[0].name.replace(/\s*\[.*?\]/g, '')} · ${versions[0].set}` });
+                          if (versions.length === 1) choosePc(versions[0]);
+                          else setPcState({ ...pcState, card: versions });
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pcName}>{versions[0].name.replace(/\s*\[.*?\]/g, '')}</Text>
+                          <Text style={styles.hint}>{versions[0].set} · {t('{0} versions', { 0: versions.length })}</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+                      </Pressable>
+                    ))}
+                    <Pressable onPress={() => setPcState({ ...pcState, all: true })}>
+                      <Text style={styles.readHint}>{t('Ce n’est pas cette carte : voir tous les résultats')}</Text>
+                    </Pressable>
+                  </>
+                ) : pcState.card && !pcState.all ? (
                   <>
                     <Text style={styles.readHint}>{t('Carte trouvée : {0}', { 0: `${pcState.card[0].name.replace(/\s*\[.*?\]\s*/g, ' ')} · ${pcState.card[0].set}` })}</Text>
                     <Text style={styles.hint}>{t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}</Text>
+                    {/* Dernière étape : la numérotation (à laisser vide si la carte n'est pas numérotée) et la version. */}
+                    <Field label={t('Numérotée')} value={form.serial} onChangeText={set('serial')} placeholder={t('ex. 12/99 — vide si non numérotée')} />
                     {pcState.card.map((p) => (
                       <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
                         <View style={{ flex: 1 }}>
@@ -444,14 +536,20 @@ export default function CustomCardScreen() {
   );
 }
 
-function Field({ label, style, multiline, ...props }) {
+// Champs vérifiés au catalogue (libellés renvoyés par pcMatch → champ de la fiche).
+const CHECKED = { name: 'nom', series: 'série', year: 'année', number: 'numéro' };
+// Heure de la cote (hors rendu).
+const stamp = () => Date.now();
+const numKeyOf = (n) => String(n || '').replace(/[^a-z0-9]/gi, '');
+
+function Field({ label, style, multiline, warn, ...props }) {
   return (
     <View style={[{ gap: 6 }, style]}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, warn && { color: colors.danger }]}>{label}</Text>
       <TextInput
         {...props}
         multiline={multiline}
-        style={[styles.input, multiline && { minHeight: 70, textAlignVertical: 'top' }]}
+        style={[styles.input, multiline && { minHeight: 70, textAlignVertical: 'top' }, warn && { borderColor: colors.danger }]}
         placeholderTextColor={colors.muted}
       />
     </View>
@@ -469,6 +567,9 @@ const styles = StyleSheet.create({
   input: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius, color: colors.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   row2: { flexDirection: 'row', gap: 10 },
   readHint: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  checkBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius, padding: 12, gap: 10, backgroundColor: colors.surface },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  checkText: { color: colors.text, fontSize: 13, lineHeight: 18, flex: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },

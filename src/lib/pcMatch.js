@@ -84,6 +84,8 @@ export function scoreProduct(p, form) {
 // quand elle concorde (nom, année, série, numéro s'il est connu) et devance nettement toute autre ; la version, elle,
 // n'est jamais devinée (les versions ont presque la même image) : choisie d'office seulement s'il n'y en a qu'une.
 // → { ranked: produits triés, card: versions de la carte identifiée (base d'abord) | null, auto: produit | null }
+// Marques concurrentes : jamais proposées pour une carte Topps scannée.
+const OTHER_BRANDS = /\b(panini|donruss|upper deck|leaf|fleer|skybox|futera|score|prizm|select|mosaic|optic)\b/i;
 const cardKey = (p) => { const x = parseProduct(p); return `${p.set}|${numKey(x.number)}|${fold(x.player)}`; };
 export function rankProducts(products, form) {
   const noParallel = { ...form, parallel: '' };
@@ -124,6 +126,12 @@ export function rankProducts(products, form) {
   return {
     ranked: ordered.flat().map((x) => x.p),
     scored,
+    // Champs de la fiche en désaccord avec la carte la plus proche du catalogue (vérification de la fiche).
+    closestWhy: best ? best[0].cardWhy : [],
+    // Carte non identifiée mais plusieurs concordent avec la fiche (séries différentes, même joueur, même numéro…) :
+    // chacune avec ses versions (base d'abord), pour que l'utilisateur désigne la sienne d'un toucher.
+    choices: card ? [] : ordered.filter((g) => clean(g) && !OTHER_BRANDS.test(g[0].p.set)).slice(0, 10)
+      .map((g) => g.slice().sort((a, b) => (parseProduct(a.p).parallel ? 1 : 0) - (parseProduct(b.p).parallel ? 1 : 0) || b.score - a.score).map((x) => x.p)),
     card,
     auto: card && card.length === 1 && wantNum ? card[0] : null,
   };
