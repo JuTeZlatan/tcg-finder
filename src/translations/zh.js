@@ -671,4 +671,5 @@ export default {
   "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "有多张卡片符合这些信息：请在下方价格列表中点选你的卡片。",
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "有多张卡片符合：哪一张是你的？",
   "{0} versions": "{0} 个版本",
+  "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "价格目录中没有此卡（太新或未收录）：卡片保持识别结果，无自动价格。添加前请检查各字段。",
 };

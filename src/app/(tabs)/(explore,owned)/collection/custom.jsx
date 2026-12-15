@@ -49,7 +49,14 @@ async function keepPhoto(uri) {
   return dest.uri;
 }
 
+// Chaque scan ouvre une fiche neuve : si une fiche d'un scan précédent est restée ouverte (non validée), elle est
+// remplacée par celle des nouvelles photos (clé du scan → fiche entièrement recréée).
 export default function CustomCardScreen() {
+  const { scan } = useLocalSearchParams();
+  return <CustomCardForm key={scan || 'fiche'} />;
+}
+
+function CustomCardForm() {
   const params = useLocalSearchParams();
   const { items, saveCustom, remove } = useCollection();
   const existing = params.key ? items.find((i) => i.key === params.key) : null;
@@ -169,6 +176,10 @@ export default function CustomCardScreen() {
     } else if (ranking.choices.length > 1) {
       // Plusieurs cartes concordent : la fiche est juste, il reste à désigner la bonne carte dans la courte liste.
       setCheck({ ok: false, choose: true, why: [] });
+    } else if (!ranking.closestWhy.includes('nom') && (ranking.closestWhy.includes('année') || ranking.closestWhy.includes('série'))) {
+      // Le joueur est au catalogue, mais aucune de ses cartes de cette année / série : carte trop récente ou non
+      // référencée. La fiche lue sur la carte est gardée telle quelle (rien n'est marqué faux).
+      setCheck({ ok: false, missing: true, why: [] });
     } else {
       setCheck({ ok: false, why: numKeyOf(f.number) ? ranking.closestWhy : [...new Set([...ranking.closestWhy, 'numéro'])] });
     }
@@ -341,6 +352,8 @@ export default function CustomCardScreen() {
                   <Text style={styles.checkText}>
                     {check === 'none'
                       ? t('Aucune carte de ce nom au catalogue : vérifie le nom.')
+                      : check.missing
+                        ? t('Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.')
                       : check.choose
                         ? t('Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.')
                         : t('Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.')}

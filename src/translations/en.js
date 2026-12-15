@@ -671,4 +671,5 @@ export default {
   "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Several cards match this information: tap yours in the price list below.",
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "Several cards match: which one is yours?",
   "{0} versions": "{0} versions",
+  "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "Card not in the price catalog (too recent or not listed): the card stays as read, with no automatic price. Check the fields before adding.",
 };

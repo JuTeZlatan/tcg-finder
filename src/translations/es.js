@@ -671,4 +671,5 @@ export default {
   "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Varias cartas coinciden con estos datos: toca la tuya en la lista de cotizaciones, más abajo.",
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "Varias cartas coinciden: ¿cuál es la tuya?",
   "{0} versions": "{0} versiones",
+  "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "Carta ausente del catálogo de cotizaciones (demasiado reciente o no referenciada): la ficha queda tal como se leyó, sin cotización automática. Revisa los campos antes de añadir.",
 };

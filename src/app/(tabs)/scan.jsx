@@ -305,7 +305,7 @@ export default function ScanScreen() {
   const openTopps = (front, back = null) => {
     setToppsFront(null);
     if (back?.uri) discard(back.uri);
-    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: front.uri, text: front.text, back: back?.text || '', recognize: '1', from: 'scan' } });
+    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: front.uri, text: front.text, back: back?.text || '', recognize: '1', from: 'scan', scan: String(Date.now()) } });
   };
 
   // Mode une carte : au toucher du déclencheur, photos successives jusqu'à un résultat sûr, puis résultat détaillé.

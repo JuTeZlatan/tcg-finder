@@ -671,4 +671,5 @@ export default {
   "Plusieurs cartes existent avec ces informations : touche la tienne dans la liste de la cote, plus bas.": "Mehrere Karten passen zu diesen Angaben: tippe unten in der Preisliste auf deine.",
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "Mehrere Karten passen: Welche ist deine?",
   "{0} versions": "{0} Versionen",
+  "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "Karte nicht im Preiskatalog (zu neu oder nicht gelistet): Die Karte bleibt wie gelesen, ohne automatischen Preis. Prüfe die Felder vor dem Hinzufügen.",
 };
