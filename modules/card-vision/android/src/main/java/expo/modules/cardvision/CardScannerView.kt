@@ -48,6 +48,8 @@ class CardScannerView(context: Context, appContext: AppContext) : ExpoView(conte
   private var bound = false
 
   @Volatile private var lastCard: Bitmap? = null
+  // Dernière image entière telle qu'affichée à l'écran (scan Topps : la photo est recadrée sur le cadre de visée).
+  @Volatile private var lastVisible: Bitmap? = null
   @Volatile private var lastRun = 0L
 
   var active = false
@@ -189,6 +191,7 @@ class CardScannerView(context: Context, appContext: AppContext) : ExpoView(conte
       lastRun = now
       val upright = Images.rotate(image.toBitmap(), image.imageInfo.rotationDegrees)
       val visible = visiblePart(upright)
+      lastVisible = visible
       val vw = visible.width
       val vh = visible.height
       val list = scripts.ifEmpty { listOf("latin") }
@@ -256,6 +259,20 @@ class CardScannerView(context: Context, appContext: AppContext) : ExpoView(conte
         val file = File(context.cacheDir, "card-${System.currentTimeMillis()}.jpg")
         FileOutputStream(file).use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         promise.resolve("file://${file.absolutePath}")
+      } catch (e: Exception) {
+        promise.resolve(null)
+      }
+    }
+  }
+
+  // Image entière affichée à l'écran (dernière analysée) → { uri, width, height } ; null si aucune image encore.
+  fun captureView(promise: Promise) {
+    val image = lastVisible ?: return promise.resolve(null)
+    executor.execute {
+      try {
+        val file = File(context.cacheDir, "view-${System.currentTimeMillis()}.jpg")
+        FileOutputStream(file).use { image.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        promise.resolve(mapOf("uri" to "file://${file.absolutePath}", "width" to image.width, "height" to image.height))
       } catch (e: Exception) {
         promise.resolve(null)
       }

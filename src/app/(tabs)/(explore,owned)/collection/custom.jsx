@@ -64,7 +64,7 @@ export default function CustomCardScreen() {
     } catch {
       web = null;
     }
-    return parseToppsWeb(web, params.text || '');
+    return parseToppsWeb(web, params.text || '', params.back || '');
   });
   const [form, setForm] = useState({
     name: existing?.name ?? (read?.name || params.name || ''),
@@ -97,7 +97,7 @@ export default function CustomCardScreen() {
     setLens('busy');
     const text = await readCard(photo, null, null).catch(() => '');
     const web = lensEnabled ? await lookupWeb(photo.uri) : null;
-    const found = parseToppsWeb(web, [params.text || '', text].join('\n'));
+    const found = parseToppsWeb(web, [params.text || '', text].join('\n'), params.back || '');
     const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
     if (!any) {
       setLens('none');

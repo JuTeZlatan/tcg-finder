@@ -10,7 +10,7 @@ import { getTcg, dataLang } from '../../api';
 import { IMAGE_MIN, addLanguageScores, agreed, applyLanguage, choicesOf, confirmLanguage, fromImage, identify, nameRead, SURE, TWO_CHOICES, withVisual } from '../../lib/scan';
 import { prepareVisualIndex, visualCandidates, withImages } from '../../lib/visualIndex';
 import { available as LIVE, CardScannerView } from '../../../modules/card-vision';
-import { discard, readCard, readCardQuick } from '../../lib/scanImage';
+import { cropToFrame, discard, readCard, readCardQuick } from '../../lib/scanImage';
 import { detectCodes, nameCandidates, pickLanguage } from '../../lib/scanDetect';
 import { useCardLang, CARD_LANGS } from '../../lib/cardLang';
 import { useCollection, ownedQty } from '../../lib/collection';
@@ -261,24 +261,31 @@ export default function ScanScreen() {
   // Mode Topps : photo de la carte (recadrée sur elle avec la caméra en direct), texte lu dessus, puis sa fiche Topps
   // s'ouvre et se remplit (recherche de la photo sur le web, cote). Aucune lecture des jeux de cartes ici.
   const [toppsMiss, setToppsMiss] = useState(false);
+  // Scan Topps en deux photos : le recto (joueur, parallèle, numérotation), puis le dos (numéro, ©année, série,
+  // équipe, statistiques qui disent le sport). Recto gardé ici le temps de photographier le dos.
+  const [toppsFront, setToppsFront] = useState(null); // null | { uri, text }
   const scanTopps = async () => {
     if (!ready || (!LIVE && !camera.current)) return;
     setToppsMiss(false);
     setState({ step: 'analyzing' });
     let uri = null;
     let text = '';
+    const front = toppsFront;
     try {
+      // Image entière affichée (en pleine définition), puis recadrée sur le cadre de visée : une carte Topps porte
+      // peu de texte, elle n'est pas repérée par son texte comme les cartes des jeux.
+      let photo = null;
       if (LIVE) {
-        // Quelques images pour que la carte soit repérée, puis sa photo recadrée.
-        for (let i = 0; i < 6 && !uri; i++) {
-          const frame = await nextFrame(true);
-          if (frame?.text && frame.text.length > text.length) text = frame.text;
-          if (frame?.card) uri = await scanner.current?.capture?.().catch(() => null);
-        }
+        await nextFrame(true); // image prise après le toucher du bouton
+        photo = await scanner.current?.captureView?.().catch(() => null);
       } else {
-        const photo = await camera.current.takePictureAsync({ quality: 0.9, shutterSound: false });
-        text = await readCard(photo, layout.current.view, layout.current.frame).catch(() => '');
-        uri = photo.uri;
+        photo = await camera.current.takePictureAsync({ quality: 0.92, shutterSound: false });
+      }
+      if (photo?.uri) {
+        const { view, frame } = layout.current;
+        text = await readCard(photo, view, frame).catch(() => '');
+        uri = await cropToFrame(photo, view, frame).catch(() => photo.uri);
+        if (uri !== photo.uri) discard(photo.uri);
       }
     } catch {
       uri = null;
@@ -288,7 +295,17 @@ export default function ScanScreen() {
       setToppsMiss(true);
       return;
     }
-    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: uri, text, recognize: '1', from: 'scan' } });
+    if (!front) {
+      setToppsFront({ uri, text });
+      return;
+    }
+    openTopps(front, { uri, text });
+  };
+  // Fiche ouverte avec le recto (photo de la fiche, cherchée sur le web) et le texte des deux faces.
+  const openTopps = (front, back = null) => {
+    setToppsFront(null);
+    if (back?.uri) discard(back.uri);
+    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: front.uri, text: front.text, back: back?.text || '', recognize: '1', from: 'scan' } });
   };
 
   // Mode une carte : au toucher du déclencheur, photos successives jusqu'à un résultat sûr, puis résultat détaillé.
@@ -621,17 +638,17 @@ export default function ScanScreen() {
         ) : null}
         <View style={styles.modeRow}>
           {MODES.map((k) => (
-            <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => { setMode(k); setToppsMiss(false); }}>
+            <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => { setMode(k); setToppsMiss(false); setToppsFront(null); }}>
               <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Topps') }[k]}</Text>
             </Pressable>
           ))}
         </View>
         <Text style={styles.hint}>
-          {batchMode ? t('Cartes une par une, code en bas bien net.') : mode === 'topps' ? t('Carte Topps entière dans l’écran, bien éclairée, puis le bouton.') : t('Carte bien éclairée, code en bas net, puis le bouton.')}
+          {batchMode ? t('Cartes une par une, code en bas bien net.') : mode === 'topps' ? (toppsFront ? t('2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.') : t('1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.')) : t('Carte bien éclairée, code en bas net, puis le bouton.')}
         </Text>
         {/* Cadre de visée seulement sans caméra en direct (la photo est recadrée dessus) ; avec la caméra en direct, la
             carte est repérée seule et l'espace libre laisse la place au bandeau et aux boutons, même sur petit écran. */}
-        {LIVE ? <View style={{ flex: 1 }} /> : (
+        {LIVE && mode !== 'topps' ? <View style={{ flex: 1 }} /> : (
           <View style={styles.frame} pointerEvents="none" onLayout={onFrameLayout}>
             <View style={[styles.corner, cornerTint, { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4 }]} />
             <View style={[styles.corner, cornerTint, { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4 }]} />
@@ -655,12 +672,19 @@ export default function ScanScreen() {
               <Pressable style={[styles.shutter, (!ready || state.step === 'analyzing') && { opacity: 0.5 }]} onPress={mode === 'topps' ? scanTopps : scan} disabled={!ready || state.step === 'analyzing'}>
                 {state.step === 'analyzing' ? <ActivityIndicator color="#1A1A1A" /> : <Ionicons name="scan" size={34} color="#1A1A1A" />}
               </Pressable>
-              {/* espace vide pour centrer le déclencheur */}
-              <View style={[styles.sideBtn, { backgroundColor: 'transparent' }]} />
+              {mode === 'topps' && toppsFront ? (
+                // Dos illisible ou sans intérêt : fiche ouverte avec le recto seul.
+                <Pressable style={styles.sideBtn} onPress={() => openTopps(toppsFront)} disabled={state.step === 'analyzing'}>
+                  <Text style={styles.skipText}>{t('Passer')}</Text>
+                </Pressable>
+              ) : (
+                /* espace vide pour centrer le déclencheur */
+                <View style={[styles.sideBtn, { backgroundColor: 'transparent' }]} />
+              )}
             </View>
           )}
           {state.step === 'analyzing' ? <Text style={styles.analyzing}>{t('Lecture de la carte…')}</Text> : null}
-          {mode === 'topps' && toppsMiss && state.step !== 'analyzing' ? <Text style={[styles.hint, { alignSelf: 'center' }]}>{t('Aucune carte repérée : présente-la en entier dans l’écran et réessaie.')}</Text> : null}
+          {mode === 'topps' && toppsMiss && state.step !== 'analyzing' ? <Text style={[styles.hint, { alignSelf: 'center' }]}>{t('Photo impossible pour le moment : réessaie dans un instant.')}</Text> : null}
           {batchMode ? (
             <Text style={[styles.hint, { alignSelf: 'center' }]}>
               {look === 'added' ? t('Carte ajoutée ✓ — présente la suivante') : look === 'card' ? t('Carte détectée, lecture du code…') : t('En attente d’une carte dans le cadre…')}
@@ -1144,6 +1168,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingVertical: 24 },
   hint: { color: '#fff', textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, fontSize: 13, marginHorizontal: 16 },
   frame: { width: FRAME_W, height: FRAME_W * (88 / 63) },
+  skipText: { color: colors.text, fontWeight: '700', fontSize: 13 },
   corner: { position: 'absolute', width: 34, height: 34, borderColor: colors.accent, borderRadius: 4 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingHorizontal: 40 },
   sideBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },

@@ -655,4 +655,9 @@ export default {
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "点按网站即可添加或移除；选择多个网站时，价格为它们的平均值。",
   "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Topps 卡片完整入镜、光线充足，然后按按钮。",
   "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "未检测到卡片：请让整张卡片出现在屏幕中，然后重试。",
+  "Carte Topps entière dans le cadre, bien éclairée et sans reflet, puis le bouton.": "将 Topps 卡片完整放入框内，光线充足且无反光，然后按按钮。",
+  "Photo impossible pour le moment : réessaie dans un instant.": "暂时无法拍照：请稍后再试。",
+  "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · 将 Topps 卡片正面放入框内，光线充足且无反光，然后按按钮。",
+  "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · 翻转卡片：将背面放入框内，然后按按钮。",
+  "Passer": "跳过",
 };

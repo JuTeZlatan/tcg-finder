@@ -52,6 +52,7 @@ class CardVisionModule : Module() {
       Prop("interval") { view: CardScannerView, value: Int -> view.interval = value.toLong() }
       Prop("imageSearch") { view: CardScannerView, value: Boolean -> view.imageSearch = value }
       AsyncFunction("capture") { view: CardScannerView, promise: Promise -> view.capture(promise) }
+      AsyncFunction("captureView") { view: CardScannerView, promise: Promise -> view.captureView(promise) }
       OnViewDestroys { view: CardScannerView -> view.release() }
     }
   }

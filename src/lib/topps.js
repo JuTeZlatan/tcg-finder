@@ -52,9 +52,15 @@ const titleCase = (s) => (s && s === s.toUpperCase()
   ? s.split(/\s+/).map((w) => (ACRONYMS.test(w) ? w : w[0] + w.slice(1).toLowerCase())).join(' ')
   : s);
 
-// Lit les champs d'une carte Topps dans le texte du scan. Champs introuvables : vides (à saisir).
-export function parseTopps(text) {
-  const raw = String(text || '');
+// Numéro imprimé seul au dos (en haut, souvent dans un coin : « 17 », « RC-12 », « BCA-LM ») : première ligne
+// qui n'est qu'un numéro, hors année et hors tableau de statistiques (lignes suivantes).
+const lonelyNumber = (back) => String(back || '').split('\n').map((l) => l.trim()).slice(0, 8)
+  .find((l) => /^(?:[A-Z]{1,5}-?)?\d{1,3}[A-Z]?$|^[A-Z]{2,5}-[A-Z]{1,4}$/.test(l) && !/^(19|20)\d\d$/.test(l)) || '';
+
+// Lit les champs d'une carte Topps dans le texte du scan (recto, plus le dos s'il a été photographié).
+// Champs introuvables : vides (à saisir).
+export function parseTopps(front, back = '') {
+  const raw = [front, back].filter(Boolean).join('\n');
   const flat = raw.replace(/\s+/g, ' ');
   const find = (list) => list.find((s) => new RegExp(`\\b${escape(s)}\\b`, 'i').test(flat)) || '';
   // Année : celle du copyright en priorité (« ©2023 THE TOPPS COMPANY »), sinon une saison (« 2023-24 ») ou une année.
@@ -64,7 +70,7 @@ export function parseTopps(text) {
     || flat.match(/\b((?:19[5-9]|20[0-4])\d)\b/)?.[1] || '';
   // Numéro de la carte : « No. 123 », « #US123 », « CPA-AB » (autographes), au verso.
   const number = flat.match(/(?:\bNO\.?|#)\s?([A-Z]{0,5}-?\d{1,4}[A-Z]?)\b/i)?.[1]
-    || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1] || '';
+    || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1] || lonelyNumber(back);
   // Numérotation « 12/99 » (tirage limité connu).
   const serialMatch = [...flat.matchAll(/\b(\d{1,4})\s?\/\s?(\d{1,4})\b/g)].find((m) => SERIAL_RUNS.has(Number(m[2])) && Number(m[1]) <= Number(m[2]));
   // Tirage seul (« Gold Refractor /50 » des annonces) : « /50 ».
@@ -100,8 +106,9 @@ export function parseTopps(text) {
 // Titre d'une page qui parle d'une carte à collectionner.
 const CARD_PAGE = /\b(cards?|topps|rookie|rc|refractor|prizm|panini|chrome|psa|bgs|sgc|cgc|#\s?[A-Z]*-?\d+|\/\d+|trading|sticker|parallel|auto(graph)?)\b/i;
 
-export function parseToppsWeb(web, ocrText = '') {
-  const ocr = parseTopps(ocrText);
+export function parseToppsWeb(web, ocrText = '', backText = '') {
+  const ocr = parseTopps(ocrText, backText);
+  const bothSides = [ocrText, backText].join('\n');
   if (!web) return ocr;
   // Seulement les pages qui parlent d'une carte (annonces, cotes, checklists) : une photo mal cadrée renvoie
   // aussi des pages sans rapport (« How to take a screenshot », affiches…), jamais prises pour la carte.
@@ -113,7 +120,7 @@ export function parseToppsWeb(web, ocrText = '') {
     .map(([n]) => n)
     .find((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n) && !/\b(CARD|CARDS|TRADING|COLLECT|SPORTS?|FOOTBALL|BASEBALL|BASKETBALL|SOCCER|SCREENSHOT|POSTER)\b/i.test(n)
       && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4
-      && (cardTitles.some((x) => fold(x).includes(fold(n))) || fold(ocrText).includes(fold(n).split(' ').pop())));
+      && (cardTitles.some((x) => fold(x).includes(fold(n))) || fold(bothSides).includes(fold(n).split(' ').pop())));
   // Pages de cette carte-là (qui citent le joueur) : numéro, année, série votés sur elles seules.
   const last = person ? fold(person).split(' ').pop() : null;
   const sources = cardTitles.filter((x) => !last || fold(x).includes(last)).map((x) => parseTopps(x));

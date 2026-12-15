@@ -655,4 +655,9 @@ export default {
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Toca un sitio para añadirlo o quitarlo; con varios sitios, el precio es su media.",
   "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Carta Topps entera en la pantalla, bien iluminada, luego el botón.",
   "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "No se detectó ninguna carta: muéstrala entera en la pantalla y vuelve a intentarlo.",
+  "Carte Topps entière dans le cadre, bien éclairée et sans reflet, puis le bouton.": "Carta Topps entera en el marco, bien iluminada y sin reflejos, luego el botón.",
+  "Photo impossible pour le moment : réessaie dans un instant.": "No se puede hacer la foto ahora: inténtalo de nuevo en un momento.",
+  "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Anverso de la carta Topps en el marco, bien iluminado y sin reflejos, luego el botón.",
+  "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Dale la vuelta a la carta: el reverso en el marco, luego el botón.",
+  "Passer": "Omitir",
 };

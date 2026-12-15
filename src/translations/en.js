@@ -655,4 +655,9 @@ export default {
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Tap a site to add or remove it; with several sites, the price is their average.",
   "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Whole Topps card on screen, well lit, then the button.",
   "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "No card spotted: show the whole card on screen and try again.",
+  "Carte Topps entière dans le cadre, bien éclairée et sans reflet, puis le bouton.": "Whole Topps card inside the frame, well lit and without glare, then the button.",
+  "Photo impossible pour le moment : réessaie dans un instant.": "Photo not possible right now: try again in a moment.",
+  "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Front of the Topps card inside the frame, well lit and without glare, then the button.",
+  "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Turn the card over: back inside the frame, then the button.",
+  "Passer": "Skip",
 };

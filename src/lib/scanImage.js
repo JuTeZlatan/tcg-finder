@@ -52,6 +52,12 @@ async function cropTo(uri, rect, width) {
   return (await ref.saveAsync({ compress: 0.92, format: SaveFormat.JPEG })).uri;
 }
 
+// Photo recadrée sur le cadre de visée (scan Topps : image de la fiche et photo cherchée sur le web).
+export async function cropToFrame(photo, view, frame, width = 1000) {
+  const rect = frameOnPhoto(photo, view, frame);
+  return rect ? cropTo(photo.uri, rect, Math.min(width, rect.width)) : photo.uri;
+}
+
 // photo : { uri, width, height } ; view, frame : tailles et position (écran) de l'aperçu et du cadre.
 export async function readCard(photo, view, frame) {
   const texts = [];

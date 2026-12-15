@@ -655,4 +655,9 @@ export default {
   "Touche un site pour l’ajouter ou l’enlever ; avec plusieurs sites, le prix est leur moyenne.": "Tippe auf eine Seite, um sie hinzuzufügen oder zu entfernen; bei mehreren Seiten ist der Preis ihr Durchschnitt.",
   "Carte Topps entière dans l’écran, bien éclairée, puis le bouton.": "Topps-Karte ganz im Bild, gut beleuchtet, dann die Taste.",
   "Aucune carte repérée : présente-la en entier dans l’écran et réessaie.": "Keine Karte erkannt: zeig sie ganz im Bild und versuche es erneut.",
+  "Carte Topps entière dans le cadre, bien éclairée et sans reflet, puis le bouton.": "Topps-Karte ganz im Rahmen, gut beleuchtet und ohne Spiegelung, dann die Taste.",
+  "Photo impossible pour le moment : réessaie dans un instant.": "Foto gerade nicht möglich: versuche es gleich noch einmal.",
+  "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Vorderseite der Topps-Karte im Rahmen, gut beleuchtet und ohne Spiegelung, dann die Taste.",
+  "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Karte umdrehen: Rückseite in den Rahmen, dann die Taste.",
+  "Passer": "Überspringen",
 };
