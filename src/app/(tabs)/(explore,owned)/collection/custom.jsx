@@ -12,7 +12,7 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { pcQueries, rankProducts } from '../../../../lib/pcMatch';
+import { catalogFields, pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
 import { readCard } from '../../../../lib/scanImage';
@@ -146,7 +146,21 @@ export default function CustomCardScreen() {
       setPcState('none');
       return;
     }
+    // Carte identifiée (reste à choisir sa version) : série, année, numéro et catégorie complétés d'après elle.
+    if (ranking.card) fillFromCatalog(ranking.card[0]);
     setPcState({ card: ranking.card, ranked: ranking.ranked.slice(0, 25), all: false });
+  };
+  // Fiche complétée par la carte du catalogue (identifiée ou choisie) : elle fait foi pour la série, l'année et le
+  // numéro ; la catégorie n'est remplie que si elle est vide. Le nom et ce qui n'est pas au catalogue sont gardés.
+  const fillFromCatalog = (p) => {
+    const c = catalogFields(p);
+    setForm((f) => ({
+      ...f,
+      series: c.series || f.series,
+      year: c.year && !String(f.year).startsWith(c.year) ? c.year : f.year,
+      number: c.number || f.number,
+      sport: f.sport || c.sport,
+    }));
   };
   const applyPcPrice = (usd) => {
     const v = convert(usd, 'USD', getDisplayCurrency());
@@ -165,6 +179,7 @@ export default function CustomCardScreen() {
       return;
     }
     set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: Date.now(), auto });
+    fillFromCatalog({ ...full, name: full.name || p.name, set: full.set || p.set });
     // Version choisie → champ « Parallèle » de la fiche (vide pour la base).
     set('parallel')(full.name.match(/\[(.*?)\]/)?.[1] || '');
     setPcState(null);
@@ -272,6 +287,7 @@ export default function CustomCardScreen() {
         </View>
 
         {read ? <Text style={styles.readHint}>{t('Fiche pré-remplie d’après la carte scannée : vérifie chaque champ.')}</Text> : null}
+        {lens === 'busy' ? <Text style={styles.readHint}>{t('Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…')}</Text> : null}
         {lens === 'done' ? <Text style={styles.readHint}>{t('Fiche complétée d’après la recherche de la photo sur le web : vérifie chaque champ.')}</Text> : null}
         {lens === 'none' ? <Text style={styles.hint}>{t('Carte introuvable sur le web (ou pas de réseau) : complète la fiche à la main.')}</Text> : null}
 
@@ -325,6 +341,7 @@ export default function CustomCardScreen() {
                 <Text style={styles.photoBtnText}>{form.pc ? t('Actualiser') : t('Chercher la cote')}</Text>
               </Pressable>
             </View>
+            {pcState === 'busy' ? <Text style={styles.hint}>{t('Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…')}</Text> : null}
             {!form.name.trim() ? <Text style={styles.hint}>{t('Renseigne au moins le nom de la carte pour chercher sa cote.')}</Text> : null}
             {pcState === 'none' ? <Text style={styles.hint}>{t('Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.')}</Text> : null}
             {pcState === 'error' ? <Text style={styles.hint}>{t('Cote indisponible pour le moment (réseau ou service).')}</Text> : null}

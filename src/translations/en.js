@@ -660,4 +660,6 @@ export default {
   "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Front of the Topps card inside the frame, well lit and without glare, then the button.",
   "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Turn the card over: back inside the frame, then the button.",
   "Passer": "Skip",
+  "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Looking up the card: text from front and back, then web photo search…",
+  "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Looking up the card in the price catalog: series, year, number, then versions…",
 };

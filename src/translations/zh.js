@@ -660,4 +660,6 @@ export default {
   "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · 将 Topps 卡片正面放入框内，光线充足且无反光，然后按按钮。",
   "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · 翻转卡片：将背面放入框内，然后按按钮。",
   "Passer": "跳过",
+  "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "正在查找卡片：读取正反面文字，然后在网上搜索图片…",
+  "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "正在价格目录中查找卡片：系列、年份、编号，然后是版本…",
 };

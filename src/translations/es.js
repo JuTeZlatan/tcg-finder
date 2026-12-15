@@ -660,4 +660,6 @@ export default {
   "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Anverso de la carta Topps en el marco, bien iluminado y sin reflejos, luego el botón.",
   "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Dale la vuelta a la carta: el reverso en el marco, luego el botón.",
   "Passer": "Omitir",
+  "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Buscando la carta: texto del anverso y del reverso, luego la foto en la web…",
+  "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Buscando la carta en el catálogo de cotizaciones: serie, año, número y luego versiones…",
 };

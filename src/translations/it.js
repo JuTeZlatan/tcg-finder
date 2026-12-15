@@ -660,4 +660,6 @@ export default {
   "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Fronte della carta Topps nella cornice, ben illuminato e senza riflessi, poi il pulsante.",
   "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Gira la carta: il retro nella cornice, poi il pulsante.",
   "Passer": "Salta",
+  "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Ricerca della carta: testo del fronte e del retro, poi la foto sul web…",
+  "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Ricerca della carta nel catalogo delle quotazioni: serie, anno, numero poi versioni…",
 };

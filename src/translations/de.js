@@ -660,4 +660,6 @@ export default {
   "1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.": "1/2 · Vorderseite der Topps-Karte im Rahmen, gut beleuchtet und ohne Spiegelung, dann die Taste.",
   "2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.": "2/2 · Karte umdrehen: Rückseite in den Rahmen, dann die Taste.",
   "Passer": "Überspringen",
+  "Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…": "Kartensuche: Text von Vorder- und Rückseite, dann Fotosuche im Web…",
+  "Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…": "Suche der Karte im Preiskatalog: Serie, Jahr, Nummer, dann Versionen…",
 };

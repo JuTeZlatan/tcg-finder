@@ -17,6 +17,20 @@ export function parseProduct(p) {
   return { parallel, number, player, year, setWords: words(p.set).filter((w) => !SET_NOISE.has(w) && !/^(19|20)\d{2}$/.test(w)) };
 }
 
+// Champs de la fiche d'après une carte du catalogue (« Soccer Cards 2024 Topps Chrome UEFA », « Kylian Mbappe #1 ») :
+// série, année, numéro et catégorie — la carte identifiée ou choisie complète la fiche.
+const SET_SPORTS = [
+  ['Star Wars', /star wars/i], ['Marvel', /marvel/i], ['Disney', /disney|pixar/i], ['Garbage Pail Kids', /garbage pail/i],
+  ['Catch (WWE)', /wrestling|wwe|aew/i], ['Formule 1', /formula 1|\bf1\b/i], ['Football', /^soccer/i], ['Baseball', /^baseball/i],
+  ['Basketball', /^basketball/i], ['Football américain', /^football/i], ['Hockey', /^hockey/i],
+];
+export function catalogFields(p) {
+  const x = parseProduct(p);
+  const series = p.set.replace(/^(soccer|baseball|basketball|football|hockey|racing|wrestling)\s+cards\s+/i, '')
+    .replace(/\b(19|20)\d{2}(\s?[-/]\s?\d{2})?\b/, '').replace(/\s+/g, ' ').trim();
+  return { series, year: x.year, number: x.number, sport: SET_SPORTS.find(([, re]) => re.test(p.set))?.[0] || '' };
+}
+
 // → { score, sure, why } ; sure : numéro, nom, année et parallèle concordent, série sans mot en trop.
 export function scoreProduct(p, form) {
   const x = parseProduct(p);
