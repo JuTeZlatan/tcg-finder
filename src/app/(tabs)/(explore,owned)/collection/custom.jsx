@@ -12,7 +12,7 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { catalogFields, pcQueries, rankProducts } from '../../../../lib/pcMatch';
+import { catalogFields, nameFits, pcFallbackQueries, pcNameQueries, pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
 import { readCard } from '../../../../lib/scanImage';
@@ -106,8 +106,19 @@ function CustomCardForm() {
   // Au plus vite : le texte déjà lu par le scanner n'est pas relu ; la recherche au catalogue part tout de suite
   // avec ce texte, en même temps que la recherche de la photo sur le web ; elle n'est refaite que si le web apporte
   // un nom ou un numéro qui change la recherche et que la carte n'a pas été identifiée.
+  // Après les 2 photos du scanner : écran d'analyse (barre en %) jusqu'à la fiche complète.
+  const [progress, setProgress] = useState(null); // null | { pct, label }
+  const step = (pct, label) => setProgress((p) => (p ? { pct: Math.max(p.pct, pct), label: label || p.label } : p));
   const recognize = async (photo = { uri: form.image }, fromScan = false) => {
     if (!photo?.uri) return;
+    if (fromScan) setProgress({ pct: 5, label: t('Lecture du recto et du dos…') });
+    try {
+      await recognizeSteps(photo, fromScan);
+    } finally {
+      setProgress(null);
+    }
+  };
+  const recognizeSteps = async (photo, fromScan) => {
     setLens('busy');
     const webAsk = lensEnabled ? lookupWeb(photo.uri) : Promise.resolve(null);
     const text = fromScan && params.text ? params.text : await readCard(photo, null, null).catch(() => '');
@@ -119,17 +130,20 @@ function CustomCardForm() {
       return next;
     };
     const first = fill(form, parseToppsWeb(null, ocrText, params.back || ''));
-    const early = priceEnabled && first.name?.trim() && !form.pc ? searchPrice(first) : null;
+    const ocrNames = parseToppsWeb(null, ocrText, params.back || '').names || [];
+    step(15, t('Recherche de la photo sur le web…'));
+    const early = priceEnabled && (first.name?.trim() || ocrNames.length) && !form.pc ? searchPrice(first, ocrNames) : null;
     const found = parseToppsWeb(await webAsk, ocrText, params.back || '');
     const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
     // Seuls les champs encore vides sont remplis : la carte du catalogue, si elle est déjà trouvée, fait foi.
     setForm((f) => ({ ...fill(f, found), image: f.image, pc: f.pc }));
     setLens(any ? 'done' : 'none');
+    step(40, t('Vérification au catalogue des cotes…'));
     const next = fill(first, found);
     if (!priceEnabled || !next.name?.trim() || form.pc) return;
     const ranking = early ? await early : null;
     const changed = next.name !== first.name || next.number !== first.number;
-    if (!early || (!ranking?.card && changed)) await searchPrice(next);
+    if (!early || (!ranking?.card && changed)) await searchPrice(next, found.names || []);
   };
   // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
   // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
@@ -145,23 +159,67 @@ function CustomCardForm() {
   // check : null | 'busy' | { ok: true, label } | { ok: false, why: champs en désaccord } | 'none'
   const [check, setCheck] = useState(null);
   const warned = (key) => check?.ok === false && check.why.includes(key);
-  const searchPrice = async (f = form) => {
+  // names : autres noms possibles lus sur la carte (scan) — chacun est vérifié au catalogue avec l'année, la
+  // catégorie et le numéro ; le premier qui concorde est gardé (une ligne mal lue n'est jamais retenue).
+  // Au plus vite : recherches une à une, de la plus précise à la plus large, arrêt dès que la carte est identifiée.
+  const searchPrice = async (f0 = form, names = []) => {
     setPcState('busy');
     setCheck('busy');
     const seen = new Map();
-    const order = NON_SPORT.includes(f.sport) ? [['p'], ['s']] : SPORTS.includes(f.sport) && f.sport !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
+    const order = NON_SPORT.includes(f0.sport) ? [['p'], ['s']] : SPORTS.includes(f0.sport) && f0.sport !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
+    const ask = async (q, sites) => {
+      step(0);
+      const res = await lookupPrice(q, null, sites);
+      // Chaque recherche faite rapproche de la fin (sans jamais atteindre 100 avant la fiche complète).
+      setProgress((p) => (p ? { ...p, pct: Math.min(95, p.pct + (95 - p.pct) * 0.3) } : p));
+      if (res.error) throw new Error('cote');
+      for (const p of res.products || []) seen.set(p.id, p);
+      return res.products || [];
+    };
+    let f = f0;
     let ranking = null;
-    for (const sites of order) {
-      // Recherches d'un même site lancées ensemble (le relais les enchaîne au rythme permis).
-      const answers = await Promise.all(pcQueries(f).map((q) => lookupPrice(q, null, sites)));
-      if (answers.some((res) => res.error)) {
-        setPcState('error');
-        setCheck(null);
-        return null;
+    try {
+      const candidates = [...new Set([f0.name, ...names].map((n) => String(n || '').trim()).filter(Boolean))].slice(0, 6);
+      search: for (const sites of order) {
+        // 1. Le nom : chaque nom possible, avec l'année et le numéro ; gardé seulement s'il va avec la fiche.
+        for (const name of candidates) {
+          const g = { ...f0, name };
+          let fits = false;
+          for (const q of pcNameQueries(g)) {
+            const found = await ask(q, sites);
+            fits = nameFits(found, g);
+            // Des cartes trouvées mais aucune ne va avec la fiche : ce nom est mal lu, inutile d'élargir.
+            if (fits || found.length) break;
+          }
+          if (fits) {
+            f = g;
+            break;
+          }
+        }
+        // 2. Puis les autres recherches, arrêt dès que la carte est identifiée.
+        for (const q of pcQueries(f)) {
+          ranking = rankProducts([...seen.values()], f);
+          if (ranking.card) break search;
+          await ask(q, sites);
+        }
+        ranking = rankProducts([...seen.values()], f);
+        if (ranking.card || ranking.choices.length) break;
       }
-      for (const res of answers) for (const p of res.products || []) seen.set(p.id, p);
-      ranking = rankProducts([...seen.values()], f);
-      if (ranking.card) break;
+      // Nom gardé (vérifié au catalogue) : il remplace celui de la fiche.
+      if (f.name !== f0.name) setForm((x) => ({ ...x, name: f.name }));
+    } catch {
+      setPcState('error');
+      setCheck(null);
+      return null;
+    }
+    // Rien qui concorde par le nom : recherche par le numéro et l'année (nom mal lu sur la carte).
+    if (!ranking.card && !ranking.choices.length && pcFallbackQueries(f).length) {
+      const sites = order.flat().filter((x, i, a) => a.indexOf(x) === i);
+      const answers = await Promise.all(pcFallbackQueries(f).map((q) => lookupPrice(q, null, sites)));
+      if (!answers.some((res) => res.error)) {
+        for (const res of answers) for (const p of res.products || []) seen.set(p.id, p);
+        ranking = rankProducts([...seen.values()], f);
+      }
     }
     if (!ranking.ranked.length) {
       setPcState('none');
@@ -173,7 +231,7 @@ function CustomCardForm() {
       fillFromCatalog(ranking.card[0]);
       const head = ranking.card[0];
       setCheck({ ok: true, label: `${head.name.replace(/\s*\[.*?\]/g, '')} · ${head.set}` });
-    } else if (ranking.choices.length > 1) {
+    } else if (ranking.choices.length >= 1) {
       // Plusieurs cartes concordent : la fiche est juste, il reste à désigner la bonne carte dans la courte liste.
       setCheck({ ok: false, choose: true, why: [] });
     } else if (!ranking.closestWhy.includes('nom') && (ranking.closestWhy.includes('année') || ranking.closestWhy.includes('série'))) {
@@ -187,7 +245,7 @@ function CustomCardForm() {
       await choosePc(ranking.auto, true);
       return ranking;
     }
-    setPcState({ card: ranking.card, choices: ranking.choices.length > 1 ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false });
+    setPcState({ card: ranking.card, choices: ranking.choices.length ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false });
     return ranking;
   };
   // Fiche complétée par la carte du catalogue (identifiée ou choisie) : elle fait foi pour la série, l'année et le
@@ -196,6 +254,7 @@ function CustomCardForm() {
     const c = catalogFields(p);
     setForm((f) => ({
       ...f,
+      name: c.name || f.name,
       series: c.series || f.series,
       year: c.year && !String(f.year).startsWith(c.year) ? c.year : f.year,
       number: c.number || f.number,
@@ -296,7 +355,7 @@ function CustomCardForm() {
     ]);
 
   return (
-    <>
+    <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: existing ? t('Carte Topps') : t('Ajouter une carte Topps') }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {!existing ? (
@@ -545,7 +604,18 @@ function CustomCardForm() {
           </>
         ) : null}
       </ScrollView>
-    </>
+      {progress ? (
+        <View style={styles.progressPage}>
+          <ActivityIndicator size="large" color={colors.accent} />
+          <Text style={styles.progressTitle}>{t('Analyse de la carte')}</Text>
+          <View style={styles.progressBar}>
+            <View style={[styles.progressFill, { width: `${Math.round(progress.pct)}%` }]} />
+          </View>
+          <Text style={styles.progressPct}>{Math.round(progress.pct)} %</Text>
+          <Text style={styles.progressLabel}>{progress.label}</Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -580,6 +650,12 @@ const styles = StyleSheet.create({
   input: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius, color: colors.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   row2: { flexDirection: 'row', gap: 10 },
   readHint: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  progressPage: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14 },
+  progressTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
+  progressBar: { width: '100%', height: 10, borderRadius: 5, backgroundColor: colors.surface, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: colors.accent, borderRadius: 5 },
+  progressPct: { color: colors.accent, fontSize: 28, fontWeight: '800' },
+  progressLabel: { color: colors.muted, fontSize: 14, textAlign: 'center' },
   checkBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius, padding: 12, gap: 10, backgroundColor: colors.surface },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   checkText: { color: colors.text, fontSize: 13, lineHeight: 18, flex: 1 },

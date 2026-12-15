@@ -672,4 +672,8 @@ export default {
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "Várias cartas correspondem: qual é a tua?",
   "{0} versions": "{0} versões",
   "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "Carta ausente do catálogo de cotações (demasiado recente ou não referenciada): a ficha fica tal como lida, sem cotação automática. Verifica os campos antes de adicionar.",
+  "Lecture du recto et du dos…": "A ler a frente e o verso…",
+  "Recherche de la photo sur le web…": "A procurar a foto na web…",
+  "Vérification au catalogue des cotes…": "A verificar no catálogo de cotações…",
+  "Analyse de la carte": "A analisar a carta",
 };

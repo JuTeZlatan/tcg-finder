@@ -672,4 +672,8 @@ export default {
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "Several cards match: which one is yours?",
   "{0} versions": "{0} versions",
   "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "Card not in the price catalog (too recent or not listed): the card stays as read, with no automatic price. Check the fields before adding.",
+  "Lecture du recto et du dos…": "Reading front and back…",
+  "Recherche de la photo sur le web…": "Searching the photo on the web…",
+  "Vérification au catalogue des cotes…": "Checking the price catalog…",
+  "Analyse de la carte": "Analyzing the card",
 };

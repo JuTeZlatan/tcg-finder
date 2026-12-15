@@ -24,11 +24,28 @@ const SET_SPORTS = [
   ['Catch (WWE)', /wrestling|wwe|aew/i], ['Formule 1', /formula 1|\bf1\b/i], ['Football', /^soccer/i], ['Baseball', /^baseball/i],
   ['Basketball', /^basketball/i], ['Football américain', /^football/i], ['Hockey', /^hockey/i],
 ];
+// Le nom lu va-t-il avec la fiche ? Une carte du catalogue porte ce nom, de la même année et de la même
+// catégorie (Disney, Football…) : sinon la ligne est un texte mal lu (« Anem ») et n'est pas retenue.
+export function nameFits(products, form) {
+  const want = words(form.name).filter((w) => w.length > 1);
+  if (!want.length) return false;
+  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  return products.some((p) => {
+    if (OTHER_BRANDS.test(p.set)) return false;
+    const x = parseProduct(p);
+    const player = new Set(words(x.player));
+    if (!want.every((w) => player.has(w))) return false;
+    if (year && x.year && Math.abs(Number(x.year) - Number(year)) > 1) return false;
+    const sport = catalogFields(p).sport;
+    return !form.sport || !sport || sport === form.sport || form.sport === 'Autre';
+  });
+}
+
 export function catalogFields(p) {
   const x = parseProduct(p);
   const series = p.set.replace(/^(soccer|baseball|basketball|football|hockey|racing|wrestling)\s+cards\s+/i, '')
     .replace(/\b(19|20)\d{2}(\s?[-/]\s?\d{2})?\b/, '').replace(/\s+/g, ' ').trim();
-  return { series, year: x.year, number: x.number, sport: SET_SPORTS.find(([, re]) => re.test(p.set))?.[0] || '' };
+  return { name: x.player, series, year: x.year, number: x.number, sport: SET_SPORTS.find(([, re]) => re.test(p.set))?.[0] || '' };
 }
 
 // → { score, sure, why } ; sure : numéro, nom, année et parallèle concordent, série sans mot en trop.
@@ -130,7 +147,20 @@ export function rankProducts(products, form) {
     closestWhy: best ? best[0].cardWhy : [],
     // Carte non identifiée mais plusieurs concordent avec la fiche (séries différentes, même joueur, même numéro…) :
     // chacune avec ses versions (base d'abord), pour que l'utilisateur désigne la sienne d'un toucher.
-    choices: card ? [] : ordered.filter((g) => clean(g) && !OTHER_BRANDS.test(g[0].p.set)).slice(0, 10)
+    choices: card ? [] : (() => {
+      // Ni marque concurrente, ni autre catégorie que celle de la fiche (Disney ≠ Garbage Pail Kids).
+      const ok = (g) => !OTHER_BRANDS.test(g[0].p.set)
+        && (!form.sport || form.sport === 'Autre' || !catalogFields(g[0].p).sport || catalogFields(g[0].p).sport === form.sport);
+      const named = ordered.filter((g) => clean(g) && ok(g));
+      if (named.length) return named.slice(0, 10);
+      // Numéro mal lu : cartes du même joueur, même année et même série (le numéro viendra du catalogue).
+      const sameCard = ordered.filter((g) => ok(g) && g[0].cardWhy.length === 1 && g[0].cardWhy[0] === 'numéro');
+      if (sameCard.length) return sameCard.slice(0, 10);
+      if (!numKey(form.number)) return [];
+      // Nom mal lu : cartes de même numéro (et même année si connue), le nom exact viendra du catalogue.
+      const wantYear = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+      return ordered.filter((g) => ok(g) && !g[0].cardWhy.includes('numéro') && (!wantYear || !g[0].cardWhy.includes('année'))).slice(0, 10);
+    })()
       .map((g) => g.slice().sort((a, b) => (parseProduct(a.p).parallel ? 1 : 0) - (parseProduct(b.p).parallel ? 1 : 0) || b.score - a.score).map((x) => x.p)),
     card,
     auto: card && card.length === 1 && wantNum ? card[0] : null,
@@ -138,12 +168,29 @@ export function rankProducts(products, form) {
 }
 
 // Recherches à essayer, de la plus précise à la plus large (PriceCharting cherche dans le nom et l'extension).
+// Le moteur de recherche du catalogue tient compte de l'ordre des mots : « 2025 Hakimi » trouve ses cartes 2025,
+// « Hakimi 2025 » rien. L'année vient donc toujours en tête. Numéro à lettres (« FS-9 ») tel quel ; numéro seul
+// (« 27 ») précédé de « # » pour ne pas être pris pour autre chose.
+const numQuery = (n) => { const v = String(n || '').replace(/^#/, '').trim(); return !v ? '' : /[a-z]/i.test(v) ? v : `#${v}`; };
+const queries = (list) => [...new Set(list.map((q) => q.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()).filter((q) => q.length >= 3))];
 export function pcQueries(form) {
   const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
-  const num = form.number ? `#${String(form.number).replace(/^#/, '')}` : '';
-  return [...new Set([
-    [year, form.series, form.name, form.parallel, num].filter(Boolean).join(' '),
-    [form.name, num, year].filter(Boolean).join(' '),
-    [form.name, year, form.series].filter(Boolean).join(' '),
-  ].map((q) => q.replace(/\s+/g, ' ').trim()).filter((q) => q.length >= 3))];
+  const num = numQuery(form.number);
+  return queries([
+    [year, form.series, form.name, form.parallel, num],
+    [year, form.name, num],
+    [year, form.series, form.name],
+    num ? [form.name, num] : [],
+  ]);
+}
+// Vérification d'un nom possible : année + nom + numéro, puis année + nom (numéro peut-être mal lu).
+export function pcNameQueries(form) {
+  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  return queries([[year, form.name, numQuery(form.number)], [year, form.name]]);
+}
+// En secours, si la carte n'est pas trouvée par son nom (nom mal lu) : par son numéro et son année.
+export function pcFallbackQueries(form) {
+  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  const num = numQuery(form.number);
+  return num ? queries([[year, form.series, num], [year, num]]) : [];
 }

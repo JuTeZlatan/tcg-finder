@@ -70,7 +70,9 @@ export function parseTopps(front, back = '') {
     || flat.match(/\b((?:19[5-9]|20[0-4])\d)\b/)?.[1] || '';
   // Numéro de la carte : « No. 123 », « #US123 », « CPA-AB » (autographes), au verso.
   const number = flat.match(/(?:\bNO\.?|#)\s?([A-Z]{0,5}-?\d{1,4}[A-Z]?)\b/i)?.[1]
-    || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1] || lonelyNumber(back);
+    || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1]
+    // Numéro de série à lettres (« FS-9 », « RC-12 ») avant tout nombre seul (« 28 » peut être une statistique).
+    || flat.match(/\b([A-Z]{1,5}-\d{1,4}[A-Z]?)\b/)?.[1] || lonelyNumber(back);
   // Numérotation « 12/99 » (tirage limité connu).
   const serialMatch = [...flat.matchAll(/\b(\d{1,4})\s?\/\s?(\d{1,4})\b/g)].find((m) => SERIAL_RUNS.has(Number(m[2])) && Number(m[1]) <= Number(m[2]));
   // Tirage seul (« Gold Refractor /50 » des annonces) : « /50 ».
@@ -78,13 +80,20 @@ export function parseTopps(front, back = '') {
   const series = find(SERIES);
   // Joueur ou personnage : première ligne lisible qui ressemble à un nom (ni série, ni équipe, ni mention), de
   // préférence en deux mots ou plus (« Darth Vader »), sinon un seul assez long (« Spider-Man », « Pelé »).
-  const named = nameCandidates(raw.split('\n'))
+  // Toutes les lignes des deux faces (par paquets : nameCandidates n'en garde que 4 à la fois).
+  const lines = raw.split('\n');
+  const named = Array.from({ length: Math.ceil(lines.length / 4) }, (_, i) => nameCandidates(lines.slice(i * 4, i * 4 + 4))).flat()
     .filter((l) => !NOT_NAME.test(l) && !TEAM.test(l) && !SERIES_RE.test(l) && /^[\p{L}'’.\- ]+$/u.test(l));
   const name = named.find((l) => l.trim().split(/\s+/).length >= 2) || named.find((l) => l.replace(/[^\p{L}]/gu, '').length >= 4) || '';
   const team = raw.split('\n').map((l) => l.trim()).find((l) => TEAM.test(l) && !NOT_NAME.test(l)) || '';
   const isTopps = /\b(TOPPS|BOWMAN|MATCH ATTAX|TURBO ATTAX)\b/i.test(flat);
+  // Noms possibles, du plus probable au moins probable : chacun sera vérifié au catalogue avec les autres champs
+  // (année, catégorie, numéro) et seul celui qui concorde est gardé (une ligne mal lue n'est jamais retenue).
+  const names = [...new Set([name, ...named.filter((l) => l.trim().split(/\s+/).length >= 2), ...named]
+    .map((l) => titleCase(l.replace(/\s+/g, ' ').trim())).filter((l) => l.replace(/[^\p{L}]/gu, '').length >= 3))].slice(0, 6);
   return {
     isTopps,
+    names,
     name: titleCase(name.replace(/\s+/g, ' ').trim()),
     team: titleCase(team),
     sport: SPORT_HINTS.find(([, re]) => re.test(flat))?.[0] || '',
@@ -135,7 +144,12 @@ export function parseToppsWeb(web, ocrText = '', backText = '') {
     return first[0];
   };
   const share = (key) => sources.filter((x) => x[key]).length >= Math.max(2, sources.length * 0.3);
+  // Noms possibles : le joueur / personnage reconnu par Google d'abord, puis les lignes lues, puis les autres
+  // personnes citées par Google (vérifiés ensuite au catalogue).
+  const people = web.entities.map(([n]) => n).filter((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n)
+    && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4).slice(0, 4);
   return {
+    names: [...new Set([person, ...ocr.names, ...people].filter(Boolean))].slice(0, 8),
     isTopps: ocr.isTopps || sources.some((x) => x.isTopps),
     name: ocr.name && person && fold(ocr.name).includes(last) ? ocr.name : person || ocr.name || vote('name', 2),
     team: vote('team') || web.entities.map(([n]) => n).find((n) => TEAM.test(n) && n.split(/\s+/).length <= 4) || ocr.team,

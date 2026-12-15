@@ -672,4 +672,8 @@ export default {
   "Plusieurs cartes correspondent : laquelle est la tienne ?": "有多张卡片符合：哪一张是你的？",
   "{0} versions": "{0} 个版本",
   "Carte absente du catalogue des cotes (trop récente ou non référencée) : la fiche reste telle que lue sur la carte, sans cote automatique. Vérifie les champs avant d’ajouter.": "价格目录中没有此卡（太新或未收录）：卡片保持识别结果，无自动价格。添加前请检查各字段。",
+  "Lecture du recto et du dos…": "正在读取正反面…",
+  "Recherche de la photo sur le web…": "正在网上搜索图片…",
+  "Vérification au catalogue des cotes…": "正在核对价格目录…",
+  "Analyse de la carte": "正在分析卡片",
 };
