@@ -639,7 +639,7 @@ export default function ScanScreen() {
         <View style={styles.modeRow}>
           {MODES.map((k) => (
             <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => { setMode(k); setToppsMiss(false); setToppsFront(null); }}>
-              <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Topps') }[k]}</Text>
+              <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Hobby') }[k]}</Text>
             </Pressable>
           ))}
         </View>

@@ -12,7 +12,7 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { catalogFields, nameFits, pcFallbackQueries, pcNameQueries, pcQueries, rankProducts } from '../../../../lib/pcMatch';
+import { catalogFields, codeNumber, nameFits, numberOwner, pcFallbackQueries, pcNameQueries, pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
 import { readCard } from '../../../../lib/scanImage';
@@ -108,6 +108,8 @@ function CustomCardForm() {
   // un nom ou un numéro qui change la recherche et que la carte n'a pas été identifiée.
   // Après les 2 photos du scanner : écran d'analyse (barre en %) jusqu'à la fiche complète.
   const [progress, setProgress] = useState(null); // null | { pct, label }
+  // Catégorie choisie : elle seule est affichée ; un toucher dessus montre les autres.
+  const [allSports, setAllSports] = useState(false);
   const step = (pct, label) => setProgress((p) => (p ? { pct: Math.max(p.pct, pct), label: label || p.label } : p));
   const recognize = async (photo = { uri: form.image }, fromScan = false) => {
     if (!photo?.uri) return;
@@ -182,20 +184,37 @@ function CustomCardForm() {
       const candidates = [...new Set([f0.name, ...names].map((n) => String(n || '').trim()).filter(Boolean))].slice(0, 6);
       search: for (const sites of order) {
         // 1. Le nom : chaque nom possible, avec l'année et le numéro ; gardé seulement s'il va avec la fiche.
+        //    D'abord un nom dont la carte porte aussi le numéro ; un nom qui va seulement avec l'année et la
+        //    catégorie (« Peter Pan » sur une carte Wendy de la même série) n'est gardé qu'en dernier recours.
+        let loose = null;
+        let sure = false;
         for (const name of candidates) {
           const g = { ...f0, name };
-          let fits = false;
           for (const q of pcNameQueries(g)) {
             const found = await ask(q, sites);
-            fits = nameFits(found, g);
+            sure = nameFits(found, g, true);
+            if (!sure && !loose && nameFits(found, g)) loose = g;
             // Des cartes trouvées mais aucune ne va avec la fiche : ce nom est mal lu, inutile d'élargir.
-            if (fits || found.length) break;
+            if (sure || found.length) break;
           }
-          if (fits) {
+          if (sure) {
             f = g;
             break;
           }
         }
+        // Aucun nom lu ne porte ce numéro : le catalogue dit à qui il appartient (le nom exact en vient).
+        // Un nombre seul peut être une autre donnée de la carte : il ne passe pas devant un nom qui concorde.
+        if (!sure && numKeyOf(f0.number) && (!loose || codeNumber(f0.number))) {
+          for (const q of pcFallbackQueries(f0)) {
+            const owner = numberOwner(await ask(q, sites), f0);
+            if (owner) {
+              f = { ...f0, name: owner };
+              sure = true;
+              break;
+            }
+          }
+        }
+        if (!sure && loose) f = loose;
         // 2. Puis les autres recherches, arrêt dès que la carte est identifiée.
         for (const q of pcQueries(f)) {
           ranking = rankProducts([...seen.values()], f);
@@ -291,10 +310,9 @@ function CustomCardForm() {
   // On passe d'abord au scanner, puis cette fiche vide est refermée en arrière-plan (rien ne reste ouvert dessous).
   const navigation = useNavigation();
   const [leaving, setLeaving] = useState(false);
-  const toScanner = (action) => {
+  const toScanner = () => {
     setLeaving(true);
     router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } });
-    setTimeout(() => (action ? navigation.dispatch(action) : navigation.goBack()), 50);
   };
   const scanCard = () => toScanner();
   // Ouverte par le scanner (onglet Topps) avec la photo prise : reconnaissance lancée tout de suite.
@@ -306,7 +324,15 @@ function CustomCardForm() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Ouverte depuis le scanner : en la quittant (retour, enregistrement, retrait), on revient au scanner, prêt
   // pour la carte suivante ; la fiche est d'abord retirée de « Ma collection » (rien ne reste ouvert dessous).
-  usePreventRemove(params.from === 'scan' && !leaving, ({ data }) => toScanner(data.action));
+  usePreventRemove(params.from === 'scan' && !leaving, () => toScanner());
+  // Une fois le blocage levé (déclaré après usePreventRemove : son effet est mis à jour avant celui-ci), la fiche est retirée de sa pile (« Ma collection » ou
+  // « Explorer ») même si l'onglet n'est plus affiché : en y revenant, plus de fiche restée ouverte.
+  useEffect(() => {
+    if (!leaving) return;
+    const stack = navigation.getState?.();
+    if (stack?.key && stack.routes?.length > 1) navigation.dispatch({ type: 'POP', payload: { count: 1 }, target: stack.key });
+    else navigation.goBack();
+  }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickPhoto = async (camera) => {
     if (camera) {
@@ -432,9 +458,16 @@ function CustomCardForm() {
         <View style={{ gap: 6 }}>
           <Text style={styles.label}>{t('Catégorie')}</Text>
           <View style={styles.chips}>
-            {SPORTS.map((sp) => (
-              <Pressable key={sp} style={[styles.chip, form.sport === sp && styles.chipOn]} onPress={() => set('sport')(form.sport === sp ? '' : sp)}>
-                <Text style={[styles.chipText, form.sport === sp && styles.chipTextOn]}>{t(sp)}</Text>
+            {(form.sport && !allSports ? [form.sport] : SPORTS).map((sp) => (
+              <Pressable
+                key={sp}
+                style={[styles.chip, form.sport === sp && styles.chipOn]}
+                onPress={() => {
+                  if (form.sport === sp && !allSports) return setAllSports(true);
+                  set('sport')(sp);
+                  setAllSports(false);
+                }}>
+                <Text style={[styles.chipText, form.sport === sp && styles.chipTextOn]}>{t(sp)}{form.sport === sp && !allSports ? '  ▾' : ''}</Text>
               </Pressable>
             ))}
           </View>

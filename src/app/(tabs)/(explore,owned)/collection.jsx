@@ -128,7 +128,8 @@ export default function CollectionScreen() {
           <Pressable
             key={g.tcg.id}
             style={({ pressed }) => [styles.tcgRow, idx > 0 && styles.divider, pressed && { opacity: 0.6 }]}
-            onPress={() => router.push({ pathname: '/collection/[tcg]', params: { tcg: g.tcg.id } })}
+            // Cartes Topps : « collection/custom » est la fiche d'ajout ; leur liste est celle de toutes les cartes, filtrée.
+            onPress={() => router.push(g.tcg.id === 'custom' ? { pathname: '/collection/cards', params: { tcg: 'custom' } } : { pathname: '/collection/[tcg]', params: { tcg: g.tcg.id } })}
           >
             <View style={[styles.dot, { backgroundColor: g.tcg.color }]} />
             <View style={{ flex: 1, gap: 4 }}>

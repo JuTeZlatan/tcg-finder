@@ -26,20 +26,50 @@ const SET_SPORTS = [
 ];
 // Le nom lu va-t-il avec la fiche ? Une carte du catalogue porte ce nom, de la même année et de la même
 // catégorie (Disney, Football…) : sinon la ligne est un texte mal lu (« Anem ») et n'est pas retenue.
-export function nameFits(products, form) {
+// withNumber : la carte de ce nom doit aussi porter le numéro de la fiche (« Peter Pan » existe dans la série
+// Disney, mais la carte FS-9 est Wendy : ce nom-là ne va pas avec le numéro).
+export function nameFits(products, form, withNumber = false) {
   const want = words(form.name).filter((w) => w.length > 1);
   if (!want.length) return false;
-  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  const wantNum = numKey(form.number);
   return products.some((p) => {
-    if (OTHER_BRANDS.test(p.set)) return false;
+    if (!sameCardFamily(p, form)) return false;
     const x = parseProduct(p);
     const player = new Set(words(x.player));
     if (!want.every((w) => player.has(w))) return false;
-    if (year && x.year && Math.abs(Number(x.year) - Number(year)) > 1) return false;
-    const sport = catalogFields(p).sport;
-    return !form.sport || !sport || sport === form.sport || form.sport === 'Autre';
+    return !withNumber || !wantNum || numKey(x.number) === wantNum;
   });
 }
+
+// Même année (±1), même catégorie, pas une marque concurrente.
+function sameCardFamily(p, form) {
+  if (OTHER_BRANDS.test(p.set)) return false;
+  const x = parseProduct(p);
+  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  if (year && x.year && Math.abs(Number(x.year) - Number(year)) > 1) return false;
+  const sport = catalogFields(p).sport;
+  return !form.sport || !sport || sport === form.sport || form.sport === 'Autre';
+}
+
+// Le numéro lu désigne-t-il une seule personne au catalogue (même année, catégorie et série) ? → son nom exact.
+export function numberOwner(products, form) {
+  const wantNum = numKey(form.number);
+  if (!wantNum) return '';
+  const series = words(form.series).filter((w) => !SET_NOISE.has(w) && !/^(19|20)\d{2}$/.test(w) && w !== 'topps');
+  const owners = new Set();
+  let name = '';
+  for (const p of products) {
+    if (!sameCardFamily(p, form)) continue;
+    const x = parseProduct(p);
+    if (numKey(x.number) !== wantNum) continue;
+    if (series.length && !series.some((w) => x.setWords.includes(w))) continue;
+    owners.add(fold(x.player));
+    name = x.player;
+  }
+  return owners.size === 1 ? name : '';
+}
+// Numéro à lettres (FS-9, RC-12) : lu sans ambiguïté, contrairement à un nombre seul (souvent une autre donnée).
+export const codeNumber = (n) => /[a-z]/i.test(String(n || '')) && /\d/.test(String(n || ''));
 
 export function catalogFields(p) {
   const x = parseProduct(p);

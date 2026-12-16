@@ -676,4 +676,5 @@ export default {
   "Recherche de la photo sur le web…": "A procurar a foto na web…",
   "Vérification au catalogue des cotes…": "A verificar no catálogo de cotações…",
   "Analyse de la carte": "A analisar a carta",
+  "Hobby": "Hobby",
 };

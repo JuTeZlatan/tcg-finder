@@ -676,4 +676,5 @@ export default {
   "Recherche de la photo sur le web…": "正在网上搜索图片…",
   "Vérification au catalogue des cotes…": "正在核对价格目录…",
   "Analyse de la carte": "正在分析卡片",
+  "Hobby": "Hobby",
 };
