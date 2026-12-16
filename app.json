@@ -69,7 +69,15 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#07080B",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180
+        }
+      ]
     ],
     "scheme": "tcgfinder",
     "backgroundColor": "#0F1115"

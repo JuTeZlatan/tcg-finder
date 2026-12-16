@@ -5,7 +5,7 @@
 // Posé par-dessus l'appli (src/app/_layout.jsx) : l'appli se charge derrière et apparaît dès la connexion.
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text,
+  AccessibilityInfo, ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text,
   TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -17,6 +17,7 @@ import { useSettings } from '../lib/settings';
 import { useSync } from '../lib/sync';
 import { colors } from '../lib/theme';
 import { t } from '../lib/i18n';
+import LegalDocument from './LegalDocument';
 
 const GOLD = colors.accent;
 const INK = '#07080B';
@@ -101,6 +102,19 @@ function Welcome({ onGuest }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [guestAsk, setGuestAsk] = useState(false); // récapitulatif « sans compte » affiché
+  const [legal, setLegal] = useState(null); // 'terms' / 'privacy' : texte légal affiché
+  // Retour Android : ferme le texte légal, le récapitulatif ou le formulaire e-mail avant de quitter l'appli
+  // (écouteur posé après celui de l'écran, donc appelé avant lui).
+  useEffect(() => {
+    if (!legal && !guestAsk && !mode) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (legal) setLegal(null);
+      else if (guestAsk) setGuestAsk(false);
+      else setMode(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [legal, guestAsk, mode]);
   const [rise] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(rise, { toValue: 1, duration: 700, delay: 350, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
@@ -168,7 +182,7 @@ function Welcome({ onGuest }) {
           ) : (
             <>
               <Text style={styles.formTitle}>{mode === 'signup' ? t('Créer un compte') : t('Se connecter')}</Text>
-              <Field icon="mail-outline" value={email} onChangeText={setEmail} placeholder="E-mail" autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
+              <Field icon="mail-outline" value={email} onChangeText={setEmail} placeholder={t('E-mail')} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
               <Field
                 icon="lock-closed-outline"
                 value={password}
@@ -210,10 +224,12 @@ function Welcome({ onGuest }) {
           )}
           {busy ? <ActivityIndicator color={GOLD} /> : null}
           {message ? <Text style={[styles.message, message.error && { color: colors.danger }]}>{message.text}</Text> : null}
-          <Text style={styles.note}>{t('Ta collection reste sur ton téléphone. Le compte la sauvegarde et la retrouve sur tous tes appareils.')}</Text>
+          {mode ? <Text style={styles.note}>{t('Ta collection reste sur ton téléphone. Le compte la sauvegarde et la retrouve sur tous tes appareils.')}</Text> : null}
+          <Consent onOpen={setLegal} />
         </Animated.View>
       </ScrollView>
     </KeyboardAvoidingView>
+    {legal ? <LegalSheet doc={legal} onClose={() => setLegal(null)} /> : null}
     {guestAsk ? (
       <GuestSheet
         onConfirm={onGuest}
@@ -222,6 +238,37 @@ function Welcome({ onGuest }) {
       />
     ) : null}
     </>
+  );
+}
+
+// « En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité » : les deux liens
+// ouvrent le texte par-dessus l'écran. Phrase traduite d'un bloc ({terms}, {privacy} : liens), pour l'ordre des mots.
+function Consent({ onOpen }) {
+  const links = { terms: t('conditions d’utilisation'), privacy: t('politique de confidentialité') };
+  const parts = t('En continuant, tu acceptes les {terms} et la {privacy}.').split(/\{(terms|privacy)\}/);
+  return (
+    <Text style={styles.consent}>
+      {parts.map((part, i) => (i % 2 ? (
+        <Text key={i} style={styles.consentLink} onPress={() => onOpen(part)} suppressHighlighting>{links[part]}</Text>
+      ) : part))}
+    </Text>
+  );
+}
+
+function LegalSheet({ doc, onClose }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.legal, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.legalBar}>
+        <Text style={styles.legalTitle} numberOfLines={1}>{doc === 'terms' ? t('Conditions d’utilisation') : t('Politique de confidentialité')}</Text>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('Fermer')}>
+          <Ionicons name="close" size={26} color={colors.text} />
+        </Pressable>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 24 }}>
+        <LegalDocument doc={doc} showTitle={false} />
+      </ScrollView>
+    </View>
   );
 }
 
@@ -274,7 +321,23 @@ function GuestSheet({ onConfirm, onAccount, onClose }) {
 }
 
 // Éventail de dos de cartes : s'ouvre à l'arrivée, flotte doucement, reflet qui balaie la carte du centre.
+// « Supprimer les animations » (réglage d'accessibilité du téléphone) : éventail posé, sans mouvement continu.
+function useReduceMotion() {
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((v) => alive && setStill(v)).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setStill);
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return still;
+}
+
 function CardFan({ compact }) {
+  const still = useReduceMotion();
   const { width } = useWindowDimensions();
   const cardW = Math.min(compact ? 104 : 140, width * (compact ? 0.25 : 0.33));
   const cardH = cardW * (88 / 63);
@@ -282,6 +345,10 @@ function CardFan({ compact }) {
   const [float] = useState(() => new Animated.Value(0));
   const [shine] = useState(() => new Animated.Value(0));
   useEffect(() => {
+    if (still) {
+      open.setValue(1);
+      return undefined;
+    }
     Animated.spring(open, { toValue: 1, delay: 120, friction: 6, tension: 38, useNativeDriver: true }).start();
     const floating = Animated.loop(Animated.sequence([
       Animated.timing(float, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
@@ -299,15 +366,15 @@ function CardFan({ compact }) {
       floating.stop();
       shining.stop();
     };
-  }, [open, float, shine]);
+  }, [open, float, shine, still]);
 
   const spread = cardW * 0.42;
   return (
     <View style={[styles.fan, { height: cardH * 1.32 }]}>
-      <Sparkle size={14} style={{ top: '8%', left: '16%' }} delay={0} />
-      <Sparkle size={10} style={{ top: '20%', right: '14%' }} delay={700} />
-      <Sparkle size={8} style={{ bottom: '12%', left: '10%' }} delay={1400} />
-      <Sparkle size={12} style={{ bottom: '4%', right: '22%' }} delay={2100} />
+      <Sparkle size={14} style={{ top: '8%', left: '16%' }} delay={0} still={still} />
+      <Sparkle size={10} style={{ top: '20%', right: '14%' }} delay={700} still={still} />
+      <Sparkle size={8} style={{ bottom: '12%', left: '10%' }} delay={1400} still={still} />
+      <Sparkle size={12} style={{ bottom: '4%', right: '22%' }} delay={2100} still={still} />
       {FAN.map((src, i) => {
         const k = i - 2;
         const lift = float.interpolate({ inputRange: [0, 1], outputRange: [0, (k % 2 ? 1 : -1) * 6 - 4] });
@@ -356,9 +423,13 @@ function CardFan({ compact }) {
 }
 
 // Petite étoile dorée qui scintille.
-function Sparkle({ size, style, delay }) {
+function Sparkle({ size, style, delay, still }) {
   const [glow] = useState(() => new Animated.Value(0.15));
   useEffect(() => {
+    if (still) {
+      glow.setValue(0.8);
+      return undefined;
+    }
     const loop = Animated.loop(Animated.sequence([
       Animated.delay(delay),
       Animated.timing(glow, { toValue: 1, duration: 900, useNativeDriver: true }),
@@ -366,7 +437,7 @@ function Sparkle({ size, style, delay }) {
     ]));
     loop.start();
     return () => loop.stop();
-  }, [glow, delay]);
+  }, [glow, delay, still]);
   return (
     <Animated.View pointerEvents="none" style={[{ position: 'absolute', opacity: glow, transform: [{ scale: glow }] }, style]}>
       <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -479,5 +550,10 @@ const styles = StyleSheet.create({
   limitText: { color: colors.muted, fontSize: 13.5, lineHeight: 19 },
   later: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 14, backgroundColor: 'rgba(245, 184, 46, 0.08)' },
   laterText: { flex: 1, color: colors.text, fontSize: 13.5, lineHeight: 19 },
+  consent: { color: colors.muted, fontSize: 12.5, lineHeight: 18, textAlign: 'center', paddingHorizontal: 8 },
+  consentLink: { color: colors.text, textDecorationLine: 'underline' },
+  legal: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg },
+  legalBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingBottom: 8 },
+  legalTitle: { flex: 1, color: colors.text, fontSize: 20, fontWeight: '800' },
   note: { color: 'rgba(154, 161, 178, 0.75)', fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 4 },
 });

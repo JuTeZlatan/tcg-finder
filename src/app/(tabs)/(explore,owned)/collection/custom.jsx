@@ -15,6 +15,7 @@ import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { catalogFields, codeNumber, nameFits, numberOwner, pcFallbackQueries, pcNameQueries, pcQueries, rankProducts } from '../../../../lib/pcMatch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
+import { ebayUrl, vintedUrl } from '../../../../lib/marketLinks';
 import { readCard } from '../../../../lib/scanImage';
 
 // Cote PriceCharting : réservée aux cartes Topps (et plus tard aux abonnés).
@@ -33,9 +34,9 @@ const toText = (v) => (v == null ? '' : String(fromStoredEur(v)).replace('.', ',
 const marketSearches = (text) => {
   const q = encodeURIComponent(text);
   return [
-    { label: t('Ventes réussies eBay'), url: `https://www.ebay.fr/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1` },
-    { label: t('Annonces eBay'), url: `https://www.ebay.fr/sch/i.html?_nkw=${q}` },
-    { label: t('Annonces Vinted'), url: `https://www.vinted.fr/catalog?search_text=${q}` },
+    { label: t('Ventes réussies eBay'), url: ebayUrl(q, true) },
+    { label: t('Annonces eBay'), url: ebayUrl(q) },
+    { label: t('Annonces Vinted'), url: vintedUrl(q) },
   ];
 };
 

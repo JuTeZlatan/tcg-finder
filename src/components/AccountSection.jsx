@@ -127,7 +127,7 @@ export default function AccountSection() {
             style={styles.input}
             value={email}
             onChangeText={setEmail}
-            placeholder="E-mail"
+            placeholder={t('E-mail')}
             placeholderTextColor={colors.muted}
             autoCapitalize="none"
             autoComplete="email"

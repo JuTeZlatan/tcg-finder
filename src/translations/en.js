@@ -704,4 +704,12 @@ export default {
   "Continuer sans compte quand même": "Continue without an account anyway",
   "Pas encore de compte ?": "No account yet?",
   "Créer un compte avec un e-mail": "Create an account with e-mail",
+  "Conditions d’utilisation": "Terms of use",
+  "Politique de confidentialité": "Privacy policy",
+  "conditions d’utilisation": "terms of use",
+  "politique de confidentialité": "privacy policy",
+  "En continuant, tu acceptes les {terms} et la {privacy}.": "By continuing, you accept the {terms} and the {privacy}.",
+  "Dernière mise à jour : {date}": "Last updated: {date}",
+  "Voir la version en ligne": "View the online version",
+  "E-mail": "E-mail",
 };

@@ -74,11 +74,13 @@ const planeswalkerList = memo(async () => {
 // autre langue (planeswalkers japonais « ★ » de War of the Spark, promos propres au Japon ou à la Chine…) sont
 // ajoutées pour cette langue ; une extension sans aucune carte anglaise montre ses cartes dans leur langue d'origine.
 const setPrints = memo(async (setCode, lang = 'en') => {
-  const search = (q, multi) => fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(q)}&order=set&unique=prints&include_extras=true&include_variations=true${multi ? '&include_multilingual=true' : ''}`).catch(() => []);
+  // Une recherche en échec (trop de requêtes, réseau) fait échouer le chargement (« Réessayer ») : jamais une
+  // extension affichée vide. Seule la recherche multilingue, en complément, peut manquer.
+  const search = (q, multi) => fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(q)}&order=set&unique=prints&include_extras=true&include_variations=true${multi ? '&include_multilingual=true' : ''}`);
   const english = await search(`e:${setCode}`, false);
   const sl = SCRYFALL_LANG[lang] || lang;
   if (lang === 'en' && english.length) return english;
-  const own = await search(english.length ? `e:${setCode} lang:${sl}` : `e:${setCode}`, true);
+  const own = english.length ? await search(`e:${setCode} lang:${sl}`, true).catch(() => []) : await search(`e:${setCode}`, true);
   const known = new Set(english.map((c) => c.collector_number));
   const extra = new Map();
   for (const c of own) {

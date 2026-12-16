@@ -40,8 +40,22 @@ export const priceEnabled = !!LENS_URL;
 // sites : ['s'] SportsCardsPro (sport), ['p'] PriceCharting (Star Wars, Marvel…), par défaut les deux.
 // En cas d'affluence le relais met les demandes en file d'attente (jusqu'à ~1 min) : délai long, puis un nouvel essai.
 const PRICE_TIMEOUT = 90000;
-export async function lookupPrice(query, id = null, sites = null) {
-  if (!LENS_URL || (!id && !query?.trim())) return { error: true };
+// Recherches déjà faites pendant la session (30 min) et recherches en cours partagées : « Vérifier la fiche », un
+// nouveau scan de la même carte ou une recherche répétée répondent aussitôt, sans nouvel appel au relais.
+const PRICE_MEMO = 30 * 60 * 1000;
+const priceMemo = new Map();
+export function lookupPrice(query, id = null, sites = null) {
+  if (!LENS_URL || (!id && !query?.trim())) return Promise.resolve({ error: true });
+  const key = JSON.stringify(id ? { id: String(id) } : { q: query.trim().toLowerCase(), sites });
+  const hit = priceMemo.get(key);
+  if (hit && Date.now() - hit.at < PRICE_MEMO) return hit.promise;
+  const promise = askPrice(query, id, sites);
+  priceMemo.set(key, { at: Date.now(), promise });
+  // Échec : rien n'est gardé, la recherche suivante réessaie.
+  promise.then((r) => { if (r.error) priceMemo.delete(key); });
+  return promise;
+}
+async function askPrice(query, id, sites) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), PRICE_TIMEOUT);

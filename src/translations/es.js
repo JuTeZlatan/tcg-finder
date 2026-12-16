@@ -704,4 +704,12 @@ export default {
   "Continuer sans compte quand même": "Continuar sin cuenta de todos modos",
   "Pas encore de compte ?": "¿Aún no tienes cuenta?",
   "Créer un compte avec un e-mail": "Crear una cuenta con un correo",
+  "Conditions d’utilisation": "Condiciones de uso",
+  "Politique de confidentialité": "Política de privacidad",
+  "conditions d’utilisation": "condiciones de uso",
+  "politique de confidentialité": "política de privacidad",
+  "En continuant, tu acceptes les {terms} et la {privacy}.": "Al continuar, aceptas las {terms} y la {privacy}.",
+  "Dernière mise à jour : {date}": "Última actualización: {date}",
+  "Voir la version en ligne": "Ver la versión en línea",
+  "E-mail": "Correo electrónico",
 };

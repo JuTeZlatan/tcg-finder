@@ -65,7 +65,13 @@ export async function fetchWithTimeout(url, options = {}, timeout = TIMEOUT) {
 }
 
 async function download(url, allowMissing) {
-  const res = await fetchWithTimeout(url, { headers: HEADERS });
+  let res = await fetchWithTimeout(url, { headers: HEADERS });
+  // « Trop de requêtes » (429) ou panne passagère du serveur : deux nouveaux essais, après une courte attente.
+  for (const wait of [800, 2000]) {
+    if (res.status !== 429 && res.status < 500) break;
+    await sleep(wait);
+    res = await fetchWithTimeout(url, { headers: HEADERS });
+  }
   if (allowMissing && (res.status === 404 || res.status === 400)) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status} (${url.split('/')[2]})`);
   return res.json();

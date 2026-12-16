@@ -704,4 +704,12 @@ export default {
   "Continuer sans compte quand même": "仍然不登录继续",
   "Pas encore de compte ?": "还没有账户？",
   "Créer un compte avec un e-mail": "使用电子邮件创建账户",
+  "Conditions d’utilisation": "使用条款",
+  "Politique de confidentialité": "隐私政策",
+  "conditions d’utilisation": "使用条款",
+  "politique de confidentialité": "隐私政策",
+  "En continuant, tu acceptes les {terms} et la {privacy}.": "继续即表示你接受{terms}和{privacy}。",
+  "Dernière mise à jour : {date}": "最后更新：{date}",
+  "Voir la version en ligne": "查看在线版本",
+  "E-mail": "电子邮件",
 };

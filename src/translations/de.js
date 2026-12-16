@@ -704,4 +704,12 @@ export default {
   "Continuer sans compte quand même": "Trotzdem ohne Konto fortfahren",
   "Pas encore de compte ?": "Noch kein Konto?",
   "Créer un compte avec un e-mail": "Konto mit E-Mail erstellen",
+  "Conditions d’utilisation": "Nutzungsbedingungen",
+  "Politique de confidentialité": "Datenschutzerklärung",
+  "conditions d’utilisation": "Nutzungsbedingungen",
+  "politique de confidentialité": "Datenschutzerklärung",
+  "En continuant, tu acceptes les {terms} et la {privacy}.": "Indem du fortfährst, akzeptierst du die {terms} und die {privacy}.",
+  "Dernière mise à jour : {date}": "Zuletzt aktualisiert: {date}",
+  "Voir la version en ligne": "Online-Version ansehen",
+  "E-mail": "E-Mail",
 };

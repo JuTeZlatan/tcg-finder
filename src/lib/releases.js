@@ -5,6 +5,7 @@ import { loadBundledFile } from '../api/bundledData';
 import { loadData } from '../api/dataSource';
 import { getTcg, dataLang } from '../api';
 import { t } from './i18n';
+import { amazonUrl, ebayUrl } from './marketLinks';
 
 export const DAY = 86400000;
 export const SOON_DAYS = 14;
@@ -94,7 +95,7 @@ export function releaseLinks(release) {
   const q = encodeURIComponent(name);
   const game = getTcg(release.tcg)?.name;
   return [
-    { key: 'amazon', label: 'Amazon', url: `https://www.amazon.fr/s?k=${encodeURIComponent(game ? `${game} ${name}` : name)}` },
-    { key: 'ebay', label: 'eBay', url: `https://www.ebay.fr/sch/i.html?_nkw=${q}` },
+    { key: 'amazon', label: 'Amazon', url: amazonUrl(encodeURIComponent(game ? `${game} ${name}` : name)) },
+    { key: 'ebay', label: 'eBay', url: ebayUrl(q) },
   ];
 }

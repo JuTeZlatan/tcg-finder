@@ -116,6 +116,24 @@ const withCompletions = async (set, lang) => {
   const known = new Set((set.cards || []).map((c) => c.localId));
   return [...(set.cards || []), ...extra.filter((c) => !known.has(c.localId))];
 };
+// Extension connue de TCGdex dans une langue mais sans aucune carte (Destinées Occultes en italien, anciennes
+// extensions espagnoles…) : cartes de la même extension dans une autre langue (mêmes identifiants, même fiche par
+// getCard), plutôt qu'une page vide. Le japonais et le chinois partagent leurs codes d'extension.
+const NEIGHBOURS = { fr: ['en', 'de', 'it', 'es'], en: ['fr', 'de', 'it', 'es'], de: ['en', 'fr', 'it', 'es'], it: ['en', 'fr', 'es', 'de'], es: ['en', 'fr', 'it', 'de'], ja: ['zh'], zh: ['ja'] };
+async function cardsOf(setId, lang) {
+  const own = await withCompletions(await setDetail(setId, lang), lang);
+  if (own.length || setId.startsWith('tcg-')) return own;
+  for (const other of NEIGHBOURS[lang] || []) {
+    const set = await setDetail(setId, other).catch(() => null);
+    const cards = set ? await withCompletions(set, other) : [];
+    if (cards.length) return cards;
+  }
+  return own;
+}
+// Nombre exact de cartes de chaque extension dans chaque langue (celles que l'appli affiche, secrètes comprises),
+// calculé chaque jour par la collecte avec ce même code (pipeline/setSizes.mjs) : { langue: { extension: nombre } }.
+// 0 : extension sans aucune carte dans aucune langue (TCGdex n'en a que le nom) → masquée.
+const setSizes = memo(async () => loadData('pokemon/set-sizes.json', async () => ({})).catch(() => ({})));
 // Fiche d'une carte reprise de TCGplayer (introuvable chez TCGdex dans toutes les langues) : nom anglais, photo,
 // caractéristiques et prix TCGplayer.
 const TCGPLAYER_DETAILS = { Rarity: 'rarity', HP: 'hp', Stage: 'stage', Weakness: 'weakness', 'Retreat Cost': 'retreat', 'Card Type': 'types' };
@@ -266,9 +284,10 @@ const adapter = {
   source: { name: 'TCGdex', url: 'https://tcgdex.dev' },
 
   getSets: memo(async (lang) => {
-    const [own, { dates: intlDates, pocket }, localDates, setLogos, withheld, cn] = await Promise.all([
-      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(), lang === 'zh' ? cnOnly() : [],
+    const [own, { dates: intlDates, pocket }, localDates, setLogos, withheld, cn, sizes] = await Promise.all([
+      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(), lang === 'zh' ? cnOnly() : [], setSizes(),
     ]);
+    const size = sizes?.[lang] || {};
     const sets = [...own, ...cn, ...(await extraOf(lang)).map((x) => ({ ...x, cardCount: { official: x.count }, fromTcgplayer: true }))];
     const waiting = new Set(withheld?.[lang] || []);
     // Extensions japonaises / chinoises : dates collectées chaque jour (l'API GraphQL ne couvre que l'international).
@@ -277,12 +296,14 @@ const adapter = {
     // Sans logo ni symbole TCGdex : image du booster TCGplayer (le chinois reprend les codes japonais).
     const fallbackLogos = (asian ? setLogos.ja : setLogos.intl) || {};
     return sets
-      .filter((s) => !pocket.has(s.id) && !waiting.has(s.id))
+      .filter((s) => !pocket.has(s.id) && !waiting.has(s.id) && size[s.id] !== 0)
       .map((s) => ({
         id: s.id,
         name: s.name,
         logo: s.logo ? `${s.logo}.png` : s.symbol ? `${s.symbol}.png` : fallbackLogos[s.id] || null,
+        // count : total imprimé sur les cartes (« 045/128 », lu par le scanner) ; size : toutes les cartes de la page.
         count: s.cardCount?.official ?? s.cardCount?.total,
+        size: size[s.id] ?? (Math.max(s.cardCount?.total || 0, s.cardCount?.official || 0) || null),
         date: dates.get(s.id) || s.date || '',
         subtitle: [s.fromTcgplayer ? s.code : s.id, dates.get(s.id) || s.date].filter(Boolean).join(' · '),
       }))
@@ -293,11 +314,11 @@ const adapter = {
   getCards: memo(async (setId, lang) => {
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
     const [set, collected, ownCm] = await Promise.all([
-      setDetail(setId, lang),
+      cardsOf(setId, lang),
       tcgplayerPrices(lang),
       intl ? cardmarketProducts() : {},
     ]);
-    return sortByNumber(await withCompletions(set, lang), (c) => c.localId, setId).map((c) => ({
+    return sortByNumber(set, (c) => c.localId, setId).map((c) => ({
       id: c.id, name: c.name, number: c.localId, image: imageOf(c, collected, 'low', lang),
       prices: prices(ownCm[c.id] ? { cardmarket: { unit: 'EUR', ...ownCm[c.id][1] } } : null, tcgplayerOf(c, collected)),
       facets: { rarity: null, type: c.category || null, color: null },
@@ -309,12 +330,12 @@ const adapter = {
   getVersions: memo(async (setId, lang) => {
     const intl = TCGPLAYER_FILE[lang] === 'tcgplayer';
     const [set, collected, versions, ownCm] = await Promise.all([
-      setDetail(setId, lang),
+      cardsOf(setId, lang),
       tcgplayerPrices(lang),
       intl ? tcgplayerVersions() : {},
       intl ? cardmarketProducts() : {},
     ]);
-    return sortByNumber(await withCompletions(set, lang), (c) => c.localId, setId).flatMap((c) => {
+    return sortByNumber(set, (c) => c.localId, setId).flatMap((c) => {
       const pricing = ownCm[c.id] ? { cardmarket: { unit: 'EUR', ...ownCm[c.id][1] } } : null;
       const cardPrices = [...prices(pricing, tcgplayerOf(c, collected)), ...versionsBlock(versions[c.id])];
       return versionsOfCard({ id: c.id, name: c.name, number: c.localId, image: imageOf(c, collected, 'low', lang), prices: cardPrices }, cardPrices);

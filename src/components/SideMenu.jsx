@@ -15,6 +15,7 @@ import { scanFeedback } from '../lib/scanFeedback';
 import { CURRENCIES, PRICE_SOURCES, formatPrice, sourceKeys, toggleSource } from '../lib/prices';
 import { colors, radius } from '../lib/theme';
 import AccountSection, { DataActions } from './AccountSection';
+import LegalDocument from './LegalDocument';
 import { APP_LANGS, plural, t, useI18n } from '../lib/i18n';
 
 // La photo d'avatar est copiée dans l'espace de l'appli (le cache peut être vidé par le système).
@@ -50,7 +51,7 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
   // Ouverture : la fenêtre apparaît tout de suite (l'animation d'entrée suit) ; elle ne disparaît qu'après la sortie.
   if (open && !visible) setVisible(true);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
-  // 'main' (profil, compte), 'settings' (page Réglages) ou 'language' (langue de l'appli) ;
+  // 'main' (profil, compte), 'settings' (page Réglages), 'language' (langue de l'appli), 'terms' / 'privacy' (textes légaux) ;
   // une fois refermé, le menu se rouvre sur la page principale.
   const [page, setPage] = useState(initialPage);
   if (!open && !visible && page !== 'main') setPage('main');
@@ -139,9 +140,17 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
           <View style={{ gap: 8 }}>
             <NavRow icon="settings-outline" label={t('Réglages')} onPress={() => setPage('settings')} />
             <NavRow icon="language-outline" label={t('Langue')} value={APP_LANGS[appLang]} onPress={() => setPage('language')} />
+            <NavRow icon="document-text-outline" label={t('Conditions d’utilisation')} onPress={() => setPage('terms')} />
+            <NavRow icon="shield-checkmark-outline" label={t('Politique de confidentialité')} onPress={() => setPage('privacy')} />
           </View>
           {/* Tout effacer (téléphone et compte en ligne) ; supprimer le compte. */}
           <DataActions />
+          </>
+          ) : page === 'terms' || page === 'privacy' ? (
+          <>
+          {/* Conditions d'utilisation / politique de confidentialité (même texte que la page en ligne) */}
+          {backTo(page === 'terms' ? t('Conditions d’utilisation') : t('Politique de confidentialité'))}
+          <LegalDocument doc={page} showTitle={false} />
           </>
           ) : page === 'language' ? (
           <>

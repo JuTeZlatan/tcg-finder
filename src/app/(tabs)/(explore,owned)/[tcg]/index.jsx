@@ -201,7 +201,7 @@ export default function TcgScreen() {
               <SetLogo uri={s.logo} tint={s.logoTint} owner={`${tcg.id}|s|${s.id}`} lang={lang} keepSpace={withLogos} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.setName} numberOfLines={2}>{s.name}</Text>
-                <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? localDates(s.subtitle) : null, s.count ? plural(s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
+                <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? localDates(s.subtitle) : null, (s.size || s.count) ? plural(s.size || s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
               </View>
             </Pressable>
           )}

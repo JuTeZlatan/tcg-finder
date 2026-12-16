@@ -36,3 +36,12 @@ Le même Worker donne la cote PriceCharting d'une carte Topps (sans grade, grade
 Réponses gardées 24 h en cache par le Worker (l'API est limitée à une requête par seconde ; cotes mises à jour une fois
 par jour). Licence : les données de l'API sont réservées à un usage interne ; les montrer aux utilisateurs d'une appli
 publiée demande une licence commerciale et un accord écrit de PriceCharting (à demander avant la sortie sur le store).
+
+## Mesure des lenteurs
+
+Chaque réponse du relais porte un en-tête `Server-Timing` (et, pour les cotes, un champ `timing`) : temps total, cache
+(hit / miss / shared), attente dans la file, temps de réponse de l'API, nombre d'essais. Une ligne par demande est
+écrite dans les journaux du Worker (Cloudflare → le Worker → Observabilité / Logs, « Begin log stream »).
+Test rapide (une recherche déjà faite répond en ~0,1 s, une nouvelle en ~1 s par site) :
+
+    curl -s -D - -o /dev/null -X POST -H "content-type: application/json" -d '{"price":"2024 topps chrome mbappe 10","sites":["s"]}' <adresse du Worker>
