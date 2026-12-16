@@ -96,6 +96,9 @@ function Backdrop() {
 function Welcome({ onGuest }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // Textes plus longs dans certaines langues (portugais, allemand…) : si la page dépasse l'écran, éventail réduit,
+  // pour que tout reste visible sans faire défiler (jusqu'aux liens des conditions).
+  const [tight, setTight] = useState(false);
   const [mode, setMode] = useState(null); // null : choix ; 'signin' / 'signup' : formulaire e-mail
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -132,7 +135,7 @@ function Welcome({ onGuest }) {
     }
   };
   const lift = { opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] };
-  const compact = height < 720 || !!mode; // petits écrans et formulaire : éventail réduit
+  const compact = height < 720 || !!mode || tight; // petits écrans, textes longs et formulaire : éventail réduit
 
   return (
     <>
@@ -141,6 +144,9 @@ function Welcome({ onGuest }) {
         contentContainerStyle={[styles.page, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }]}
         keyboardShouldPersistTaps="handled"
         bounces={false}
+        onContentSizeChange={(_w, h) => {
+          if (!mode && h > height + 1) setTight(true);
+        }}
       >
         <CardFan compact={compact} />
 

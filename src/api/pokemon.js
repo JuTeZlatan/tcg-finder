@@ -218,6 +218,23 @@ const speciesList = memo(async () => {
   }
 });
 const SPECIES_LANG = { fr: 1, en: 2, ja: 3, zh: 4 };
+const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, "'").trim();
+// Recherche en lettres latines dans une langue à écriture japonaise ou chinoise : le nom français ou anglais d'une espèce
+// contenu dans la recherche (mot entier) remplacé par son nom dans la langue des cartes : { name, rest } (rest : les
+// autres mots, « ex », « v »…). Rien à traduire → null.
+async function nativeQuery(query, lang) {
+  const col = { ja: 3, zh: 4 }[lang];
+  if (!col || !/[a-z]/i.test(query)) return null;
+  const q = ` ${fold(query)} `;
+  let best = null;
+  for (const row of await speciesList()) {
+    for (const name of [row[1], row[2]].map(fold)) {
+      if (name.length >= 3 && q.includes(` ${name} `) && row[col] && (!best || name.length > best[0].length)) best = [name, row[col]];
+    }
+  }
+  if (!best) return null;
+  return { name: best[1], rest: q.replace(` ${best[0]} `, ' ').split(/\s+/).filter(Boolean) };
+}
 // Nom de la catégorie chez TCGdex, dans chaque langue (le filtre se fait sur le texte localisé).
 const CATEGORY_NAMES = {
   trainer: { en: 'Trainer', fr: 'Dresseur', de: 'Trainer', it: 'Allenatore', es: 'Entrenador', ja: 'Trainer', zh: 'Trainer' },
@@ -343,10 +360,23 @@ const adapter = {
   }),
 
   searchCards: memo(async (query, lang) => {
-    const path = `/cards?name=${encodeURIComponent(query)}&pagination:itemsPerPage=120`;
-    const cards = await zhJoin(lang, path, await getJSON(`${base(lang)}${path}`, { allowMissing: true }));
+    const find = async (q) => {
+      const path = `/cards?name=${encodeURIComponent(q)}&pagination:itemsPerPage=120`;
+      return (await zhJoin(lang, path, await getJSON(`${base(lang)}${path}`, { allowMissing: true }))) || [];
+    };
+    // Cartes japonaises ou chinoises cherchées en lettres latines (« pikachu », « Dracaufeu ex ») : le nom de l'espèce est
+    // traduit (liste des espèces : français, anglais → japonais, chinois) ; les deux recherches sont réunies.
+    // (« ex », « V »… collés au nom en japonais et en chinois : recherche sur le nom seul, puis le reste exigé dans le nom)
+    const native = await nativeQuery(query, lang);
+    const squash = (x) => fold(x).replace(/\s+/g, '');
+    const lists = await Promise.all([
+      find(query),
+      native ? find(native.name).then((list) => list.filter((c) => native.rest.every((w) => squash(c.name).includes(w)))) : [],
+    ]);
+    const seen = new Set();
+    const cards = lists.flat().filter((c) => !seen.has(c.id) && seen.add(c.id));
     const [{ pocket }, collected] = await Promise.all([setsMeta(), tcgplayerPrices(lang)]);
-    return (cards || [])
+    return cards
       .filter((c) => !pocket.has(setIdOf(c.id)))
       .map((c) => ({ id: c.id, name: c.name, number: c.localId, subtitle: c.id, image: imageOf(c, collected, 'low', lang) }));
   }),

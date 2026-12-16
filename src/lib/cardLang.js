@@ -18,8 +18,9 @@ const STORAGE_KEY = 'cardLang';
 const CardLangContext = createContext(null);
 
 export function CardLangProvider({ children }) {
-  // Par défaut : la langue du téléphone si des cartes existent dans cette langue, sinon le français.
-  const [cardLang, setState] = useState(() => (CARD_LANGS.includes(getLocales()[0]?.languageCode) ? getLocales()[0].languageCode : 'fr'));
+  // Par défaut : la langue du téléphone si des cartes existent dans cette langue, sinon l'anglais (cartes internationales :
+  // un téléphone en portugais, néerlandais, polonais… n'arrive plus sur les cartes françaises).
+  const [cardLang, setState] = useState(() => (CARD_LANGS.includes(getLocales()[0]?.languageCode) ? getLocales()[0].languageCode : 'en'));
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
