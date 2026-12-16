@@ -61,7 +61,7 @@ export default function CollectionScreen() {
         <Ionicons name="albums-outline" size={64} color={colors.muted} />
         <Text style={styles.emptyTitle}>{t('Ta collection est vide')}</Text>
         <Text style={styles.emptyText}>
-          {t('Dans « Explorer », touche le bouton + sur une carte (ou « Ajouter à ma collection » sur sa fiche). Tu verras ici sa valeur, ta progression par extension et l’évolution de ta collection.')}
+          {t('Dans « Accueil », touche le bouton + sur une carte (ou « Ajouter à ma collection » sur sa fiche). Tu verras ici sa valeur, ta progression par extension et l’évolution de ta collection.')}
         </Text>
         <Pressable style={styles.cta} onPress={() => router.navigate('/(tabs)/(explore)')}>
           <Ionicons name="search" size={18} color="#1A1A1A" />

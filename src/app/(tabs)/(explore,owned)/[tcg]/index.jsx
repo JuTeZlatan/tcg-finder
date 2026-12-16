@@ -9,6 +9,7 @@ import { colors, radius } from '../../../../lib/theme';
 import LangToggle from '../../../../components/LangToggle';
 import { Loading, ErrorView } from '../../../../components/Status';
 import { plural, t, useI18n } from '../../../../lib/i18n';
+import { localDates } from '../../../../lib/setNames';
 import { compareText } from '../../../../lib/compare';
 
 const GAP = 10;
@@ -64,6 +65,8 @@ export default function TcgScreen() {
     const f = filter.trim().toLowerCase();
     return (sets.data || []).filter((s) => !f || s.name.toLowerCase().includes(f) || s.subtitle?.toLowerCase().includes(f));
   }, [sets.data, filter]);
+  // Jeu dont des extensions ont un logo : place gardée pour celles qui n'en ont pas (noms alignés).
+  const withLogos = useMemo(() => (sets.data || []).some((s) => s.logo), [sets.data]);
 
   const shownCharacters = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -195,10 +198,10 @@ export default function TcgScreen() {
               style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
               onPress={() => router.push({ pathname: '/[tcg]/set/[setId]', params: { tcg: tcg.id, setId: s.id, name: s.name } })}
             >
-              <SetLogo uri={s.logo} tint={s.logoTint} owner={`${tcg.id}|s|${s.id}`} lang={lang} />
+              <SetLogo uri={s.logo} tint={s.logoTint} owner={`${tcg.id}|s|${s.id}`} lang={lang} keepSpace={withLogos} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.setName} numberOfLines={2}>{s.name}</Text>
-                <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? s.subtitle : null, s.count ? plural(s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
+                <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? localDates(s.subtitle) : null, s.count ? plural(s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
               </View>
             </Pressable>
           )}
@@ -210,9 +213,9 @@ export default function TcgScreen() {
 
 // Logo d'extension (ou symbole, ou image du booster selon le jeu) ; masqué s'il ne se charge pas.
 // `tint` : symbole monochrome (Magic) recoloré pour rester lisible sur fond sombre.
-function SetLogo({ uri, tint, owner, lang }) {
+function SetLogo({ uri, tint, owner, lang, keepSpace }) {
   const [failed, setFailed] = useState(false);
-  if (!uri || failed) return null;
+  if (!uri || failed) return keepSpace ? <View style={styles.logo} /> : null;
   return (
     <View style={styles.logo}>
       <QuickImage uri={uri} owner={owner} lang={lang} style={styles.logoImg} contentFit="contain" tintColor={tint ? colors.text : undefined} onError={() => setFailed(true)} />

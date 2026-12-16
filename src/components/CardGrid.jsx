@@ -16,6 +16,7 @@ import { wishKey } from '../lib/wishlist';
 import { averagePrice, formatPrice, getUsdToEur } from '../lib/prices';
 import { EMPTY_FILTERS, FACETS, PRICE_BANDS, activeCount, applyFilters, facetValues, rarityRanks, totalOf } from '../lib/cardFilters';
 import { plural, t } from '../lib/i18n';
+import { setLabel } from '../lib/setNames';
 
 const GAP = 10;
 const PADDING = 16;
@@ -24,7 +25,8 @@ const PADDING = 16;
 // sont des versions précises (master set) : le « + » ajoute directement cette version.
 // Tris et filtres (src/lib/cardFilters.js) : prix moyen, rareté, type, couleur, possédées / manquantes / recherchées ;
 // le tri choisi est gardé pour les autres extensions (réglage gridSort).
-export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra }) {
+// setNames : Map code → nom d'extension (recherche) : le nom s'affiche sous la carte à la place du code.
+export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra, setNames }) {
   const cards = useAsync(load, deps);
   // « + » : exemplaire dans la langue choisie, même si les données affichées sont anglaises (Riftbound en français).
   const own = copyLang(tcg, useGameLang(tcg.id).cardLang);
@@ -160,7 +162,7 @@ export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra }) 
             <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
             {c.label ? <Text style={styles.version} numberOfLines={2}>{c.label}</Text> : null}
             <Text style={styles.meta} numberOfLines={1}>
-              {[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}
+              {[c.number && `#${c.number}`, setLabel(c, setNames)].filter(Boolean).join(' · ')}
             </Text>
             {price != null ? <Text style={styles.price} numberOfLines={1}>{formatPrice(price, 'EUR')}</Text> : null}
           </Pressable>

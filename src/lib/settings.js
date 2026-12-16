@@ -6,6 +6,8 @@ import { loadRates, setDisplayCurrency, setPreferredSource } from './prices';
 export const STORAGE_KEY = 'settings.v1';
 const DEFAULTS = {
   pseudo: '',
+  // « Continuer sans compte » choisi sur l'écran d'accueil (src/components/WelcomeGate.jsx) : il ne s'affiche plus.
+  guest: false,
   // avatar : { type: 'photo', uri } ou { type: 'game', id } (icône d'un jeu), null = initiale du pseudo
   avatar: null,
   // Vue d'une extension à l'ouverture : 'simple' (une carte par numéro) ou 'master' (chaque version)

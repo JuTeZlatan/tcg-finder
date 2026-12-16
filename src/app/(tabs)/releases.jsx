@@ -20,6 +20,16 @@ import { getAppLang, locale, t } from '../../lib/i18n';
 const MONTH = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
 const FULL_DATE = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
+// Date encore approximative (« Début 2027 », « Fin 2026 ») : rangée à la fin de la période annoncée, après les sorties
+// datées de cette période (et non au 1er janvier, avant toutes celles de janvier).
+const APPROX_END = [[/d[ée]but/i, '-03-31'], [/printemps/i, '-06-20'], [/mi-|milieu/i, '-06-30'], [/[ée]t[ée]/i, '-09-22'], [/automne/i, '-12-20'], [/fin/i, '-12-31']];
+function sortKey(r) {
+  if (!r.approx) return r.date;
+  const year = String(r.approx).match(/(19|20)\d{2}/)?.[0] || r.date.slice(0, 4);
+  const end = APPROX_END.find(([re]) => re.test(r.approx))?.[1];
+  return end ? `${year}${end}~` : `${r.date}~`;
+}
+
 export default function ReleasesScreen() {
   const data = useAsync(() => loadReleases(), []);
   const { items } = useCollection();
@@ -44,7 +54,7 @@ export default function ReleasesScreen() {
         const own = releaseIn(r, [appLang, cardLang, 'en']);
         return { ...r, name: (own.translated ? own.name : names.data?.get(r.key)) || own.name, date: own.date, days: daysUntil(own.date) };
       })
-      .sort((a, b) => a.date.localeCompare(b.date)),
+      .sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
     [data.data, names.data, appLang, cardLang],
   );
   const visible = all.filter((r) => (filter === 'all' ? true : filter === 'mine' ? myGames.has(r.tcg) : r.tcg === filter));

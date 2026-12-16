@@ -1,4 +1,4 @@
-// Menu latéral (profil et réglages) : s'ouvre depuis la gauche sur une partie de l'écran, par le bouton « Menu »
+// Menu latéral (profil et réglages) : s'ouvre depuis la droite sur une partie de l'écran, par le bouton « Profil »
 // de la barre d'onglets. En haut : avatar rond et pseudo, puis prix et réglages.
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -44,7 +44,8 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const panelWidth = Math.min(340, width * 0.82);
-  const [x] = useState(() => new Animated.Value(-panelWidth));
+  // Bouton « Profil » en bas à droite : le menu entre par la droite.
+  const [x] = useState(() => new Animated.Value(panelWidth));
   const [visible, setVisible] = useState(open);
   // Ouverture : la fenêtre apparaît tout de suite (l'animation d'entrée suit) ; elle ne disparaît qu'après la sortie.
   if (open && !visible) setVisible(true);
@@ -59,12 +60,12 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
   const { items, refresh, refreshPrices } = useCollection();
   const total = useMemo(() => summarize(items), [items]);
 
-  // Entrée depuis la gauche ; à la fermeture, sortie animée puis disparition de la fenêtre.
+  // Entrée depuis la droite ; à la fermeture, sortie animée puis disparition de la fenêtre.
   useEffect(() => {
     if (open) {
       Animated.timing(x, { toValue: 0, duration: 220, useNativeDriver: true }).start();
     } else {
-      Animated.timing(x, { toValue: -panelWidth, duration: 180, useNativeDriver: true }).start(() => setVisible(false));
+      Animated.timing(x, { toValue: panelWidth, duration: 180, useNativeDriver: true }).start(() => setVisible(false));
     }
   }, [open, panelWidth, x]);
 
@@ -264,14 +265,14 @@ function Option({ icon, label, onPress }) {
 }
 
 // Panneau légèrement transparent (couleurs du thème) pour voir l'écran derrière.
-const PANEL_BG = 'rgba(35, 39, 51, 0.94)'; // colors.surfaceAlt
-const ITEM_BG = 'rgba(25, 28, 35, 0.85)'; // colors.surface
+const PANEL_BG = colors.surfaceAlt; // opaque : la page dessous ne transparaît plus
+const ITEM_BG = colors.surface;
 
 const styles = StyleSheet.create({
   sourceHint: { color: colors.muted, fontSize: 12, marginTop: 6 },
   root: { flex: 1 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
-  panel: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: PANEL_BG, borderTopRightRadius: 20, borderBottomRightRadius: 20 },
+  panel: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: PANEL_BG, borderTopLeftRadius: 20, borderBottomLeftRadius: 20 },
   profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.accent, overflow: 'hidden' },
   avatarEmpty: { alignItems: 'center', justifyContent: 'center' },

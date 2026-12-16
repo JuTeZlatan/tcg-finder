@@ -12,6 +12,7 @@ import { useCardLang } from '../../../lib/cardLang';
 import { GAME_ICONS } from '../../../lib/gameIcons';
 import { colors, radius } from '../../../lib/theme';
 import { plural, t } from '../../../lib/i18n';
+import { setLabel, setNameMap } from '../../../lib/setNames';
 
 const PREVIEW = 12;
 const GAP = 10;
@@ -39,8 +40,11 @@ export default function GlobalSearchScreen() {
     let cancelled = false;
     const done = (id, res) => !cancelled && setState((s) => ({ key, byGame: { ...(s.key === key ? s.byGame : {}), [id]: res } }));
     for (const g of TCGS) {
-      g.searchCards(text, dataLang(g, cardLang))
-        .then((cards) => done(g.id, { cards: cards || [] }))
+      const lang = dataLang(g, cardLang);
+      // Noms des extensions (déjà en mémoire le plus souvent) : affichés sous les cartes à la place des codes.
+      const names = g.getSets ? Promise.resolve().then(() => g.getSets(lang)).then(setNameMap, () => null) : Promise.resolve(null);
+      Promise.all([g.searchCards(text, lang), names])
+        .then(([cards, setNames]) => done(g.id, { cards: cards || [], setNames }))
         .catch((error) => done(g.id, { error }));
     }
     return () => {
@@ -111,7 +115,7 @@ export default function GlobalSearchScreen() {
                       {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : <Text style={styles.noImg}>{t('Pas d’image')}</Text>}
                     </View>
                     <Text style={styles.name} numberOfLines={2}>{c.name}</Text>
-                    {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, c.subtitle].filter(Boolean).join(' · ')}</Text> : null}
+                    {c.number || c.subtitle ? <Text style={styles.muted} numberOfLines={1}>{[c.number && `#${c.number}`, setLabel(c, results[g.id].setNames)].filter(Boolean).join(' · ')}</Text> : null}
                   </Pressable>
                 ))}
               </View>

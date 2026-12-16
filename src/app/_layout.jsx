@@ -8,6 +8,7 @@ import { SettingsProvider } from '../lib/settings';
 import { SyncProvider } from '../lib/sync';
 import { colors } from '../lib/theme';
 import Watchers from '../components/Watchers';
+import WelcomeGate from '../components/WelcomeGate';
 // Déclare la tâche de fond des alertes de prix (doit être chargée au démarrage, hors composant).
 import '../lib/backgroundTasks';
 
@@ -35,6 +36,8 @@ export default function RootLayout() {
                   >
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   </Stack>
+                  {/* Écran d'accueil et de connexion, par-dessus l'appli tant qu'aucun compte n'est connecté */}
+                  <WelcomeGate />
                 </SyncProvider>
               </SettingsProvider>
             </CollectionProvider>

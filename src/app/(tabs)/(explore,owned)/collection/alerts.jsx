@@ -16,7 +16,7 @@ import { askNotificationPermission } from '../../../../lib/notifications';
 import { formatPrice } from '../../../../lib/prices';
 import { Chip } from '../../../../components/FilterSheet';
 import { LangBadge } from '../../../../components/collection';
-import { locale, plural, t } from '../../../../lib/i18n';
+import { locale, t } from '../../../../lib/i18n';
 import { colors, radius } from '../../../../lib/theme';
 
 const PERCENTS = [10, 15, 20, 30, 50];
@@ -119,7 +119,7 @@ export default function AlertsScreen() {
           ) : null}
         </View>
 
-        <Text style={styles.section}>{plural(list.length, 'Mon alerte ({n})', 'Mes alertes ({n})')}</Text>
+        <Text style={styles.section}>{list.length === 1 ? t('Mon alerte ({n})', { n: 1 }) : t('Mes alertes ({n})', { n: list.length })}</Text>
         {!list.length ? (
           <View style={styles.card}>
             <Text style={styles.muted}>
