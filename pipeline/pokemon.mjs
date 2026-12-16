@@ -271,8 +271,10 @@ function matchVersions(sets, byGroup, linked) {
 
 // Images de remplacement des cartes sans image TCGdex ni photo TCGplayer : la même carte dans une autre langue
 // (même identifiant TCGdex ; le chinois reprend les codes japonais). Ordre de préférence par langue de cartes.
+// Toutes les langues de cartes de l'appli : une carte allemande, italienne ou espagnole sans image reçoit celle de la
+// même carte en anglais (sinon en français), comme le français reçoit l'anglaise.
 // Sortie : { fr: { 'sv08-001': 'https://assets.tcgdex.net/en/sv/sv08/001' }, … } (l'appli ajoute la qualité).
-const FALLBACK_LANGS = { en: ['fr'], fr: ['en'], ja: ['zh'], zh: ['ja', 'en'] };
+const FALLBACK_LANGS = { en: ['fr'], fr: ['en'], de: ['en', 'fr'], it: ['en', 'fr'], es: ['en', 'fr'], ja: ['zh'], zh: ['ja', 'en'] };
 const productOfUrl = (url) => Number(String(url || '').match(/tcgplayer-cdn\.tcgplayer\.com\/product\/(\d+)_/)?.[1]) || null;
 
 async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja, zh, names, speciesOf }) {
@@ -283,17 +285,21 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja, zh, names, 
     if (!card) return false;
     return names.has(id) && sameSpecies(speciesOf, card.name, names.get(id));
   };
-  const frCards = [];
   const shown = new Set(intlSets.map((s) => s.id)); // sans les extensions TCG Pocket, absentes de l'appli
-  for (const s of ((await getJSON(`${TCGDEX}/fr/sets`)) || []).filter((x) => shown.has(x.id))) {
-    const full = await getJSON(`${TCGDEX}/fr/sets/${encodeURIComponent(s.id)}`).catch(() => null);
-    frCards.push(...(full?.cards || []));
-    await sleep(40);
-  }
-  const cardsOf = { en: intlSets.flatMap((s) => s.cards), fr: frCards, ja: jaSets.flatMap((s) => s.cards), zh: zhCards };
+  const cardsIn = async (lang) => {
+    const cards = [];
+    for (const s of ((await getJSON(`${TCGDEX}/${lang}/sets`).catch(() => null)) || []).filter((x) => shown.has(x.id))) {
+      const full = await getJSON(`${TCGDEX}/${lang}/sets/${encodeURIComponent(s.id)}`).catch(() => null);
+      cards.push(...(full?.cards || []));
+      await sleep(40);
+    }
+    return cards;
+  };
+  const [fr, de, it, es] = [await cardsIn('fr'), await cardsIn('de'), await cardsIn('it'), await cardsIn('es')];
+  const cardsOf = { en: intlSets.flatMap((s) => s.cards), fr, de, it, es, ja: jaSets.flatMap((s) => s.cards), zh: zhCards };
   const cardById = Object.fromEntries(Object.entries(cardsOf).map(([l, cards]) => [l, new Map(cards.map((c) => [c.id, c]))]));
   const imageOf = Object.fromEntries(Object.entries(cardsOf).map(([l, cards]) => [l, new Map(cards.filter((c) => c.image).map((c) => [c.id, c.image]))]));
-  const tcgplayer = { en: intl, fr: intl, ja, zh }; // photos TCGplayer déjà utilisées par l'appli
+  const tcgplayer = { en: intl, fr: intl, de: intl, it: intl, es: intl, ja, zh }; // photos TCGplayer déjà utilisées par l'appli
   const out = {};
   const missing = {};
   for (const [lang, cards] of Object.entries(cardsOf)) {
@@ -323,10 +329,14 @@ async function imageFallbacks({ intlSets, jaSets, zhCards, intl, ja, zh, names, 
   // Palkia) → photo TCGplayer. Correspondances de la veille réutilisées ; 700 fiches au plus par jour.
   let asked = 0;
   const jaVintage = jaVintageMatcher();
-  for (const [lang, ids] of Object.entries(missing)) {
+  // Allemand, italien, espagnol en dernier : ils reprennent d'abord la photo trouvée pour l'anglais ou le français
+  // (même carte, même produit TCGplayer) sans consommer les 700 fiches du jour, laissées au japonais et au chinois.
+  for (const lang of ['en', 'fr', 'ja', 'zh', 'de', 'it', 'es']) {
+    const ids = missing[lang];
     for (const id of [...ids]) {
       const card = cardById[lang].get(id);
       let url = previous[lang]?.[id];
+      if (!url?.includes('tcgplayer-cdn') && ['de', 'it', 'es'].includes(lang)) url = [out.en[id], out.fr[id]].find((u) => u?.includes('tcgplayer-cdn'));
       if (url?.includes('tcgplayer-cdn') && !sameCard(card, url)) url = null;
       if (!url?.includes('tcgplayer-cdn') && asked < 700) {
         asked++;

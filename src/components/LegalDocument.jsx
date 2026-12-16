@@ -9,16 +9,24 @@ import { getAppLang, locale, t } from '../lib/i18n';
 const DATA_URL = process.env.EXPO_PUBLIC_DATA_URL;
 export const legalUrl = (doc, lang = getAppLang()) => (DATA_URL ? `${DATA_URL}/legal/${doc}.html?lang=${lang}` : null);
 
-// Paragraphe dont l'adresse de contact est touchable (ouvre la messagerie).
+// Paragraphe dont l'adresse de contact est touchable (ouvre la messagerie). La ponctuation qui suit l'adresse
+// (« ). », « . ») reste dans le même morceau de texte : Android ne la renvoie plus seule en début de ligne.
+const STUCK = /^[)\]}.,;:!?»”。，、；：！？）]+/;
+// Adresse jamais coupée en fin de ligne (« jubestapps@gmail » / « .com ») : liants invisibles autour de « @ » et « . ».
+const UNBROKEN = LEGAL_CONTACT.replace(/([@.])/g, '\u2060$1\u2060');
 function Paragraph({ text }) {
   const parts = text.split(LEGAL_CONTACT);
+  const tails = parts.map((part, i) => (i > 0 ? part.match(STUCK)?.[0] || '' : ''));
   return (
     <Text style={styles.p}>
       {parts.map((part, i) => (
         <Text key={i}>
-          {part}
+          {part.slice(tails[i].length)}
           {i < parts.length - 1 ? (
-            <Text style={styles.link} onPress={() => Linking.openURL(`mailto:${LEGAL_CONTACT}`)}>{LEGAL_CONTACT}</Text>
+            <Text>
+              <Text style={styles.link} onPress={() => Linking.openURL(`mailto:${LEGAL_CONTACT}`)}>{UNBROKEN}</Text>
+              {tails[i + 1]}
+            </Text>
           ) : null}
         </Text>
       ))}

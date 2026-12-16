@@ -47,6 +47,7 @@ ${sections.map(([h, ps], i) => `  <section id="s${i + 1}"><h2>${esc(h)}</h2>${ps
   h2 { font-size: 18px; margin: 14px 0 6px; }
   p { color: #C5C9D3; }
   a { color: #F5B82E; }
+  a[href^="mailto:"] { white-space: nowrap; }
   .other { text-align: center; margin-top: 24px; }
 </style>
 </head>
