@@ -12,7 +12,8 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { catalogFields, codeNumber, nameFits, numberOwner, pcFallbackQueries, pcNameQueries, pcQueries, rankProducts } from '../../../../lib/pcMatch';
+import { catalogFields } from '../../../../lib/pcMatch';
+import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
 import { ebayUrl, vintedUrl } from '../../../../lib/marketLinks';
@@ -20,8 +21,6 @@ import { readCard } from '../../../../lib/scanImage';
 
 // Cote PriceCharting : réservée aux cartes Topps (et plus tard aux abonnés).
 const priceEnabled = priceService && canUse('pricecharting');
-// Catégories rangées sur PriceCharting ; les autres (sports) sur SportsCardsPro.
-const NON_SPORT = ['Marvel', 'Star Wars', 'Disney', 'Garbage Pail Kids'];
 
 // Prix saisis dans la devise choisie, enregistrés en euros.
 const toNumber = (s) => {
@@ -168,78 +167,27 @@ function CustomCardForm() {
   const searchPrice = async (f0 = form, names = []) => {
     setPcState('busy');
     setCheck('busy');
-    const seen = new Map();
-    const order = NON_SPORT.includes(f0.sport) ? [['p'], ['s']] : SPORTS.includes(f0.sport) && f0.sport !== 'Autre' ? [['s'], ['p']] : [['s', 'p']];
-    const ask = async (q, sites) => {
-      step(0);
-      const res = await lookupPrice(q, null, sites);
-      // Chaque recherche faite rapproche de la fin (sans jamais atteindre 100 avant la fiche complète).
-      setProgress((p) => (p ? { ...p, pct: Math.min(95, p.pct + (95 - p.pct) * 0.3) } : p));
-      if (res.error) throw new Error('cote');
-      for (const p of res.products || []) seen.set(p.id, p);
-      return res.products || [];
-    };
     let f = f0;
     let ranking = null;
     try {
-      const candidates = [...new Set([f0.name, ...names].map((n) => String(n || '').trim()).filter(Boolean))].slice(0, 6);
-      search: for (const sites of order) {
-        // 1. Le nom : chaque nom possible, avec l'année et le numéro ; gardé seulement s'il va avec la fiche.
-        //    D'abord un nom dont la carte porte aussi le numéro ; un nom qui va seulement avec l'année et la
-        //    catégorie (« Peter Pan » sur une carte Wendy de la même série) n'est gardé qu'en dernier recours.
-        let loose = null;
-        let sure = false;
-        for (const name of candidates) {
-          const g = { ...f0, name };
-          for (const q of pcNameQueries(g)) {
-            const found = await ask(q, sites);
-            sure = nameFits(found, g, true);
-            if (!sure && !loose && nameFits(found, g)) loose = g;
-            // Des cartes trouvées mais aucune ne va avec la fiche : ce nom est mal lu, inutile d'élargir.
-            if (sure || found.length) break;
-          }
-          if (sure) {
-            f = g;
-            break;
-          }
-        }
-        // Aucun nom lu ne porte ce numéro : le catalogue dit à qui il appartient (le nom exact en vient).
-        // Un nombre seul peut être une autre donnée de la carte : il ne passe pas devant un nom qui concorde.
-        if (!sure && numKeyOf(f0.number) && (!loose || codeNumber(f0.number))) {
-          for (const q of pcFallbackQueries(f0)) {
-            const owner = numberOwner(await ask(q, sites), f0);
-            if (owner) {
-              f = { ...f0, name: owner };
-              sure = true;
-              break;
-            }
-          }
-        }
-        if (!sure && loose) f = loose;
-        // 2. Puis les autres recherches, arrêt dès que la carte est identifiée.
-        for (const q of pcQueries(f)) {
-          ranking = rankProducts([...seen.values()], f);
-          if (ranking.card) break search;
-          await ask(q, sites);
-        }
-        ranking = rankProducts([...seen.values()], f);
-        if (ranking.card || ranking.choices.length) break;
-      }
+      // (src/lib/pcSearch.js) Le texte lu au scan sert à reconnaître le nom écrit sur la carte.
+      ({ f, ranking } = await identifyCard({
+        form: f0,
+        names,
+        text: [params.text || '', params.back || ''].join('\n'),
+        lookup: (q, sites) => {
+          step(0);
+          return lookupPrice(q, null, sites);
+        },
+        // Chaque recherche faite rapproche de la fin (sans jamais atteindre 100 avant la fiche complète).
+        onAsk: () => setProgress((p) => (p ? { ...p, pct: Math.min(95, p.pct + (95 - p.pct) * 0.3) } : p)),
+      }));
       // Nom gardé (vérifié au catalogue) : il remplace celui de la fiche.
       if (f.name !== f0.name) setForm((x) => ({ ...x, name: f.name }));
     } catch {
       setPcState('error');
       setCheck(null);
       return null;
-    }
-    // Rien qui concorde par le nom : recherche par le numéro et l'année (nom mal lu sur la carte).
-    if (!ranking.card && !ranking.choices.length && pcFallbackQueries(f).length) {
-      const sites = order.flat().filter((x, i, a) => a.indexOf(x) === i);
-      const answers = await Promise.all(pcFallbackQueries(f).map((q) => lookupPrice(q, null, sites)));
-      if (!answers.some((res) => res.error)) {
-        for (const res of answers) for (const p of res.products || []) seen.set(p.id, p);
-        ranking = rankProducts([...seen.values()], f);
-      }
     }
     if (!ranking.ranked.length) {
       setPcState('none');
@@ -657,7 +605,6 @@ function CustomCardForm() {
 const CHECKED = { name: 'nom', series: 'série', year: 'année', number: 'numéro' };
 // Heure de la cote (hors rendu).
 const stamp = () => Date.now();
-const numKeyOf = (n) => String(n || '').replace(/[^a-z0-9]/gi, '');
 
 function Field({ label, style, multiline, warn, ...props }) {
   return (

@@ -39,9 +39,12 @@ const SPORT_HINTS = [
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&');
 const SERIES_RE = new RegExp(`\\b(${SERIES.map(escape).join('|')})\\b`, 'i');
 // Marques de club ou franchises connues : la ligne qui en porte une est l'équipe, jamais le joueur.
-const TEAM = /\b(FC|CF|AFC|SC|SSC|AC|AS|UNITED|CITY|REAL|ATLETICO|ATLÉTICO|SPORTING|OLYMPIQUE|BORUSSIA|BAYERN|INTER|JUVENTUS|BARCELONA|ARSENAL|CHELSEA|LIVERPOOL|TOTTENHAM|PSG|YANKEES|DODGERS|RED SOX|METS|CUBS|GIANTS|ANGELS|BRAVES|ASTROS|LAKERS|CELTICS|WARRIORS|BULLS|KNICKS|HEAT|RED BULL|FERRARI|MERCEDES|MCLAREN|WILLIAMS|ALPINE|ASTON MARTIN)\b/i;
+const TEAM = /\b(FC|CF|AFC|SC|SSC|AC|AS|UNITED|CITY|REAL|ATLETICO|ATLÉTICO|SPORTING|OLYMPIQUE|BORUSSIA|BAYERN|INTER|JUVENTUS|BARCELONA|ARSENAL|CHELSEA|LIVERPOOL|SAINT-GERMAIN|SAINT GERMAIN|TOTTENHAM|PSG|YANKEES|DODGERS|RED SOX|METS|CUBS|GIANTS|ANGELS|BRAVES|ASTROS|LAKERS|CELTICS|WARRIORS|BULLS|KNICKS|HEAT|RED BULL|FERRARI|MERCEDES|MCLAREN|WILLIAMS|ALPINE|ASTON MARTIN)\b/i;
 // Mentions imprimées qui ne sont jamais le nom du joueur.
-const NOT_NAME = /\b(TOPPS|MARVEL|DISNEY|PIXAR|STAR WARS|LUCASFILM|WWE|BOWMAN|ATTAX|REFRACTOR|ROOKIE|AUTOGRAPH|CERTIFIED|RELIC|PATCH|CARD|SERIES|LEAGUE|UEFA|COMPANY|INC|LTD|EDITION|LIMITED|PARALLEL|INSERT|CHECKLIST|STATS?|TEAM|CLUB|BATS|THROWS)\b/i;
+const NOT_NAME = /\b(TOPPS|MARVEL|DISNEY|PIXAR|STAR WARS|LUCASFILM|WWE|BOWMAN|ATTAX|REFRACTOR|ROOKIE|AUTOGRAPH|CERTIFIED|RELIC|PATCH|CARD|SERIES|LEAGUE|UEFA|COMPANY|INC|LTD|EDITION|LIMITED|PARALLEL|INSERT|CHECKLIST|STATS?|TEAM|CLUB|BATS|THROWS|FUTURE STARS|INK (?:AND|&) PAINT|FACSIMILE|DEFENDER|MIDFIELDER|GOALKEEPER|FORWARD|STRIKER|WINGER|FULL[- ]?BACK|CENTRE[- ]BACK|CENTER[- ]BACK|PITCHER|CATCHER|OUTFIELDER|INFIELDER|SHORTSTOP|QUARTERBACK|LINEBACKER|RUNNING BACK|WIDE RECEIVER|TIGHT END|POINT GUARD|SHOOTING GUARD|POWER FORWARD|GOALTENDER)\b/i;
+// Ligne écrite sur une face (mots entiers, sans accents ni casse).
+const foldLine = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const onFace = (face, line) => new RegExp(`(^|[^\\p{L}])${escape(foldLine(line))}($|[^\\p{L}])`, 'u').test(foldLine(face));
 
 // Numérotations courantes (« 12/99 ») : le second nombre est un tirage limité, pas un score ni une date.
 const SERIAL_RUNS = new Set([1, 5, 10, 15, 20, 25, 35, 49, 50, 75, 99, 100, 125, 149, 150, 175, 199, 200, 250, 299, 300, 399, 499, 500, 750, 999, 1000]);
@@ -84,12 +87,15 @@ export function parseTopps(front, back = '') {
   const lines = raw.split('\n');
   const named = Array.from({ length: Math.ceil(lines.length / 4) }, (_, i) => nameCandidates(lines.slice(i * 4, i * 4 + 4))).flat()
     .filter((l) => !NOT_NAME.test(l) && !TEAM.test(l) && !SERIES_RE.test(l) && /^[\p{L}'’.\- ]+$/u.test(l));
-  const name = named.find((l) => l.trim().split(/\s+/).length >= 2) || named.find((l) => l.replace(/[^\p{L}]/gu, '').length >= 4) || '';
+  // Le nom imprimé sur les deux faces d'abord (recto et dos le portent ; le titre du film, la biographie ou une
+  // mention ne sont que sur une face : au dos d'une carte Wendy, « PETER PAN » sous « WENDY » est le film).
+  const both = front && back ? named.filter((l) => onFace(front, l) && onFace(back, l)) : [];
+  const name = both[0] || named.find((l) => l.trim().split(/\s+/).length >= 2) || named.find((l) => l.replace(/[^\p{L}]/gu, '').length >= 4) || '';
   const team = raw.split('\n').map((l) => l.trim()).find((l) => TEAM.test(l) && !NOT_NAME.test(l)) || '';
   const isTopps = /\b(TOPPS|BOWMAN|MATCH ATTAX|TURBO ATTAX)\b/i.test(flat);
   // Noms possibles, du plus probable au moins probable : chacun sera vérifié au catalogue avec les autres champs
   // (année, catégorie, numéro) et seul celui qui concorde est gardé (une ligne mal lue n'est jamais retenue).
-  const names = [...new Set([name, ...named.filter((l) => l.trim().split(/\s+/).length >= 2), ...named]
+  const names = [...new Set([name, ...both, ...named.filter((l) => l.trim().split(/\s+/).length >= 2), ...named]
     .map((l) => titleCase(l.replace(/\s+/g, ' ').trim())).filter((l) => l.replace(/[^\p{L}]/gu, '').length >= 3))].slice(0, 6);
   return {
     isTopps,

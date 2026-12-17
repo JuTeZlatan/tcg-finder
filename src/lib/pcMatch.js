@@ -11,8 +11,9 @@ const numKey = (s) => fold(s).replace(/^#/, '').replace(/[^a-z0-9]/g, '').replac
 
 export function parseProduct(p) {
   const parallel = p.name.match(/\[(.*?)\]/)?.[1] || '';
-  const number = p.name.match(/#\s*([A-Za-z0-9-]+)\s*$/)?.[1] || '';
-  const player = p.name.replace(/\[.*?\]/g, ' ').replace(/#\s*[A-Za-z0-9-]+\s*$/, '').replace(/\s+/g, ' ').trim();
+  // (numéros à « & » ou « / » compris : « Peter Pan #I&P-9 »)
+  const number = p.name.match(/#\s*([A-Za-z0-9&/.-]+)\s*$/)?.[1] || '';
+  const player = p.name.replace(/\[.*?\]/g, ' ').replace(/#\s*[A-Za-z0-9&/.-]+\s*$/, '').replace(/\s+/g, ' ').trim();
   const year = p.set.match(/\b(19|20)\d{2}\b/)?.[0] || '';
   return { parallel, number, player, year, setWords: words(p.set).filter((w) => !SET_NOISE.has(w) && !/^(19|20)\d{2}$/.test(w)) };
 }
@@ -51,12 +52,22 @@ function sameCardFamily(p, form) {
   return !form.sport || !sport || sport === form.sport || form.sport === 'Autre';
 }
 
+// Nom écrit sur la carte scannée ? (tous ses mots, entiers : « Wendy » dans « WENDY », pas « Wen » dans « Wendy »)
+export function nameInText(name, text) {
+  const want = words(name).filter((w) => w.length > 1);
+  const have = new Set(words(text));
+  return want.length > 0 && want.every((w) => have.has(w));
+}
+
 // Le numéro lu désigne-t-il une seule personne au catalogue (même année, catégorie et série) ? → son nom exact.
-export function numberOwner(products, form) {
+// text (texte lu au scan) : plusieurs personnes portent ce numéro (« FS-9 » : Wendy chez Disney, Kid Venom chez
+// Marvel) → celle dont le nom est écrit sur la carte, si elle est seule dans ce cas.
+export function numberOwner(products, form, text = '') {
   const wantNum = numKey(form.number);
   if (!wantNum) return '';
   const series = words(form.series).filter((w) => !SET_NOISE.has(w) && !/^(19|20)\d{2}$/.test(w) && w !== 'topps');
   const owners = new Set();
+  const named = new Map();
   let name = '';
   for (const p of products) {
     if (!sameCardFamily(p, form)) continue;
@@ -64,9 +75,12 @@ export function numberOwner(products, form) {
     if (numKey(x.number) !== wantNum) continue;
     if (series.length && !series.some((w) => x.setWords.includes(w))) continue;
     owners.add(fold(x.player));
+    named.set(fold(x.player), x.player);
     name = x.player;
   }
-  return owners.size === 1 ? name : '';
+  if (owners.size === 1) return name;
+  const written = [...named.values()].filter((n) => nameInText(n, text));
+  return written.length === 1 ? written[0] : '';
 }
 // Numéro à lettres (FS-9, RC-12) : lu sans ambiguïté, contrairement à un nombre seul (souvent une autre donnée).
 export const codeNumber = (n) => /[a-z]/i.test(String(n || '')) && /\d/.test(String(n || ''));
