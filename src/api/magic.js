@@ -115,6 +115,8 @@ const adapter = {
         // Symbole officiel de l'extension (SVG noir) : recoloré à l'affichage pour le fond sombre.
         logo: s.icon_svg_uri,
         logoTint: true,
+        // Bloc (Ixalan, Innistrad…) ; les extensions sans bloc (il n'y en a plus depuis 2019) sont rangées par année.
+        block: s.block ? { id: `b:${s.block_code || s.block}`, name: s.block } : s.released_at ? { id: `y:${s.released_at.slice(0, 4)}`, name: s.released_at.slice(0, 4) } : null,
       }));
   }),
 

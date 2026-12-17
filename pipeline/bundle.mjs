@@ -25,6 +25,8 @@ const EXTRAS = [
   ['pokemon/tcgplayer-versions.json', 'pokemon-tcgplayer-versions'],
   ['pokemon/setlogos.json', 'pokemon-setlogos'],
   ['pokemon/cardmarket.json', 'pokemon-cardmarket'],
+  // Blocs des extensions Pokémon (Écarlate et Violet, Épée et Bouclier…).
+  ['pokemon/series.json', 'pokemon-series'],
   ['yugioh/cardmarket.json', 'yugioh-cardmarket'],
   ['yugioh/tcgplayer.json', 'yugioh-tcgplayer'],
   // Personnages (onglet à côté des extensions) : espèces Pokémon, archétypes Yu-Gi-Oh!, planeswalkers Magic.

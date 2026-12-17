@@ -7,6 +7,7 @@ import { getTcg, dataLang } from '../api';
 import { averagePrice, getUsdToEur } from './prices';
 import { readStore, writeStore } from './fileStore';
 import { isProvisional, provisionalMoves } from './provisionalIds';
+import { t } from './i18n';
 
 const STORAGE_KEY = 'collection.v1'; // ancien emplacement (AsyncStorage), repris une fois dans le fichier
 const STORE_FILE = 'collection';
@@ -283,7 +284,8 @@ export function CollectionProvider({ children }) {
     if (Object.keys(state.items).length && (stale || renamed || unpriced)) refreshPrices();
   }, [loaded, state.items, state.pricesUpdatedAt, refreshPrices]);
 
-  const items = useMemo(() => Object.values(state.items), [state.items]);
+  // Carte Hobby sans catégorie ni série : « Sans série » (gardé tel quel) affiché dans la langue de l'appli.
+  const items = useMemo(() => Object.values(state.items).map((i) => (i.tcg === 'custom' && i.setName === 'Sans série' ? { ...i, setName: t('Sans série') } : i)), [state.items]);
   const value = useMemo(
     () => ({ loaded, items, state, history: state.history, pricesUpdatedAt: state.pricesUpdatedAt, refresh, add, setQty, setPurchase, setPrice, saveCustom, remove, refreshPrices, getState, applySync }),
     [loaded, items, state, refresh, add, setQty, setPurchase, setPrice, saveCustom, remove, refreshPrices, getState, applySync],

@@ -712,4 +712,5 @@ export default {
   "Dernière mise à jour : {date}": "Última atualização: {date}",
   "Voir la version en ligne": "Ver a versão online",
   "E-mail": "E-mail",
+  'Sans série': "Sem série",
 };

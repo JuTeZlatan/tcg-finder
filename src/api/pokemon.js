@@ -134,6 +134,9 @@ async function cardsOf(setId, lang) {
 // calculé chaque jour par la collecte avec ce même code (pipeline/setSizes.mjs) : { langue: { extension: nombre } }.
 // 0 : extension sans aucune carte dans aucune langue (TCGdex n'en a que le nom) → masquée.
 const setSizes = memo(async () => loadData('pokemon/set-sizes.json', async () => ({})).catch(() => ({})));
+// Blocs des extensions (séries TCGdex : Écarlate et Violet, Épée et Bouclier…), dans chaque langue, collectés chaque
+// jour (pipeline/pokemonSeries.mjs) : { langue: { names: { bloc: nom }, sets: { extension: bloc }, order: [bloc…] } }.
+const seriesData = memo(async () => loadData('pokemon/series.json', () => loadBundledFile('pokemon-series')).catch(() => ({})));
 // Fiche d'une carte reprise de TCGplayer (introuvable chez TCGdex dans toutes les langues) : nom anglais, photo,
 // caractéristiques et prix TCGplayer.
 const TCGPLAYER_DETAILS = { Rarity: 'rarity', HP: 'hp', Stage: 'stage', Weakness: 'weakness', 'Retreat Cost': 'retreat', 'Card Type': 'types' };
@@ -301,10 +304,16 @@ const adapter = {
   source: { name: 'TCGdex', url: 'https://tcgdex.dev' },
 
   getSets: memo(async (lang) => {
-    const [own, { dates: intlDates, pocket }, localDates, setLogos, withheld, cn, sizes] = await Promise.all([
-      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(), lang === 'zh' ? cnOnly() : [], setSizes(),
+    const [own, { dates: intlDates, pocket }, localDates, setLogos, withheld, cn, sizes, allSeries] = await Promise.all([
+      getJSON(`${base(lang)}/sets`), setsMeta(), asianSetDates(), collectedSetLogos(), withheldSets(), lang === 'zh' ? cnOnly() : [], setSizes(), seriesData(),
     ]);
     const size = sizes?.[lang] || {};
+    const series = allSeries?.[lang];
+    const blockOf = (id) => {
+      const serie = series?.sets?.[id];
+      // rank : place du bloc dans l'ordre chronologique de TCGdex (le plus récent en premier à l'écran).
+      return serie ? { id: serie, name: series.names?.[serie] || serie, rank: series.order?.indexOf(serie) ?? -1 } : null;
+    };
     const sets = [...own, ...cn, ...(await extraOf(lang)).map((x) => ({ ...x, cardCount: { official: x.count }, fromTcgplayer: true }))];
     const waiting = new Set(withheld?.[lang] || []);
     // Extensions japonaises / chinoises : dates collectées chaque jour (l'API GraphQL ne couvre que l'international).
@@ -323,8 +332,16 @@ const adapter = {
         size: size[s.id] ?? (Math.max(s.cardCount?.total || 0, s.cardCount?.official || 0) || null),
         date: dates.get(s.id) || s.date || '',
         subtitle: [s.fromTcgplayer ? s.code : s.id, dates.get(s.id) || s.date].filter(Boolean).join(' · '),
+        block: blockOf(s.id),
       }))
-      .sort((a, b) => b.date.localeCompare(a.date)); // de la plus récente à la plus ancienne
+      .sort((a, b) => b.date.localeCompare(a.date)) // de la plus récente à la plus ancienne
+      // Extension pas encore rangée par TCGdex (toute récente, reprise de TCGplayer) : collection McDonald's pour
+      // les promos McDonald's, sinon le bloc des extensions sorties juste avant elle (ou juste après).
+      .map((s, i, all) => (s.block || !series ? s : {
+        ...s,
+        block: (/mcdonald/i.test(s.name) && series.names?.mc ? blockOf(all.find((x) => x.block?.id === 'mc')?.id) || { id: 'mc', name: series.names.mc } : null)
+          || all.slice(i + 1).find((x) => x.block)?.block || all.slice(0, i).reverse().find((x) => x.block)?.block || null,
+      }));
   }),
 
   // Prix joints (fichiers TCGplayer / Cardmarket du jour) : tri par prix de l'extension sans charger chaque fiche.

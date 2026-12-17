@@ -712,4 +712,5 @@ export default {
   "Dernière mise à jour : {date}": "最后更新：{date}",
   "Voir la version en ligne": "查看在线版本",
   "E-mail": "电子邮件",
+  'Sans série': "无系列",
 };

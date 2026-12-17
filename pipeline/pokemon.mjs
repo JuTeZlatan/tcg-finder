@@ -4,6 +4,7 @@
 // Sorties (clé = id TCGdex) : pipeline/out/pokemon/tcgplayer.json (international, catégorie 3)
 //                             pipeline/out/pokemon/tcgplayer-ja.json (japonais, catégorie 85 « Pokemon Japan »)
 // Format : { [id]: [productId, [[finition, marché, plus bas], …]] }
+import { buildSeries } from './pokemonSeries.mjs';
 import {
   getJSON, getText, sleep, writeJSON, similarity, normName, tcgcsvGroups, tcgcsvGroupProducts, productTag, groupImage,
   versionPrices, pokemonSpecies, sameSpecies, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
@@ -727,4 +728,7 @@ export async function build(outDir) {
   console.log(`  pokemon : ${list.length} espèces (noms fr / en / ja / zh)`);
   console.log(`  pokemon : visuels de ${Object.keys(logos.intl).length} extensions internationales et ${Object.keys(logos.ja).length} japonaises`);
   console.log(`  pokemon : dates de ${Object.keys(jaDates).length} extensions japonaises et ${Object.keys(zhDates).length} chinoises`);
+
+  // Blocs des extensions (Écarlate et Violet, Épée et Bouclier…) : sans eux, l'appli montre une liste simple.
+  await buildSeries(outDir).catch((e) => console.log(`::warning::blocs Pokémon non collectés : ${e.message}`));
 }

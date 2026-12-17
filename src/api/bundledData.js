@@ -26,6 +26,7 @@ const FILES = {
   'pokemon-tcgplayer-versions': require('../../assets/data/pokemon-tcgplayer-versions.tcgdata'),
   'pokemon-setlogos': require('../../assets/data/pokemon-setlogos.tcgdata'),
   'pokemon-cardmarket': require('../../assets/data/pokemon-cardmarket.tcgdata'),
+  'pokemon-series': require('../../assets/data/pokemon-series.tcgdata'),
   'yugioh-cardmarket': require('../../assets/data/yugioh-cardmarket.tcgdata'),
   'yugioh-tcgplayer': require('../../assets/data/yugioh-tcgplayer.tcgdata'),
   'pokemon-species': require('../../assets/data/pokemon-species.tcgdata'),

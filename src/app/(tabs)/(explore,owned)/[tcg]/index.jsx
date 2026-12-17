@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, SectionList, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import QuickImage from '../../../../components/QuickImage';
 import { getTcg, dataLang, langNote } from '../../../../api';
 import { useAsync } from '../../../../lib/useAsync';
@@ -65,6 +66,30 @@ export default function TcgScreen() {
     const f = filter.trim().toLowerCase();
     return (sets.data || []).filter((s) => !f || s.name.toLowerCase().includes(f) || s.subtitle?.toLowerCase().includes(f));
   }, [sets.data, filter]);
+  // Extensions rangées par bloc quand le jeu en a (Pokémon : Écarlate et Violet, Épée et Bouclier… ; Magic : blocs,
+  // puis années), du plus récent au plus ancien : ordre chronologique des blocs quand le jeu le donne (Pokémon), sinon
+  // date de leur extension la plus récente (Magic : « Commander » ou « Core Set » couvrent des décennies). Seul le bloc le plus récent est ouvert : un appui sur un bloc l'ouvre
+  // ou le referme ; pendant un filtrage, tous les blocs qui ont une extension trouvée sont ouverts.
+  const [toggled, setToggled] = useState(() => new Set());
+  const blocks = useMemo(() => {
+    if (!shownSets.some((s) => s.block)) return null;
+    const byBlock = new Map();
+    for (const s of shownSets) {
+      const b = s.block || { id: '_', name: t('Autres') };
+      if (!byBlock.has(b.id)) byBlock.set(b.id, { id: b.id, name: b.name, rank: b.rank ?? -1, sets: [] });
+      byBlock.get(b.id).sets.push(s);
+    }
+    // Extensions déjà rangées de la plus récente à la plus ancienne : blocs dans l'ordre de leur extension la plus récente.
+    const list = [...byBlock.values()];
+    return list.every((b) => b.rank >= 0) ? list.sort((a, b) => b.rank - a.rank) : list;
+  }, [shownSets]);
+  const filtering = !!filter.trim();
+  const isOpen = (b, i) => filtering || ((i === 0) !== toggled.has(b.id));
+  const toggleBlock = (id) => setToggled((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   // Jeu dont des extensions ont un logo : place gardée pour celles qui n'en ont pas (noms alignés).
   const withLogos = useMemo(() => (sets.data || []).some((s) => s.logo), [sets.data]);
 
@@ -77,6 +102,19 @@ export default function TcgScreen() {
       ? [...list].sort((a, b) => groupsLast(a, b) || a.number - b.number)
       : [...list].sort((a, b) => groupsLast(a, b) || compareText(a.name, b.name));
   }, [characters.data, filter, order, tcg.characterOrder]);
+
+  const renderSet = ({ item: s }) => (
+    <Pressable
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+      onPress={() => router.push({ pathname: '/[tcg]/set/[setId]', params: { tcg: tcg.id, setId: s.id, name: s.name } })}
+    >
+      <SetLogo uri={s.logo} tint={s.logoTint} owner={`${tcg.id}|s|${s.id}`} lang={lang} keepSpace={withLogos} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.setName} numberOfLines={2}>{s.name}</Text>
+        <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? localDates(s.subtitle) : null, (s.size || s.count) ? plural(s.size || s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
+      </View>
+    </Pressable>
+  );
 
   const search = () => {
     if (query.trim()) router.push({ pathname: '/[tcg]/search', params: { tcg: tcg.id, q: query.trim() } });
@@ -183,29 +221,47 @@ export default function TcgScreen() {
           )}
         />
       ) : (
-        <FlatList
-          key="sets"
-          data={shownSets}
-          keyExtractor={(s) => String(s.id)}
-          style={{ flex: 1 }}
-          ListHeaderComponent={status}
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          initialNumToRender={20}
-          renderItem={({ item: s }) => (
-            <Pressable
-              style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
-              onPress={() => router.push({ pathname: '/[tcg]/set/[setId]', params: { tcg: tcg.id, setId: s.id, name: s.name } })}
-            >
-              <SetLogo uri={s.logo} tint={s.logoTint} owner={`${tcg.id}|s|${s.id}`} lang={lang} keepSpace={withLogos} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.setName} numberOfLines={2}>{s.name}</Text>
-                <Text style={styles.meta}>{[s.subtitle && !/^\d+ cartes$/.test(s.subtitle) ? localDates(s.subtitle) : null, (s.size || s.count) ? plural(s.size || s.count, '{n} carte', '{n} cartes') : null].filter(Boolean).join(' · ')}</Text>
-              </View>
-            </Pressable>
-          )}
-        />
+        blocks ? (
+          <SectionList
+            key="blocks"
+            sections={blocks.map((b, i) => ({ ...b, open: isOpen(b, i), data: isOpen(b, i) ? b.sets : [] }))}
+            keyExtractor={(s) => String(s.id)}
+            style={{ flex: 1 }}
+            ListHeaderComponent={status}
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={styles.list}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={20}
+            stickySectionHeadersEnabled={false}
+            renderItem={renderSet}
+            renderSectionHeader={({ section: b }) => (
+              <Pressable
+                style={({ pressed }) => [styles.block, b.open && styles.blockOpen, pressed && { opacity: 0.7 }]}
+                onPress={() => toggleBlock(b.id)}
+                disabled={filtering}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: b.open }}
+              >
+                <Text style={styles.blockName} numberOfLines={2}>{b.name}</Text>
+                <Text style={styles.blockCount}>{plural(b.sets.length, '{n} extension', '{n} extensions')}</Text>
+                {filtering ? null : <Ionicons name={b.open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />}
+              </Pressable>
+            )}
+          />
+        ) : (
+          <FlatList
+            key="sets"
+            data={shownSets}
+            keyExtractor={(s) => String(s.id)}
+            style={{ flex: 1 }}
+            ListHeaderComponent={status}
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={styles.list}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={20}
+            renderItem={renderSet}
+          />
+        )
       )}
     </>
   );
@@ -252,6 +308,10 @@ const styles = StyleSheet.create({
   chipText: { color: colors.muted, fontWeight: '600' },
   chipTextActive: { color: '#1A1A1A' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderRadius: radius, padding: 12 },
+  block: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 12, borderRadius: radius, borderWidth: 1, borderColor: colors.border },
+  blockOpen: { borderColor: colors.accent },
+  blockName: { flex: 1, color: colors.text, fontSize: 16, fontWeight: '800' },
+  blockCount: { color: colors.muted, fontSize: 12 },
   logo: { width: 64, height: 48, justifyContent: 'center' },
   logoImg: { width: '100%', height: '100%' },
   setName: { color: colors.text, fontSize: 15, fontWeight: '600' },
