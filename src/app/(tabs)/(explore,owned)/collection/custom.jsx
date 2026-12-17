@@ -255,15 +255,23 @@ function CustomCardForm() {
     if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
   };
 
-  // Scan Topps : c'est l'onglet « Topps » du scanner (même caméra que les jeux) ; la fiche s'ouvre ensuite.
-  // On passe d'abord au scanner, puis cette fiche vide est refermée en arrière-plan (rien ne reste ouvert dessous).
+  // Scan Topps : c'est l'onglet « Hobby » du scanner (même caméra que les jeux) ; la fiche s'ouvre ensuite.
   const navigation = useNavigation();
   const [leaving, setLeaving] = useState(false);
-  const toScanner = () => {
+  const fromScan = params.from === 'scan';
+  // Ouverte depuis le scanner : le retour (Android, flèche) ramène au scanner, prêt pour la carte suivante.
+  const allowLeave = usePreventRemove(fromScan && !leaving, () => leave(true));
+  // Quitter la fiche : elle est retirée de sa pile (« Ma collection » ou « Accueil »), puis on passe au scanner si
+  // demandé — en revenant sur l'onglet, plus de fiche restée ouverte. La protection du retour est levée d'abord,
+  // dans le même geste : sinon le retrait serait encore bloqué (et annulé sans bruit).
+  function leave(toScan) {
     setLeaving(true);
-    router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } });
-  };
-  const scanCard = () => toScanner();
+    allowLeave();
+    const stack = navigation.getState?.();
+    if (stack?.key && stack.routes?.length > 1) navigation.dispatch({ type: 'POP', payload: { count: 1 }, target: stack.key });
+    if (toScan) router.navigate({ pathname: '/scan', params: { mode: 'topps', at: String(Date.now()) } });
+  }
+  const scanCard = () => leave(true);
   // Ouverte par le scanner (onglet Topps) avec la photo prise : reconnaissance lancée tout de suite.
   const autoRecognize = useRef(params.recognize === '1' && !!params.photo && !existing);
   useEffect(() => {
@@ -271,17 +279,6 @@ function CustomCardForm() {
     autoRecognize.current = false;
     recognize({ uri: params.photo }, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Ouverte depuis le scanner : en la quittant (retour, enregistrement, retrait), on revient au scanner, prêt
-  // pour la carte suivante ; la fiche est d'abord retirée de « Ma collection » (rien ne reste ouvert dessous).
-  usePreventRemove(params.from === 'scan' && !leaving, () => toScanner());
-  // Une fois le blocage levé (déclaré après usePreventRemove : son effet est mis à jour avant celui-ci), la fiche est retirée de sa pile (« Ma collection » ou
-  // « Explorer ») même si l'onglet n'est plus affiché : en y revenant, plus de fiche restée ouverte.
-  useEffect(() => {
-    if (!leaving) return;
-    const stack = navigation.getState?.();
-    if (stack?.key && stack.routes?.length > 1) navigation.dispatch({ type: 'POP', payload: { count: 1 }, target: stack.key });
-    else navigation.goBack();
-  }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickPhoto = async (camera) => {
     if (camera) {
@@ -320,13 +317,13 @@ function CustomCardForm() {
       pc: form.pc,
       image,
     }, existing?.key);
-    router.back();
+    if (fromScan) leave(true); else router.back();
   };
 
   const del = () =>
     Alert.alert(t('Retirer cette carte ?'), t('Elle sera supprimée de ta collection.'), [
       { text: t('Annuler'), style: 'cancel' },
-      { text: t('Retirer'), style: 'destructive', onPress: () => { remove(existing.key); router.back(); } },
+      { text: t('Retirer'), style: 'destructive', onPress: () => { remove(existing.key); if (fromScan) leave(true); else router.back(); } },
     ]);
 
   return (
