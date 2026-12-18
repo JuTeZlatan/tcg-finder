@@ -713,4 +713,10 @@ export default {
   "Voir la version en ligne": "查看在线版本",
   "E-mail": "电子邮件",
   'Sans série': "无系列",
+  "Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).": "你的卡编号为 /{0}：点按它的颜色和工艺（最可能的排在前面）。",
+  "« {0} » supprimée — « Annuler » pendant {1} s": "已删除“{0}”——{1} 秒内可“撤销”",
+  "« {0} » supprimée": "已删除“{0}”",
+  "{0} s pour annuler": "{0} 秒内可撤销",
+  "Glisse une carte vers la gauche pour la supprimer.": "向左滑动卡片即可删除。",
+  "Annuler@défaire": "撤销",
 };

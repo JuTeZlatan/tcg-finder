@@ -238,3 +238,46 @@ export function pcFallbackQueries(form) {
   const num = numQuery(form.number);
   return num ? queries([[year, form.series, num], [year, num]]) : [];
 }
+
+// Version (parallèle) d'une carte identifiée, d'après ce qui la désigne : le catalogue nomme les versions par couleur et
+// finition (« Orange », « Orange Sparkle », « Gold Chrome Etch »…) sans leur tirage, et la carte ne porte souvent que sa
+// numérotation (« 02/25 »). Indices, du plus sûr au moins sûr :
+// - le parallèle lu sur la carte (une seule version porte exactement ce nom) ;
+// - les pages trouvées sur le web pour la photo qui citent ce même tirage (« … Orange Refractor /25 ») : chacune vote
+//   pour la version du catalogue la plus précise qu'elle nomme ; retenue d'office si au moins 2 pages la citent et
+//   qu'aucune autre ne fait autant ;
+// - la version déjà choisie pour cette série et ce tirage (rangée en tête, jamais choisie d'office : une même couleur
+//   existe en plusieurs finitions).
+// → { pick: version choisie d'office | null, ordered: versions, les plus probables d'abord (base en dernier si numérotée) }
+export const printRun = (serial) => String(serial || '').match(/\/\s*0*(\d{1,4})\b/)?.[1] || '';
+export function versionHints(versions, { parallel = '', serial = '', titles = [], remembered = '' } = {}) {
+  const key = (s) => words(s).join(' ');
+  const nameOf = (p) => parseProduct(p).parallel;
+  const named = (want) => (want ? versions.filter((p) => key(nameOf(p)) === key(want)) : []);
+  const run = printRun(serial);
+  const votes = new Map();
+  if (run) {
+    const sameRun = new RegExp(`/\\s*0*${run}(?!\\d)`);
+    const names = [...new Set(versions.map(nameOf).filter(Boolean))].map((n) => [n, key(n)]).sort((a, b) => b[1].length - a[1].length);
+    for (const title of titles) {
+      if (!sameRun.test(title)) continue;
+      const tw = ` ${key(title)} `;
+      const hit = names.find(([, k]) => tw.includes(` ${k} `));
+      if (hit) votes.set(hit[0], (votes.get(hit[0]) || 0) + 1);
+    }
+  }
+  const read = named(parallel);
+  let pick = read.length === 1 ? read[0] : null;
+  if (!pick) {
+    const [first, second] = [...votes].sort((a, b) => b[1] - a[1]);
+    const voted = first && first[1] >= 2 && (!second || first[1] > second[1]) ? named(first[0]) : [];
+    if (voted.length === 1) pick = voted[0];
+  }
+  const rank = (p) => {
+    const n = nameOf(p);
+    if (pick && p === pick) return 1000;
+    return (votes.get(n) || 0) * 10 + (remembered && key(n) === key(remembered) ? 5 : 0) - (run && !n ? 1 : 0);
+  };
+  const ordered = versions.map((p, i) => [p, i]).sort((a, b) => rank(b[0]) - rank(a[0]) || a[1] - b[1]).map(([p]) => p);
+  return { pick, ordered };
+}

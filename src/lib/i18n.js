@@ -28,6 +28,12 @@ export function t(text, vars) {
   if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
   return out;
 }
+// Même texte français, sens différent selon l'endroit (« Annuler » d'une action déjà faite = Undo, pas Cancel) :
+// traduction rangée sous « texte@sens », le français affiche le texte seul.
+export function tSense(text, sense, vars) {
+  const key = `${text}@${sense}`;
+  return t(lang !== 'fr' && DICTS[lang]?.[key] ? key : text, vars);
+}
 // Singulier ou pluriel selon n (les deux formes passent par la traduction ; 0 est au singulier en français seulement).
 export const plural = (n, one, many, vars) => t((lang === 'fr' ? n > 1 : n !== 1) ? many : one, { n, ...vars });
 

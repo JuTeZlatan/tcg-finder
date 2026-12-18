@@ -12,7 +12,8 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { catalogFields } from '../../../../lib/pcMatch';
+import { catalogFields, printRun, versionHints } from '../../../../lib/pcMatch';
+import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
@@ -122,6 +123,7 @@ function CustomCardForm() {
   };
   const recognizeSteps = async (photo, fromScan) => {
     setLens('busy');
+    webTitles.current = [];
     const webAsk = lensEnabled ? lookupWeb(photo.uri) : Promise.resolve(null);
     const text = fromScan && params.text ? params.text : await readCard(photo, null, null).catch(() => '');
     const ocrText = [params.text || '', text].join('\n');
@@ -135,7 +137,9 @@ function CustomCardForm() {
     const ocrNames = parseToppsWeb(null, ocrText, params.back || '').names || [];
     step(15, t('Recherche de la photo sur le web…'));
     const early = priceEnabled && (first.name?.trim() || ocrNames.length) && !form.pc ? searchPrice(first, ocrNames) : null;
-    const found = parseToppsWeb(await webAsk, ocrText, params.back || '');
+    const web = await webAsk;
+    webTitles.current = web ? [...web.bestGuess, ...web.titles] : [];
+    const found = parseToppsWeb(web, ocrText, params.back || '');
     const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
     // Seuls les champs encore vides sont remplis : la carte du catalogue, si elle est déjà trouvée, fait foi.
     setForm((f) => ({ ...fill(f, found), image: f.image, pc: f.pc }));
@@ -146,6 +150,9 @@ function CustomCardForm() {
     const ranking = early ? await early : null;
     const changed = next.name !== first.name || next.number !== first.number;
     if (!early || (!ranking?.card && changed)) await searchPrice(next, found.names || []);
+    // Carte déjà identifiée avant la réponse du web, version pas encore choisie : les pages trouvées qui citent le
+    // même tirage (« Orange /25 ») désignent peut-être la version.
+    else if (ranking?.card && !ranking.auto && !formRef.current.pc) showVersions(ranking.card, { parallel: formRef.current.parallel || next.parallel, serial: formRef.current.serial || next.serial }, null);
   };
   // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
   // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
@@ -154,6 +161,23 @@ function CustomCardForm() {
   // réunis puis classés d'après la fiche (src/lib/pcMatch.js).
   // pcState : null | 'busy' | 'none' | 'error' | { card: versions de la carte identifiée | null, ranked: autres }
   const [pcState, setPcState] = useState(null);
+  // Titres des pages trouvées sur le web pour la photo (scan) et fiche à jour, lus après les attentes.
+  const webTitles = useRef([]);
+  const formRef = useRef(form);
+  useEffect(() => { formRef.current = form; }, [form]);
+  const pickFields = (x) => ({ parallel: x.parallel, serial: x.serial });
+  // Versions de la carte identifiée : choisie d'office si le parallèle lu ou le tirage (avec les pages du web) la
+  // désigne sans ambiguïté (src/lib/pcMatch.js, versionHints) ; sinon proposées, les plus probables d'abord.
+  // base : état de la liste à garder (null : seulement réordonner la liste affichée, si elle l'est encore).
+  const showVersions = (versions, f, base) => {
+    const hint = versionHints(versions, { ...pickFields(f), titles: webTitles.current, remembered: rememberedVersion(versions[0].set, f.serial) });
+    if (hint.pick) {
+      choosePc(hint.pick, true);
+      return;
+    }
+    if (base) setPcState({ ...base, card: hint.ordered });
+    else setPcState((st) => (st?.card && !st.all ? { ...st, card: hint.ordered } : st));
+  };
   // Appels réduits sans rien perdre : le site qui correspond à la catégorie d'abord (sport → SportsCardsPro,
   // Star Wars, Marvel, Disney, Garbage Pail Kids → PriceCharting) ; l'autre seulement si la carte n'y est pas
   // identifiée (catégorie absente ou erronée). Une recherche en échec → aucun choix sur des résultats incomplets.
@@ -213,7 +237,9 @@ function CustomCardForm() {
       await choosePc(ranking.auto, true);
       return ranking;
     }
-    setPcState({ card: ranking.card, choices: ranking.choices.length ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false });
+    const list = { card: ranking.card, choices: ranking.choices.length ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false };
+    if (ranking.card) showVersions(ranking.card, f, list);
+    else setPcState(list);
     return ranking;
   };
   // Fiche complétée par la carte du catalogue (identifiée ou choisie) : elle fait foi pour la série, l'année et le
@@ -246,6 +272,8 @@ function CustomCardForm() {
       return;
     }
     set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: stamp(), auto });
+    // Version choisie à la main pour une carte numérotée : rangée en tête la prochaine fois (même série, même tirage).
+    if (!auto) rememberVersion(full.set || p.set, formRef.current.serial, (full.name || p.name).match(/\[(.*?)\]/)?.[1] || '');
     fillFromCatalog({ ...full, name: full.name || p.name, set: full.set || p.set });
     // Carte choisie dans la liste : c'est elle qui fait foi, la fiche est alignée dessus.
     setCheck({ ok: true, label: `${(full.name || p.name).replace(/\s*\[.*?\]/g, '')} · ${full.set || p.set}` });
@@ -474,7 +502,7 @@ function CustomCardForm() {
                           fillFromCatalog(versions[0]);
                           setCheck({ ok: true, label: `${versions[0].name.replace(/\s*\[.*?\]/g, '')} · ${versions[0].set}` });
                           if (versions.length === 1) choosePc(versions[0]);
-                          else setPcState({ ...pcState, card: versions });
+                          else showVersions(versions, form, pcState);
                         }}
                       >
                         <View style={{ flex: 1 }}>
@@ -491,7 +519,11 @@ function CustomCardForm() {
                 ) : pcState.card && !pcState.all ? (
                   <>
                     <Text style={styles.readHint}>{t('Carte trouvée : {0}', { 0: `${pcState.card[0].name.replace(/\s*\[.*?\]\s*/g, ' ')} · ${pcState.card[0].set}` })}</Text>
-                    <Text style={styles.hint}>{t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}</Text>
+                    <Text style={styles.hint}>
+                      {printRun(form.serial)
+                        ? t('Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).', { 0: printRun(form.serial) })
+                        : t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}
+                    </Text>
                     {/* Dernière étape : la numérotation (à laisser vide si la carte n'est pas numérotée) et la version. */}
                     <Field label={t('Numérotée')} value={form.serial} onChangeText={set('serial')} placeholder={t('ex. 12/99 — vide si non numérotée')} />
                     {pcState.card.map((p) => (

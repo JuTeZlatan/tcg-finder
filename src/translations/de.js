@@ -713,4 +713,10 @@ export default {
   "Voir la version en ligne": "Online-Version ansehen",
   "E-mail": "E-Mail",
   'Sans série': "Ohne Serie",
+  "Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).": "Deine Karte ist /{0} nummeriert: tippe auf ihre Farbe und ihr Finish (die wahrscheinlichsten zuerst).",
+  "« {0} » supprimée — « Annuler » pendant {1} s": "„{0}“ gelöscht — „Rückgängig“ {1} s lang möglich",
+  "« {0} » supprimée": "„{0}“ gelöscht",
+  "{0} s pour annuler": "{0} s zum Rückgängigmachen",
+  "Glisse une carte vers la gauche pour la supprimer.": "Wische eine Karte nach links, um sie zu löschen.",
+  "Annuler@défaire": "Rückgängig",
 };

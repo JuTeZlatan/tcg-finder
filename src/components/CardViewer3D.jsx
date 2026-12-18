@@ -202,25 +202,36 @@ export default function CardViewer3D({ visible, onClose, image, tcgId, prices, r
   // pilotée par le doigt : un glissé sur toute la largeur de la carte la fait tourner d'un demi-tour.
   const [rot] = useState(() => ({ x: new Animated.Value(0), y: new Animated.Value(0) }));
   const pan = useMemo(() => {
-    const start = { x: 0, y: 0 };
+    const at = { x: 0, y: 0 }; // orientation courante
+    const last = { dx: 0, dy: 0 }; // déplacement du doigt déjà appliqué
     const k = 180 / Math.max(1, cardW);
+    // Carte tournée vers le bas (haut / bas au-delà d'un quart de tour, recto ou verso) : la rotation gauche / droite
+    // se fait autour de son axe vertical, alors à l'envers à l'écran — le glissé est inversé pour que la carte tourne
+    // toujours dans le sens du doigt (déplacement appliqué pas à pas : le sens suit la carte pendant le geste).
+    const side = () => (Math.cos((at.x * Math.PI) / 180) < 0 ? -1 : 1);
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
-        rot.x.stopAnimation((v) => { start.x = wrap(v); rot.x.setValue(start.x); });
-        rot.y.stopAnimation((v) => { start.y = wrap(v); rot.y.setValue(start.y); });
+        last.dx = 0;
+        last.dy = 0;
+        rot.x.stopAnimation((v) => { at.x = wrap(v); rot.x.setValue(at.x); });
+        rot.y.stopAnimation((v) => { at.y = wrap(v); rot.y.setValue(at.y); });
       },
       onPanResponderMove: (_, g) => {
-        rot.x.setValue(start.x - g.dy * k);
-        rot.y.setValue(start.y + g.dx * k);
+        at.x -= (g.dy - last.dy) * k;
+        at.y += (g.dx - last.dx) * k * side();
+        last.dx = g.dx;
+        last.dy = g.dy;
+        rot.x.setValue(at.x);
+        rot.y.setValue(at.y);
       },
       // Lâchée : elle continue sur sa lancée, ralentit et reste dans la position atteinte.
       onPanResponderRelease: (_, g) => {
         Animated.parallel([
           Animated.decay(rot.x, { velocity: -g.vy * k, deceleration: 0.994, useNativeDriver: false }),
-          Animated.decay(rot.y, { velocity: g.vx * k, deceleration: 0.994, useNativeDriver: false }),
+          Animated.decay(rot.y, { velocity: g.vx * k * side(), deceleration: 0.994, useNativeDriver: false }),
         ]).start();
       },
     });

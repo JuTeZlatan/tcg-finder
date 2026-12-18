@@ -713,4 +713,10 @@ export default {
   "Voir la version en ligne": "View the online version",
   "E-mail": "E-mail",
   'Sans série': "No series",
+  "Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).": "Your card is numbered /{0}: tap its colour and finish (most likely first).",
+  "« {0} » supprimée — « Annuler » pendant {1} s": "“{0}” deleted — “Undo” available for {1} s",
+  "« {0} » supprimée": "“{0}” deleted",
+  "{0} s pour annuler": "{0} s to undo",
+  "Glisse une carte vers la gauche pour la supprimer.": "Swipe a card to the left to delete it.",
+  "Annuler@défaire": "Undo",
 };

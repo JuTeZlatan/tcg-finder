@@ -713,4 +713,10 @@ export default {
   "Voir la version en ligne": "Vedi la versione online",
   "E-mail": "E-mail",
   'Sans série': "Senza serie",
+  "Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).": "La tua carta è numerata /{0}: tocca il suo colore e la sua finitura (i più probabili per primi).",
+  "« {0} » supprimée — « Annuler » pendant {1} s": "«{0}» eliminata — «Annulla» per {1} s",
+  "« {0} » supprimée": "«{0}» eliminata",
+  "{0} s pour annuler": "{0} s per annullare",
+  "Glisse une carte vers la gauche pour la supprimer.": "Scorri una carta verso sinistra per eliminarla.",
+  "Annuler@défaire": "Annulla",
 };
