@@ -250,7 +250,10 @@ export function pcFallbackQueries(form) {
 //   existe en plusieurs finitions).
 // → { pick: version choisie d'office | null, ordered: versions, les plus probables d'abord (base en dernier si numérotée) }
 export const printRun = (serial) => String(serial || '').match(/\/\s*0*(\d{1,4})\b/)?.[1] || '';
-export function versionHints(versions, { parallel = '', serial = '', titles = [], remembered = '' } = {}) {
+// runsOf(nom de version) : tirages possibles de la version d'après la liste des parallèles de la série
+// (src/lib/printRunTable.js), null si elle n'y est pas. likely : versions tirées au nombre de la carte (02/25 → /25),
+// en tête de la liste ; une seule → choisie d'office.
+export function versionHints(versions, { parallel = '', serial = '', titles = [], remembered = '', runsOf = null } = {}) {
   const key = (s) => words(s).join(' ');
   const nameOf = (p) => parseProduct(p).parallel;
   const named = (want) => (want ? versions.filter((p) => key(nameOf(p)) === key(want)) : []);
@@ -266,18 +269,25 @@ export function versionHints(versions, { parallel = '', serial = '', titles = []
       if (hit) votes.set(hit[0], (votes.get(hit[0]) || 0) + 1);
     }
   }
-  const read = named(parallel);
+  const runs = new Map(run && runsOf ? versions.map((p) => [p, runsOf(nameOf(p) || '')]) : []);
+  const likelySet = new Set(versions.filter((p) => runs.get(p)?.has(Number(run))));
+  const likely = likelySet.size ? versions.filter((p) => likelySet.has(p)) : null;
+  const fits = (p) => !likely || likelySet.has(p);
+  const read = named(parallel).filter(fits);
   let pick = read.length === 1 ? read[0] : null;
   if (!pick) {
     const [first, second] = [...votes].sort((a, b) => b[1] - a[1]);
-    const voted = first && first[1] >= 2 && (!second || first[1] > second[1]) ? named(first[0]) : [];
+    const voted = first && first[1] >= 2 && (!second || first[1] > second[1]) ? named(first[0]).filter(fits) : [];
     if (voted.length === 1) pick = voted[0];
   }
+  if (!pick && likely?.length === 1) pick = likely[0];
   const rank = (p) => {
     const n = nameOf(p);
     if (pick && p === pick) return 1000;
-    return (votes.get(n) || 0) * 10 + (remembered && key(n) === key(remembered) ? 5 : 0) - (run && !n ? 1 : 0);
+    // Tirée au nombre de la carte : en tête ; connue avec un autre tirage : en fin de liste.
+    const byRun = likelySet.has(p) ? 100 : runs.get(p) && likely ? -50 : 0;
+    return byRun + (votes.get(n) || 0) * 10 + (remembered && key(n) === key(remembered) ? 5 : 0) - (run && !n ? 1 : 0);
   };
   const ordered = versions.map((p, i) => [p, i]).sort((a, b) => rank(b[0]) - rank(a[0]) || a[1] - b[1]).map(([p]) => p);
-  return { pick, ordered };
+  return { pick, ordered, likely };
 }

@@ -719,4 +719,10 @@ export default {
   "{0} s pour annuler": "{0} s para anular",
   "Glisse une carte vers la gauche pour la supprimer.": "Desliza uma carta para a esquerda para a eliminar.",
   "Annuler@défaire": "Anular",
+  "Parallèle déduit du tirage /{0} de cette série.": "Paralela deduzida da tiragem /{0} desta série.",
+  "Tirés à {0} exemplaires dans cette série — touche le tien :": "Com tiragem de {0} exemplares nesta série — toca na tua:",
+  "Liste des parallèles : {0}": "Lista de paralelas: {0}",
+  "Numérotée /{0} : dans cette série, seules ces versions sont tirées à {0} exemplaires. Touche la tienne (couleur, finition).": "Numerada /{0}: nesta série, só estas versões têm tiragem de {0} exemplares. Toca na tua (cor, acabamento).",
+  "Voir l’autre version": "Ver a outra versão",
+  "Voir les {n} autres versions": "Ver as outras {n} versões",
 };

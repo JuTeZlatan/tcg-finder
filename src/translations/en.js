@@ -719,4 +719,10 @@ export default {
   "{0} s pour annuler": "{0} s to undo",
   "Glisse une carte vers la gauche pour la supprimer.": "Swipe a card to the left to delete it.",
   "Annuler@défaire": "Undo",
+  "Parallèle déduit du tirage /{0} de cette série.": "Parallel deduced from this set’s /{0} print run.",
+  "Tirés à {0} exemplaires dans cette série — touche le tien :": "Numbered to {0} in this set — tap yours:",
+  "Liste des parallèles : {0}": "Parallels list: {0}",
+  "Numérotée /{0} : dans cette série, seules ces versions sont tirées à {0} exemplaires. Touche la tienne (couleur, finition).": "Numbered /{0}: in this set, only these versions are numbered to {0}. Tap yours (colour, finish).",
+  "Voir l’autre version": "See the other version",
+  "Voir les {n} autres versions": "See the {n} other versions",
 };

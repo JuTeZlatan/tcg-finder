@@ -10,10 +10,11 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { useCollection } from '../../../../lib/collection';
 import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
-import { locale, t } from '../../../../lib/i18n';
+import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { catalogFields, printRun, versionHints } from '../../../../lib/pcMatch';
 import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
+import { parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
@@ -169,15 +170,56 @@ function CustomCardForm() {
   // Versions de la carte identifiée : choisie d'office si le parallèle lu ou le tirage (avec les pages du web) la
   // désigne sans ambiguïté (src/lib/pcMatch.js, versionHints) ; sinon proposées, les plus probables d'abord.
   // base : état de la liste à garder (null : seulement réordonner la liste affichée, si elle l'est encore).
-  const showVersions = (versions, f, base) => {
-    const hint = versionHints(versions, { ...pickFields(f), titles: webTitles.current, remembered: rememberedVersion(versions[0].set, f.serial) });
+  // Carte numérotée : la liste des parallèles de sa série (src/lib/printRunTable.js) ne garde que les versions tirées
+  // à ce nombre (02/25 → les /25) ; une seule → choisie d'office ; plusieurs → seules elles sont montrées d'abord.
+  const showVersions = async (versions, f, base) => {
+    const found = printRun(f.serial) ? await printRunSet({ set: versions[0].set, sport: f.sport }, versions.map((p) => p.name.match(/\[(.*?)\]/)?.[1] || '').filter(Boolean)).catch(() => null) : null;
+    const hint = versionHints(versions, {
+      ...pickFields(f),
+      titles: webTitles.current,
+      remembered: rememberedVersion(versions[0].set, f.serial),
+      runsOf: found ? (name) => runsOfVersion(found, name) : null,
+    });
     if (hint.pick) {
-      choosePc(hint.pick, true);
+      await choosePc(hint.pick, true);
       return;
     }
-    if (base) setPcState({ ...base, card: hint.ordered });
-    else setPcState((st) => (st?.card && !st.all ? { ...st, card: hint.ordered } : st));
+    const likely = hint.likely && hint.likely.length < versions.length ? hint.likely.length : 0;
+    const extra = { likely, runSource: likely ? found.u : null, allVersions: false };
+    if (base) setPcState({ ...base, card: hint.ordered, ...extra });
+    else setPcState((st) => (st?.card && !st.all ? { ...st, card: hint.ordered, ...extra } : st));
   };
+  // Parallèle d'après le tirage, même sans catalogue des cotes (cartes absentes des catalogues) : parallèles de la
+  // série tirés à ce nombre ; un seul → inscrit d'office, plusieurs → proposés. Le parallèle inscrit d'office suit la
+  // fiche (tirage encore en cours de saisie, « 02/2 » puis « 02/25 ») ; effacé ou changé à la main, il est laissé.
+  const [runHint, setRunHint] = useState(null); // null | { run, names, source }
+  const autoParallel = useRef('');
+  useEffect(() => {
+    const run = printRun(form.serial);
+    const query = form.pc?.set ? { set: form.pc.set, sport: form.sport } : { series: form.series, year: form.year, sport: form.sport };
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const found = run && (query.set || (query.series?.trim() && query.year)) ? await printRunSet(query).catch(() => null) : null;
+      if (!alive) return;
+      const names = found ? parallelsWithRun(found, run, form.number) : [];
+      setRunHint(names.length ? { run, names, source: found.u } : null);
+      const cur = formRef.current;
+      const mine = !!cur.parallel && cur.parallel === autoParallel.current;
+      if (cur.pc) return;
+      if (names.length === 1 && (!cur.parallel?.trim() || mine)) {
+        autoParallel.current = names[0];
+        setForm((x) => ({ ...x, parallel: names[0] }));
+      } else if (mine) {
+        autoParallel.current = '';
+        setForm((x) => ({ ...x, parallel: '' }));
+      }
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [form.serial, form.series, form.year, form.sport, form.number, form.pc?.set]);
+  const hostOf = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
   // Appels réduits sans rien perdre : le site qui correspond à la catégorie d'abord (sport → SportsCardsPro,
   // Star Wars, Marvel, Disney, Garbage Pail Kids → PriceCharting) ; l'autre seulement si la carte n'y est pas
   // identifiée (catégorie absente ou erronée). Une recherche en échec → aucun choix sur des résultats incomplets.
@@ -238,7 +280,7 @@ function CustomCardForm() {
       return ranking;
     }
     const list = { card: ranking.card, choices: ranking.choices.length ? ranking.choices : null, ranked: ranking.ranked.slice(0, 25), all: false };
-    if (ranking.card) showVersions(ranking.card, f, list);
+    if (ranking.card) await showVersions(ranking.card, f, list);
     else setPcState(list);
     return ranking;
   };
@@ -460,6 +502,27 @@ function CustomCardForm() {
           <Field label={t('Parallèle')} value={form.parallel} onChangeText={set('parallel')} placeholder={t('ex. Refractor, Gold')} style={{ flex: 1 }} />
           <Field label={t('Numérotée')} value={form.serial} onChangeText={set('serial')} placeholder="12/99" style={{ flex: 1 }} />
         </View>
+        {runHint && !form.pc && !(pcState?.card && !pcState.all) ? (
+          <View style={styles.runHint}>
+            {runHint.names.length === 1 && form.parallel === runHint.names[0] ? (
+              <Text style={styles.hint}>{t('Parallèle déduit du tirage /{0} de cette série.', { 0: runHint.run })}</Text>
+            ) : (
+              <>
+                <Text style={styles.hint}>{t('Tirés à {0} exemplaires dans cette série — touche le tien :', { 0: runHint.run })}</Text>
+                <View style={styles.chips}>
+                  {runHint.names.map((n) => (
+                    <Pressable key={n} style={[styles.chip, form.parallel === n && styles.chipOn]} onPress={() => set('parallel')(form.parallel === n ? '' : n)}>
+                      <Text style={[styles.chipText, form.parallel === n && styles.chipTextOn]}>{n}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
+            <Pressable onPress={() => Linking.openURL(runHint.source)} hitSlop={6}>
+              <Text style={styles.runSource}>{t('Liste des parallèles : {0}', { 0: hostOf(runHint.source) })}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={styles.chips}>
           {[['rookie', t('Recrue (RC)')], ['auto', t('Autographe')], ['relic', t('Patch / relique')]].map(([k, label]) => (
@@ -520,13 +583,15 @@ function CustomCardForm() {
                   <>
                     <Text style={styles.readHint}>{t('Carte trouvée : {0}', { 0: `${pcState.card[0].name.replace(/\s*\[.*?\]\s*/g, ' ')} · ${pcState.card[0].set}` })}</Text>
                     <Text style={styles.hint}>
-                      {printRun(form.serial)
-                        ? t('Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).', { 0: printRun(form.serial) })
-                        : t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}
+                      {pcState.likely
+                        ? t('Numérotée /{0} : dans cette série, seules ces versions sont tirées à {0} exemplaires. Touche la tienne (couleur, finition).', { 0: printRun(form.serial) })
+                        : printRun(form.serial)
+                          ? t('Ta carte est numérotée /{0} : touche sa couleur et sa finition (les plus probables d’abord).', { 0: printRun(form.serial) })
+                          : t('Quelle version as-tu ? (bordure, reflet, numérotation au dos…)')}
                     </Text>
                     {/* Dernière étape : la numérotation (à laisser vide si la carte n'est pas numérotée) et la version. */}
                     <Field label={t('Numérotée')} value={form.serial} onChangeText={set('serial')} placeholder={t('ex. 12/99 — vide si non numérotée')} />
-                    {pcState.card.map((p) => (
+                    {(pcState.likely && !pcState.allVersions ? pcState.card.slice(0, pcState.likely) : pcState.card).map((p) => (
                       <Pressable key={p.id} style={styles.pcItem} onPress={() => choosePc(p)}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.pcName}>{p.name.match(/\[(.*?)\]/)?.[1] || t('Base (sans parallèle)')}</Text>
@@ -535,6 +600,16 @@ function CustomCardForm() {
                         {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
                       </Pressable>
                     ))}
+                    {pcState.likely && !pcState.allVersions ? (
+                      <Pressable onPress={() => setPcState({ ...pcState, allVersions: true })}>
+                        <Text style={styles.readHint}>{plural(pcState.card.length - pcState.likely, 'Voir l’autre version', 'Voir les {n} autres versions')}</Text>
+                      </Pressable>
+                    ) : null}
+                    {pcState.runSource ? (
+                      <Pressable onPress={() => Linking.openURL(pcState.runSource)} hitSlop={6}>
+                        <Text style={styles.runSource}>{t('Liste des parallèles : {0}', { 0: hostOf(pcState.runSource) })}</Text>
+                      </Pressable>
+                    ) : null}
                     <Pressable onPress={() => setPcState({ ...pcState, all: true })}>
                       <Text style={styles.readHint}>{t('Ce n’est pas cette carte : voir tous les résultats')}</Text>
                     </Pressable>
@@ -650,6 +725,8 @@ function Field({ label, style, multiline, warn, ...props }) {
 }
 
 const styles = StyleSheet.create({
+  runHint: { gap: 6, marginTop: -4 },
+  runSource: { color: colors.muted, fontSize: 12, textDecorationLine: 'underline' },
   page: { padding: 16, gap: 14 },
   photoRow: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   photo: { width: 110, aspectRatio: 63 / 88, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

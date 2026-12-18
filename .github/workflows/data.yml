@@ -61,6 +61,14 @@ jobs:
           path: pipeline/.fpcache
           key: fpcache-${{ github.run_id }}
           restore-keys: fpcache-
+      # Tirages des parallèles des cartes Hobby (pipeline/printRuns.mjs) : lus en fond pendant la collecte, une page par
+      # seconde et par site, 40 min au plus (la suite le lendemain). Un échec n'empêche pas la publication.
+      - name: Tirages des cartes Hobby (en fond)
+        run: |
+          nohup node pipeline/printRuns.mjs site > printruns.log 2>&1 &
+          echo $! > printruns.pid
+        env:
+          PR_BUDGET_MIN: '40'
       - run: node pipeline/build.mjs --out=site
         env:
           FP_BUDGET_MIN: '45'
@@ -74,6 +82,12 @@ jobs:
         continue-on-error: true
       # Conditions d'utilisation et politique de confidentialité (7 langues), même texte que l'appli : site/legal/*.html.
       - run: node --import ./scripts/node-app/register.mjs scripts/make-legal-pages.mjs site/legal
+      - name: Tirages des cartes Hobby (fin)
+        continue-on-error: true
+        run: |
+          while kill -0 "$(cat printruns.pid)" 2>/dev/null; do sleep 10; done
+          cat printruns.log
+          test -f site/hobby/printruns/state.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

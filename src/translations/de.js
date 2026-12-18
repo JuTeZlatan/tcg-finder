@@ -719,4 +719,10 @@ export default {
   "{0} s pour annuler": "{0} s zum Rückgängigmachen",
   "Glisse une carte vers la gauche pour la supprimer.": "Wische eine Karte nach links, um sie zu löschen.",
   "Annuler@défaire": "Rückgängig",
+  "Parallèle déduit du tirage /{0} de cette série.": "Parallele aus der Auflage /{0} dieser Serie abgeleitet.",
+  "Tirés à {0} exemplaires dans cette série — touche le tien :": "In dieser Serie auf {0} Exemplare limitiert — tippe auf deine:",
+  "Liste des parallèles : {0}": "Liste der Parallels: {0}",
+  "Numérotée /{0} : dans cette série, seules ces versions sont tirées à {0} exemplaires. Touche la tienne (couleur, finition).": "Nummeriert /{0}: In dieser Serie sind nur diese Versionen auf {0} Exemplare limitiert. Tippe auf deine (Farbe, Finish).",
+  "Voir l’autre version": "Andere Version anzeigen",
+  "Voir les {n} autres versions": "Die {n} anderen Versionen anzeigen",
 };

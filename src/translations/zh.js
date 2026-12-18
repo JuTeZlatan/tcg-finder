@@ -719,4 +719,10 @@ export default {
   "{0} s pour annuler": "{0} 秒内可撤销",
   "Glisse une carte vers la gauche pour la supprimer.": "向左滑动卡片即可删除。",
   "Annuler@défaire": "撤销",
+  "Parallèle déduit du tirage /{0} de cette série.": "平行版已根据该系列的 /{0} 限量推断。",
+  "Tirés à {0} exemplaires dans cette série — touche le tien :": "该系列中限量 {0} 张的版本——点按你的那张：",
+  "Liste des parallèles : {0}": "平行版列表：{0}",
+  "Numérotée /{0} : dans cette série, seules ces versions sont tirées à {0} exemplaires. Touche la tienne (couleur, finition).": "编号 /{0}：在该系列中，只有这些版本限量 {0} 张。点按你的那张（颜色、工艺）。",
+  "Voir l’autre version": "查看另一个版本",
+  "Voir les {n} autres versions": "查看其他 {n} 个版本",
 };
