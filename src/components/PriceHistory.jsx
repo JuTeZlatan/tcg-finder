@@ -1,5 +1,7 @@
 // Évolution du prix d'une carte (version choisie : normale, foil, reverse…) : courbe à parcourir au doigt et variations sur 7 j, 30 j, 90 j, 1 an et depuis
-// le premier prix connu, d'après l'historique collecté chaque jour (même source de prix que le prix affiché).
+// le premier prix connu, d'après l'historique collecté chaque jour (même source de prix que le prix affiché), complété
+// jusqu'à la sortie de la carte (au plus tôt février 2024) par les archives TCGplayer : partie en pointillés quand
+// Cardmarket, sans historique, manque encore à la source choisie.
 // Tant que cet historique est trop court (carte ou prix récents, jeux sans historique collecté) : même courbe, d'après
 // les moyennes de vente Cardmarket (30 j, 7 j, 1 j, tendance) placées à leur date, signalée comme telle.
 import { useMemo, useState } from 'react';
@@ -58,7 +60,10 @@ export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finis
 export function ValueCurve({ values }) {
   const [range, setRange] = useState(Infinity);
   const shown = range === Infinity ? values : values.filter((p) => Date.parse(p.date) >= Date.parse(values[values.length - 1]?.date) - range * 86400000);
-  const fmtDate = (d) => new Date(d).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+  // Période de plus de 10 mois : mois et année (« févr. 24 ») ; sinon jour et mois.
+  const long = shown.length > 1 && Date.parse(shown[shown.length - 1].date) - Date.parse(shown[0].date) > 300 * 86400000;
+  const fmtDate = (d) => new Date(d).toLocaleDateString(locale(), long ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' });
+  const altUntil = shown.findIndex((p) => !p.alt);
   const max = Math.max(...shown.map((p) => p.value), 0.01);
   const min = Math.min(...shown.map((p) => p.value));
   return (
@@ -87,6 +92,11 @@ export function ValueCurve({ values }) {
       <View style={[styles.axis, { justifyContent: 'center' }]}>
         <Text style={styles.axisText}>{t('min {amount}', { amount: formatPrice(min, 'EUR') })} · {t('max {amount}', { amount: formatPrice(max, 'EUR') })}</Text>
       </View>
+      {altUntil > 0 ? (
+        <Text style={styles.axisText}>
+          {t('Pointillés : prix TCGplayer seul, avant le {date} (Cardmarket ne publie pas d’historique).', { date: new Date(shown[altUntil].date).toLocaleDateString(locale()) })}
+        </Text>
+      ) : null}
     </>
   );
 }
@@ -118,21 +128,35 @@ function PriceCurve({ points }) {
   const span = Math.max(max - min, mid * 0.4, 0.01);
   const lo = mid - span / 2;
   const plotW = Math.max(1, width - PAD * 2 - SCALE_W);
-  const x = (i) => PAD + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
+  // Abscisse selon la date (points hebdomadaires anciens, quotidiens récents : l'écart entre deux points suit le temps).
+  const times = points.map((p) => Date.parse(p.date));
+  const t0 = times[0];
+  const tSpan = Math.max(1, times[n - 1] - t0);
+  const x = (i) => PAD + (n > 1 ? ((times[i] - t0) / tSpan) * plotW : plotW / 2);
   const y = (v) => PAD + (1 - (v - lo) / span) * (CHART_H - PAD * 2);
   const ticks = priceTicks(lo, span);
   const coords = points.map((p, i) => [x(i), y(p.value)]);
   // Courbe lissée (segments de Bézier entre les points, sans dépasser les vrais prix).
-  const line = coords.reduce((d, [px, py], i) => {
+  const pathOf = (list) => list.reduce((d, [px, py], i) => {
     if (!i) return `M${px},${py}`;
-    const [qx, qy] = coords[i - 1];
+    const [qx, qy] = list[i - 1];
     const mx = (qx + px) / 2;
     return `${d} C${mx},${qy} ${mx},${py} ${px},${py}`;
   }, '');
+  const line = pathOf(coords);
   const area = n ? `${line} L${coords[n - 1][0]},${CHART_H} L${coords[0][0]},${CHART_H} Z` : '';
+  // Début en TCGplayer seul (avant l'historique Cardmarket) : en pointillés jusqu'au premier point de la source choisie.
+  const altEnd = points.findIndex((p) => !p.alt);
+  const dashed = altEnd > 0 ? pathOf(coords.slice(0, altEnd + 1)) : null;
+  const solid = altEnd > 0 ? pathOf(coords.slice(altEnd)) : line;
 
   // Index du point sous le doigt (le plus proche horizontalement).
-  const pick = (px) => setIndex(Math.max(0, Math.min(n - 1, Math.round(((px - PAD) / plotW) * (n - 1)))));
+  const pick = (px) => {
+    const at = t0 + ((px - PAD) / plotW) * tSpan;
+    let best = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(times[i] - at) < Math.abs(times[best] - at)) best = i;
+    setIndex(best);
+  };
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
@@ -141,7 +165,7 @@ function PriceCurve({ points }) {
     onPanResponderMove: (e) => pick(e.nativeEvent.locationX),
     onPanResponderRelease: () => setIndex(null),
     onPanResponderTerminate: () => setIndex(null),
-  }), [width, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [width, n, t0, tSpan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sel = index ?? n - 1;
   const p = points[sel];
@@ -157,7 +181,7 @@ function PriceCurve({ points }) {
             {diff >= 0 ? '+' : ''}{diff.toLocaleString(locale(), { maximumFractionDigits: 1 })} %
           </Text>
         ) : null}
-        <Text style={styles.readoutDate}>{new Date(p.date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
+        <Text style={styles.readoutDate}>{p.alt ? `${t('TCGplayer seul')} · ` : ''}{new Date(p.date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
       </View>
       <View style={{ height: CHART_H }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} {...pan.panHandlers}>
         {width ? (
@@ -173,7 +197,8 @@ function PriceCurve({ points }) {
               <Line key={v} x1={PAD} y1={y(v)} x2={PAD + plotW + 6} y2={y(v)} stroke={colors.border} strokeWidth={1} strokeDasharray="3 5" />
             ))}
             <Path d={area} fill="url(#fill)" />
-            <Path d={line} stroke={colors.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+            {dashed ? <Path d={dashed} stroke={colors.accent} strokeWidth={2} strokeOpacity={0.7} fill="none" strokeDasharray="5 5" strokeLinecap="round" /> : null}
+            <Path d={solid} stroke={colors.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
             {index != null ? <Line x1={cx} y1={0} x2={cx} y2={CHART_H} stroke={colors.muted} strokeWidth={1} strokeDasharray="4 4" /> : null}
             <Circle cx={cx} cy={cy} r={index != null ? 6 : 4} fill={colors.accent} stroke={colors.surface} strokeWidth={2} />
           </Svg>

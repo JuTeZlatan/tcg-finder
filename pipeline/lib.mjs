@@ -2,6 +2,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { finishesOf, pricesForFinish, storedFinish } from '../src/lib/finishCore.js';
+import { decodeHistory, encodeHistory } from '../src/lib/historyCodec.js';
 
 const UA = 'TCGFinder-data/1.0 (+https://github.com)';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -204,10 +205,12 @@ export function cardmarketBlock(guide, url, { foil = false, noFoil = false } = {
 
 // Taux USD → EUR du jour (BCE via Frankfurter).
 let usdToEur = null;
+let usdToEurKnown = false; // cours réellement lu (sinon 0,9 par défaut : pas enregistré dans l'historique)
 export async function getUsdToEur() {
   if (usdToEur) return usdToEur;
   const res = await getJSON('https://api.frankfurter.dev/v1/latest?from=USD&to=EUR').catch(() => null);
   usdToEur = res?.rates?.EUR ?? 0.9;
+  usdToEurKnown = !!res?.rates?.EUR;
   return usdToEur;
 }
 
@@ -507,8 +510,9 @@ function dedupeTcgplayer(sets) {
 }
 
 // ---------- Historique des prix ----------
-// Un fichier par extension (history/<chemin>.json) : { days: ['2026-10-29', …], cards: { id: [[cardmarket €, tcgplayer $], …] } },
-// valeurs alignées sur `days`. Chaque jour, le prix du jour est ajouté à l'historique publié la veille ;
+// Un fichier par extension (history2/<chemin>.json, forme compacte : src/lib/historyCodec.js) : jours, prix
+// [Cardmarket €, TCGplayer $] de chaque carte et cours USD → EUR de chaque jour (jours antérieurs à la collecte :
+// pipeline/priceBackfill.mjs). Ancienne forme (history/<chemin>.json, paires par jour) relue une fois pour la reprise. Chaque jour, le prix du jour est ajouté à l'historique publié la veille ;
 // on garde un point par jour sur 90 jours, puis un par semaine, sans limite (courbe depuis la sortie de la carte).
 const HISTORY_DAILY = 90;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -559,14 +563,19 @@ export async function keepPrevious(outDir, tcgId, lang) {
     const f = fileId(s.id);
     const cards = await previousJSON(`${tcgId}/${lang}/sets/${f}.json`);
     if (cards) await writeJSON(`${outDir}/${tcgId}/${lang}/sets/${f}.json`, cards);
-    const history = await previousJSON(`history/${tcgId}/${lang}/${f}.json`);
-    if (history) await writeJSON(`${outDir}/history/${tcgId}/${lang}/${f}.json`, history);
+    const history = await previousHistory(`${tcgId}/${lang}/${f}`);
+    if (history) await writeJSON(`${outDir}/history2/${tcgId}/${lang}/${f}.json`, encodeHistory(history));
   }
   return true;
 }
 
+// Historique publié la veille (forme compacte, sinon l'ancienne forme), en forme de travail.
+export async function previousHistory(path) {
+  return decodeHistory((await previousJSON(`history2/${path}.json`)) || (await previousJSON(`history/${path}.json`)));
+}
+
 export async function updateHistory(outDir, path, values) {
-  const previous = (await previousJSON(`history/${path}.json`)) || { days: [], cards: {} };
+  const previous = (await previousHistory(path)) || { days: [], cards: {} };
   const day = today();
   const oldDays = previous.days.filter((d) => d !== day); // relance le même jour : on remplace le point du jour
   const days = keptDays([...oldDays, day]);
@@ -577,7 +586,10 @@ export async function updateHistory(outDir, path, values) {
     const series = days.map((d) => (d === day ? values[id] || [null, null] : old[index.get(d)] || [null, null]));
     if (series.some(([a, b]) => a != null || b != null)) cards[id] = series;
   }
-  await writeJSON(`${outDir}/history/${path}.json`, { days, cards });
+  // Cours de chaque jour gardé (prix TCGplayer convertis au cours de leur jour) ; aujourd'hui : cours du jour.
+  const rate = await getUsdToEur();
+  const fx = days.map((d) => (d === day ? (usdToEurKnown ? Math.round(rate * 10000) / 10000 : null) : previous.fx?.[index.get(d)] ?? null));
+  await writeJSON(`${outDir}/history2/${path}.json`, encodeHistory({ days, cards, fx }));
 }
 
 // ---------- Images manquantes (contrôle quotidien) ----------

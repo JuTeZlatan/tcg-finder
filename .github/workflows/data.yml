@@ -82,6 +82,24 @@ jobs:
         continue-on-error: true
       # Conditions d'utilisation et politique de confidentialité (7 langues), même texte que l'appli : site/legal/*.html.
       - run: node --import ./scripts/node-app/register.mjs scripts/make-legal-pages.mjs site/legal
+      # Historique des prix depuis la sortie de chaque carte (au plus tôt février 2024, et non depuis le premier jour de
+      # collecte) : archives quotidiennes des prix TCGplayer de TCGCSV (pipeline/priceBackfill.mjs), gardées en cache
+      # d'une semaine sur l'autre. 30 min au plus (la suite le lendemain) ; un échec n'empêche pas la publication.
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/tcgcsv-archive
+          key: tcgcsv-archive-${{ steps.week.outputs.week }}
+          restore-keys: tcgcsv-archive-
+      - name: Historique des prix depuis 2024
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          command -v 7z >/dev/null || sudo apt-get install -y p7zip-full
+          node pipeline/priceBackfill.mjs site
+        env:
+          BACKFILL_BUDGET_MIN: '30'
       - name: Tirages des cartes Hobby (fin)
         continue-on-error: true
         run: |

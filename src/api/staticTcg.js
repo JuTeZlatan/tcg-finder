@@ -7,6 +7,8 @@ import { loadData } from './dataSource';
 import { versionsOfCard } from '../lib/masterSet';
 import { mainPrefix, parseNumber, sortByNumber } from '../lib/cardOrder';
 import { historyFile } from '../lib/priceHistory';
+import { decodeHistory } from '../lib/historyCodec';
+import { childSetsOf } from '../lib/relatedSets';
 import { iconKey } from '../lib/iconKey';
 import { compareText } from '../lib/compare';
 
@@ -34,7 +36,7 @@ export function createStaticTcg(meta) {
     setId,
   ));
 
-  const loadHistory = memo((setId, lang) => loadData(historyFile(`${meta.id}/${lang}`, setId), async () => null).catch(() => null));
+  const loadHistory = memo((setId, lang) => loadData(historyFile(`${meta.id}/${lang}`, setId), async () => null).then(decodeHistory).catch(() => null));
 
   // Lignes [id, nom, extension, numéro, image, nom anglais officiel si le nom est traduit]
   const loadSearch = memo(async (lang) => {
@@ -44,18 +46,26 @@ export function createStaticTcg(meta) {
     });
   });
 
-  return {
+  const self = {
     ...meta,
     languages: meta.languages || ['fr', 'en'],
 
     getSets: loadSets,
 
+    // Promos et cartes d'événement de l'extension (séries à part : « … Release Event Cards », « … Weekly Play Promos »,
+    // src/lib/relatedSets.js), chacune ouverte et ajoutée depuis sa propre série (setId de chaque carte).
+    getRelatedPromos: memo(async (setId, lang) => {
+      const children = childSetsOf(await loadSets(lang).catch(() => []), setId);
+      const lists = await Promise.all(children.map(async (c) => (await self.getCards(c.id, lang).catch(() => [])).map((card) => ({ ...card, setId: c.id }))));
+      return lists.flat();
+    }),
+
     // Historique des prix d'une carte (null tant qu'il n'y en a pas).
     // `finish` : version choisie (foil, reverse…) ; sans historique propre, celui de la carte normale (`base: true`).
     getPriceHistory: async (cardId, setId, lang, finish = null) => {
       const h = await loadHistory(setId, lang);
-      if (finish && h?.cards?.[`${cardId}|${finish}`]) return { days: h.days, points: h.cards[`${cardId}|${finish}`] };
-      return h?.cards?.[cardId] ? { days: h.days, points: h.cards[cardId], base: !!finish } : null;
+      if (finish && h?.cards?.[`${cardId}|${finish}`]) return { days: h.days, fx: h.fx, points: h.cards[`${cardId}|${finish}`] };
+      return h?.cards?.[cardId] ? { days: h.days, fx: h.fx, points: h.cards[cardId], base: !!finish } : null;
     },
 
     // Master set : chaque version de chaque carte de l'extension.
@@ -96,6 +106,7 @@ export function createStaticTcg(meta) {
 
     ...(meta.characters ? characterMethods(meta.characters, loadSets, loadSet, (p, compute) => loadData(path(...p), compute)) : {}),
   };
+  return self;
 }
 
 // Onglet « personnages » d'un jeu collecté (One Piece, Lorcana, Riftbound, Dragon Ball) : calculé sur les cartes

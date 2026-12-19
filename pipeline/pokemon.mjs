@@ -606,6 +606,56 @@ async function writeHistory(outDir, key, tcgplayer, cardmarket = {}, versions = 
   for (const [set, values] of bySet) await updateHistory(outDir, `pokemon/${key}/${fileId(set)}`, values);
 }
 
+// Promos rattachées à une extension : TCGplayer nomme « Pikachu ex - 107 (30th Celebration) » les promos des coffrets,
+// collections et tins d'une extension, numérotées dans la série promo (MEP 107…) — sans ce lien, elles n'apparaissent
+// que dans la série promo. (X) : nom de l'extension TCGplayer, avec ou sans son code (« ME: 30th Celebration »,
+// « M6a: MEGA Expansion 30th Celebration » : fin du nom, si un seul groupe finit ainsi), relié à l'extension TCGdex. Sortie : { idExtension: [idCarte promo, …] }.
+// La carte reste dans sa série promo (carte à part entière) ; l'extension la propose en plus. Mention ignorée quand
+// les cartes du groupe nommé la portent aussi (« Delta Species » : capacité des cartes δ de toute l'époque EX, pas
+// une extension d'origine), ou quand la carte est déjà de ce groupe (deux moitiés d'un kit dresseur).
+const groupNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const withoutCode = (s) => String(s || '').replace(/^[A-Za-z0-9.]{1,8}\s*:\s*/, '');
+export function promoLinks(res, byGroup) {
+  const setsOfGroup = new Map();
+  for (const [setId, groupId] of Object.entries(res.groupOfSet)) {
+    if (!setsOfGroup.has(Number(groupId))) setsOfGroup.set(Number(groupId), []);
+    setsOfGroup.get(Number(groupId)).push(setId);
+  }
+  const groupByName = new Map();
+  const groupNames = [];
+  const ownTags = new Map(); // groupe → mentions (…) portées par ses propres cartes
+  for (const { group, byNumber } of byGroup.values()) {
+    const tags = new Set();
+    for (const list of byNumber.values()) for (const p of list) for (const m of p.name.matchAll(/\(([^()]+)\)/g)) tags.add(groupNorm(m[1]));
+    ownTags.set(Number(group.groupId), tags);
+    for (const n of [group.name, withoutCode(group.name)]) if (groupNorm(n).length > 3 && !groupByName.has(groupNorm(n))) groupByName.set(groupNorm(n), Number(group.groupId));
+    groupNames.push([groupNorm(group.name), Number(group.groupId)]);
+  }
+  const bySuffix = (text) => {
+    const t = groupNorm(text);
+    if (t.length < 10) return null;
+    const found = groupNames.filter(([n]) => n.endsWith(` ${t}`));
+    return found.length === 1 ? found[0][1] : null;
+  };
+  const out = {};
+  for (const [cardId, entry] of Object.entries(res.out)) {
+    const name = PRODUCT_NAMES.get(entry?.[0]);
+    if (!name) continue;
+    const own = cardId.slice(0, cardId.lastIndexOf('-'));
+    for (const m of name.matchAll(/\(([^()]+)\)/g)) {
+      const groupId = groupByName.get(groupNorm(m[1])) ?? groupByName.get(groupNorm(withoutCode(m[1]))) ?? bySuffix(m[1]);
+      if (!groupId || ownTags.get(groupId)?.has(groupNorm(m[1])) || Number(res.groupOfSet[own]) === groupId) continue;
+      for (const setId of setsOfGroup.get(groupId) || []) {
+        if (setId === own) continue;
+        if (!out[setId]) out[setId] = [];
+        if (!out[setId].includes(cardId)) out[setId].push(cardId);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 export async function build(outDir) {
   console.log('Pokémon (prix TCGplayer international)…');
   const speciesOf = await pokemonSpecies();
@@ -630,6 +680,10 @@ export async function build(outDir) {
   console.log(`  pokemon ja : ${ja.rejected.length} liens écartés (autre Pokémon) : ${ja.rejected.slice(0, 12).join(' ; ')}`);
   await writeJSON(`${outDir}/pokemon/tcgplayer-ja.json`, ja.out);
   await writeHistory(outDir, 'ja', ja.out);
+  const promos = { intl: promoLinks(intl, intlCatalog), ja: promoLinks(ja, jaCatalog) };
+  await writeJSON(`${outDir}/pokemon/promos.json`, promos);
+  const count = (m) => Object.values(m).reduce((n, l) => n + l.length, 0);
+  console.log(`  pokemon : promos rattachées à leur extension : ${count(promos.intl)} (international), ${count(promos.ja)} (japonais) — ${Object.entries(promos.intl).map(([k, v]) => `${k}:${v.length}`).join(' ')}`);
   console.log(`  pokemon ja : ${ja.matchedSets}/${jaSets.length} extensions reliées, ${ja.matchedCards}/${ja.totalCards} cartes avec prix TCGplayer`);
 
   // Dates de sortie des extensions japonaises et chinoises (pour les trier de la plus récente à la plus ancienne).

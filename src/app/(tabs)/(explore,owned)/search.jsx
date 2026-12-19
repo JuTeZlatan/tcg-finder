@@ -13,6 +13,7 @@ import { GAME_ICONS } from '../../../lib/gameIcons';
 import { colors, radius } from '../../../lib/theme';
 import { plural, t } from '../../../lib/i18n';
 import { setLabel, setNameMap } from '../../../lib/setNames';
+import { halfWidth } from '../../../lib/pcMatch';
 
 const PREVIEW = 12;
 const GAP = 10;
@@ -35,7 +36,7 @@ export default function GlobalSearchScreen() {
   const results = state.key === key ? state.byGame : {};
 
   useEffect(() => {
-    const text = String(q || '').trim();
+    const text = halfWidth(q || '').trim(); // « 025／198 » (clavier chinois) → « 025/198 »
     if (!text) return undefined;
     let cancelled = false;
     const done = (id, res) => !cancelled && setState((s) => ({ key, byGame: { ...(s.key === key ? s.byGame : {}), [id]: res } }));

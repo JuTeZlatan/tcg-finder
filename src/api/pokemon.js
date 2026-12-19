@@ -8,6 +8,7 @@ import { prices, versionsBlock } from './pokemonPrices';
 import { versionsOfCard } from '../lib/masterSet';
 import { parseNumber, sortByNumber } from '../lib/cardOrder';
 import { historyFile } from '../lib/priceHistory';
+import { decodeHistory } from '../lib/historyCodec';
 
 // Chinois : édition traditionnelle (la plus complète chez TCGdex, avec images).
 const TCGDEX_LANG = { zh: 'zh-tw' };
@@ -136,6 +137,9 @@ async function cardsOf(setId, lang) {
 const setSizes = memo(async () => loadData('pokemon/set-sizes.json', async () => ({})).catch(() => ({})));
 // Blocs des extensions (séries TCGdex : Écarlate et Violet, Épée et Bouclier…), dans chaque langue, collectés chaque
 // jour (pipeline/pokemonSeries.mjs) : { langue: { names: { bloc: nom }, sets: { extension: bloc }, order: [bloc…] } }.
+// Promos rattachées à une extension (pokemon/promos.json, collecte : pipeline/pokemon.mjs promoLinks) : promos des
+// coffrets et collections d'une extension, numérotées dans la série promo (30ᵉ Anniversaire → MEP 094-110).
+const promoLinks = memo(async () => loadData('pokemon/promos.json', async () => ({})).catch(() => ({})));
 const seriesData = memo(async () => loadData('pokemon/series.json', () => loadBundledFile('pokemon-series')).catch(() => ({})));
 // Fiche d'une carte reprise de TCGplayer (introuvable chez TCGdex dans toutes les langues) : nom anglais, photo,
 // caractéristiques et prix TCGplayer.
@@ -284,15 +288,15 @@ function promoDate(set, localId, sets) {
 }
 
 // Historique des prix : fichiers par extension, internationaux (fr/en) ou japonais (ja/zh, mêmes codes).
-const loadHistory = memo((key, setId) => loadData(historyFile(`pokemon/${key}`, setId), async () => null).catch(() => null));
+const loadHistory = memo((key, setId) => loadData(historyFile(`pokemon/${key}`, setId), async () => null).then(decodeHistory).catch(() => null));
 
 const adapter = {
   // `finish` : version choisie (reverse, motif…) ; sans historique propre, celui de la carte de base (`base: true`).
   getPriceHistory: async (cardId, setId, lang, finish = null) => {
     const key = lang === 'ja' || lang === 'zh' ? 'ja' : 'intl';
     const h = await loadHistory(key, cardId.slice(0, cardId.lastIndexOf('-')));
-    if (finish && h?.cards?.[`${cardId}|${finish}`]) return { days: h.days, points: h.cards[`${cardId}|${finish}`] };
-    return h?.cards?.[cardId] ? { days: h.days, points: h.cards[cardId], base: !!finish } : null;
+    if (finish && h?.cards?.[`${cardId}|${finish}`]) return { days: h.days, fx: h.fx, points: h.cards[`${cardId}|${finish}`] };
+    return h?.cards?.[cardId] ? { days: h.days, fx: h.fx, points: h.cards[cardId], base: !!finish } : null;
   },
   id: 'pokemon',
   facetNames: { type: 'Catégorie' }, // filtres d'une extension
@@ -357,6 +361,22 @@ const adapter = {
       prices: prices(ownCm[c.id] ? { cardmarket: { unit: 'EUR', ...ownCm[c.id][1] } } : null, tcgplayerOf(c, collected)),
       facets: { rarity: null, type: c.category || null, color: null },
     }));
+  }),
+
+  // Promos de l'extension, chacune dans sa série promo (où elle reste une carte à part entière) : ouvertes et ajoutées
+  // depuis leur propre série (setId de chaque carte).
+  getRelatedPromos: memo(async (setId, lang) => {
+    const key = TCGPLAYER_FILE[lang] === 'tcgplayer' ? 'intl' : TCGPLAYER_FILE[lang] === 'tcgplayer-ja' ? 'ja' : null;
+    const ids = key ? (await promoLinks())?.[key]?.[setId] || [] : [];
+    const bySet = new Map();
+    for (const id of ids) {
+      const own = id.slice(0, id.lastIndexOf('-'));
+      if (!bySet.has(own)) bySet.set(own, new Set());
+      bySet.get(own).add(id);
+    }
+    const lists = await Promise.all([...bySet].map(async ([own, wanted]) => (await adapter.getCards(own, lang).catch(() => []))
+      .filter((c) => wanted.has(c.id)).map((c) => ({ ...c, setId: own }))));
+    return lists.flat();
   }),
 
   // Master set : versions de chaque carte d'après les prix collectés (TCGplayer, Cardmarket, versions vendues à part),

@@ -7,6 +7,7 @@ import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
 import { compareNumber } from '../lib/compare';
 import { historyFile } from '../lib/priceHistory';
+import { decodeHistory } from '../lib/historyCodec';
 
 const BASE = 'https://db.ygoprodeck.com/api/v7';
 
@@ -128,7 +129,7 @@ const archetypeList = memo(async () => {
 });
 
 // Historique des prix collecté chaque jour (pipeline/yugioh.mjs) : un fichier par préfixe de code (LOB, MRD…).
-const loadHistory = memo((prefix) => loadData(historyFile('yugioh', prefix), async () => null).catch(() => null));
+const loadHistory = memo((prefix) => loadData(historyFile('yugioh', prefix), async () => null).then(decodeHistory).catch(() => null));
 
 const adapter = {
   id: 'yugioh',
@@ -145,7 +146,7 @@ const adapter = {
     const tcp = keys.map((k) => h?.cards?.[k]).find((series) => series?.some(([, v]) => v != null));
     if (!cm && !tcp) return null;
     const points = h.days.map((_, i) => [cm?.[i]?.[0] ?? null, tcp?.[i]?.[1] ?? null]);
-    return { days: h.days, points, base: !!finish };
+    return { days: h.days, fx: h.fx, points, base: !!finish };
   },
   facetNames: { color: 'Attribut' }, // filtres d'une extension
   name: 'Yu-Gi-Oh!',

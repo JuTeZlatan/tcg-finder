@@ -249,7 +249,10 @@ export function pcFallbackQueries(form) {
 // - la version déjà choisie pour cette série et ce tirage (rangée en tête, jamais choisie d'office : une même couleur
 //   existe en plusieurs finitions).
 // → { pick: version choisie d'office | null, ordered: versions, les plus probables d'abord (base en dernier si numérotée) }
-export const printRun = (serial) => String(serial || '').match(/\/\s*0*(\d{1,4})\b/)?.[1] || '';
+// Chiffres, lettres latines et signes « / - # . » en pleine largeur (claviers chinois, japonais, coréen) → caractères
+// ordinaires : « 3／25 » → « 3/25 », « FS－9 » → « FS-9 ». La ponctuation des noms chinois (（ ）、，) n'est pas touchée.
+export const halfWidth = (s) => String(s ?? '').replace(/[\uFF03\uFF0D\uFF0E\uFF0F\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+export const printRun = (serial) => halfWidth(serial).match(/\/\s*0*(\d{1,4})\b/)?.[1] || '';
 // runsOf(nom de version) : tirages possibles de la version d'après la liste des parallèles de la série
 // (src/lib/printRunTable.js), null si elle n'y est pas. likely : versions tirées au nombre de la carte (02/25 → /25),
 // en tête de la liste ; une seule → choisie d'office.

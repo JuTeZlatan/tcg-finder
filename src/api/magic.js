@@ -120,6 +120,15 @@ const adapter = {
       }));
   }),
 
+  // Promos de l'extension (séries promo que Scryfall rattache à l'extension), ouvertes depuis leur propre série.
+  getRelatedPromos: memo(async (setCode, lang) => {
+    // (liste lue directement, pas la copie de l'écran des extensions gardée sur le téléphone)
+    const { data } = await getJSON(`${BASE}/sets`);
+    const children = (data || []).filter((s) => s.set_type === 'promo' && s.parent_set_code === setCode && !s.digital && s.card_count > 0).map((s) => ({ id: s.code }));
+    const lists = await Promise.all(children.map(async (c) => (await adapter.getCards(c.id, lang).catch(() => [])).map((card) => ({ ...card, setId: c.id }))));
+    return lists.flat();
+  }),
+
   // Master set : chaque finition (normale, foil, etched) de chaque impression de l'extension.
   getVersions: memo(async (setCode, lang) => (await setPrints(setCode, lang)).flatMap((c) => versionsOfCard(summary(c, false), pricesOf(c)))),
 

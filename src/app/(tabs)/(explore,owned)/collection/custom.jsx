@@ -12,7 +12,7 @@ import { colors, radius } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
-import { catalogFields, printRun, versionHints } from '../../../../lib/pcMatch';
+import { catalogFields, halfWidth, printRun, versionHints } from '../../../../lib/pcMatch';
 import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
 import { parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
@@ -95,7 +95,10 @@ function CustomCardForm() {
     image: existing?.image ?? params.photo ?? null,
     pc: c.pc ?? null,
   });
+  // Clavier chinois ou japonais : chiffres et signes en pleine largeur (« 3／25 », « FS－9 », « ２０２６ ») ramenés aux
+  // caractères ordinaires dans les champs lus par l'appli (tirage, numéro, année, série, parallèle, prix).
   const set = (k) => (v) => {
+    if (HALF_WIDTH.has(k)) v = halfWidth(v);
     setForm((f) => ({ ...f, [k]: v }));
     // Champ vérifié modifié à la main : la vérification est à refaire.
     if (CHECKED[k]) setCheck(null);
@@ -706,6 +709,7 @@ function CustomCardForm() {
 }
 
 // Champs vérifiés au catalogue (libellés renvoyés par pcMatch → champ de la fiche).
+const HALF_WIDTH = new Set(['serial', 'number', 'year', 'series', 'parallel', 'price', 'purchase']);
 const CHECKED = { name: 'nom', series: 'série', year: 'année', number: 'numéro' };
 // Heure de la cote (hors rendu).
 const stamp = () => Date.now();

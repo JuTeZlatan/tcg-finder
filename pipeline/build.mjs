@@ -25,7 +25,7 @@ const only = arg('only')?.split(',') || [...Object.keys(BUILDERS), 'fingerprints
 // la version de la veille de ces fichiers est republiée et la collecte des autres jeux continue : une source en panne
 // (TCGdex, OPTCG API…) ne bloque plus la mise à jour de tout le site.
 const GAMES_OF = { dragonball: ['dbsfw', 'dbsmasters'] };
-const prefixesOf = (id) => (id === 'upcoming' ? ['upcoming.json'] : (GAMES_OF[id] || [id]).flatMap((g) => [`${g}/`, `history/${g}/`]));
+const prefixesOf = (id) => (id === 'upcoming' ? ['upcoming.json'] : (GAMES_OF[id] || [id]).flatMap((g) => [`${g}/`, `history2/${g}/`, `history/${g}/`]));
 // Ancienne reprise (sans files.json, seulement les extensions des jeux entièrement publiés en fichiers).
 const STATIC_GAMES = {
   onepiece: ['onepiece'], riftbound: ['riftbound'], lorcana: ['lorcana'], dragonball: ['dbsfw', 'dbsmasters'],
