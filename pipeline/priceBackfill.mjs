@@ -291,9 +291,12 @@ export async function backfill(outDir) {
   }
   console.log(`  ${kept} courbes déjà complétées, ${pending.length} à relier à leur produit TCGplayer`);
 
-  // 1. Produit de chaque courbe : celui dont le prix archivé (veille) égale le prix collecté, tous les jours de contrôle.
+  // 1. Produit de chaque courbe : celui dont le prix archivé égale le prix collecté, tous les jours de contrôle. Prix
+  // collecté le matin (collecte prévue) : archive de la veille ; collecte refaite le soir, après la mise à jour de
+  // TCGCSV (vers 20 h UTC) : archive du jour même — les deux sont admises (une collecte du soir ne fait pas écarter
+  // les produits dont le prix a changé ce jour-là).
   const chosen = []; // [fichier, clé, candidat]
-  const checkPrices = []; // [jour, prix de l'archive de la veille]
+  const checkPrices = []; // [jour, prix de l'archive de la veille, prix de l'archive du jour (null : pas encore publiée)]
   if (pending.length) {
     const wanted = new Set(pending.flatMap(([, , l]) => l.map((c) => c[0])));
     for (const d of checks) {
@@ -304,17 +307,18 @@ export async function backfill(outDir) {
         if (previous) await writeWhole(path.join(outDir, 'history2', 'backfill.json'), previous);
         return;
       }
-      checkPrices.push([d, prices]);
+      const same = await archivePrices(d, wanted);
+      checkPrices.push([d, prices, same || null]);
     }
     const stats = { ok: 0, none: 0, mismatch: 0, ambiguous: 0 };
     for (const [f, key, list] of pending) {
       const h = histories.get(f);
       const series = h.cards[key];
       const seen = checkPrices
-        .map(([d, prices]) => [h.days.indexOf(d), prices])
-        .filter(([i, prices]) => i >= 0 && prices && series[i]?.[1] != null);
+        .map(([d, prev, same]) => [h.days.indexOf(d), prev, same])
+        .filter(([i, prev, same]) => i >= 0 && (prev || same) && series[i]?.[1] != null);
       if (!seen.length) { stats.none++; continue; }
-      const fits = list.filter((c) => seen.every(([i, prices]) => valueOf(prices, c) === series[i][1]));
+      const fits = list.filter((c) => seen.every(([i, prev, same]) => (prev && valueOf(prev, c) === series[i][1]) || (same && valueOf(same, c) === series[i][1])));
       if (!fits.length) { stats.mismatch++; continue; }
       const best = Math.max(...fits.map((c) => rank(c, key, f)));
       const top = [...new Map(fits.filter((c) => rank(c, key, f) === best).map((c) => [c.join('|'), c])).values()];
@@ -349,7 +353,7 @@ export async function backfill(outDir) {
     const resumeAt = recipeList.map((_, r) => (resumable[r] ? partial.until : null));
     const misses = new Uint8Array(recipeList.length);
     // groupe du produit : vu aux jours de contrôle (où chaque produit retenu a un prix), puis dans les archives lues
-    const groupOf = recipeList.map(([pid]) => checkPrices.map(([, p]) => p?.groupOf?.get(pid)).find(Boolean) || null);
+    const groupOf = recipeList.map(([pid]) => checkPrices.flatMap(([, p, q]) => [p?.groupOf?.get(pid), q?.groupOf?.get(pid)]).find(Boolean) || null);
     let count = 0;
     finished = true;
     for (let j = calendar.length - 1; j >= 0; j--) {
@@ -428,7 +432,7 @@ export async function backfill(outDir) {
   // Cache : seules les archives encore utiles sont gardées (lundis, 90 derniers jours, jours de contrôle).
   // (lecture finie : 100 derniers jours et jours de contrôle, pour les cartes nouvelles ; sinon tout le calendrier)
   const keepDays = complete ? calendar.filter((d) => (Date.parse(lastDay) - Date.parse(d)) / DAY < 100) : calendar;
-  const useful = new Set([...keepDays, ...checks].map((d) => `prices-${addDays(d, -1)}.ppmd.7z`));
+  const useful = new Set([...keepDays, ...checks, ...checks.map((d) => addDays(d, 1))].map((d) => `prices-${addDays(d, -1)}.ppmd.7z`));
   if (sample === 1) for (const name of await readdir(CACHE).catch(() => [])) if (name.endsWith('.ppmd.7z') && !useful.has(name)) await unlink(path.join(CACHE, name)).catch(() => {});
   console.log(`Historique depuis 2024 : ${points} prix ajoutés, ${Object.values(keysNow).reduce((n, k) => n + Object.keys(k).length, 0)} courbes complétées, ${Math.round((Date.now() - started) / 1000)} s`);
 }
