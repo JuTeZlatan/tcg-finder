@@ -241,16 +241,19 @@ export async function backfill(outDir) {
     return;
   }
   const state = previous?.v === VERSION ? previous : { v: VERSION, from: {}, keys: {} };
-  const histories = new Map();
+  // Historiques lus fichier par fichier, jamais tous décodés en même temps (240 000 courbes depuis 2024 dépassent la
+  // mémoire de la machine de collecte) : ici leurs jours seulement.
+  const readHistory = async (f) => decodeHistory(await readLocal(path.join(outDir, 'history2', `${f}.json`)).catch(() => null));
+  const daysOf = new Map(); // fichier → jours
   let lastDay = COLLECT_START;
   for (const f of files) {
-    const h = decodeHistory(await readLocal(path.join(outDir, 'history2', `${f}.json`)).catch(() => null));
-    if (!h?.days?.length) continue;
-    histories.set(f, h);
-    if (h.days[h.days.length - 1] > lastDay) lastDay = h.days[h.days.length - 1];
+    const raw = await readLocal(path.join(outDir, 'history2', `${f}.json`)).catch(() => null);
+    if (!raw?.days?.length) continue;
+    daysOf.set(f, raw.days);
+    if (raw.days[raw.days.length - 1] > lastDay) lastDay = raw.days[raw.days.length - 1];
   }
-  console.log(`Historique depuis 2024 : ${histories.size} fichiers, dernier jour ${lastDay}`);
-  if (!histories.size) {
+  console.log(`Historique depuis 2024 : ${daysOf.size} fichiers, dernier jour ${lastDay}`);
+  if (!daysOf.size) {
     // (historiques illisibles : rien fait, cache et état de la veille gardés)
     if (previous) await writeWhole(path.join(outDir, 'history2', 'backfill.json'), previous);
     return;
@@ -273,7 +276,13 @@ export async function backfill(outDir) {
   const pending = []; // [fichier, clé, candidats]
   let kept = 0;
   const keysNow = {};
-  for (const [f, h] of histories) {
+  const collected = new Map(); // fichier → { clé: prix TCGplayer collecté à chaque jour de contrôle (ordre de checks) }
+  for (const f of daysOf.keys()) {
+    const h = await readHistory(f);
+    if (!h) continue;
+    const at = checks.map((d) => h.days.indexOf(d));
+    const mine = {};
+    collected.set(f, mine);
     const cands = await candidatesOf(f);
     const done = state.keys[f] || {};
     // (jours anciens hors lundi retirés au fil du temps : jusqu'à une semaine d'écart n'est pas une perte)
@@ -286,7 +295,10 @@ export async function backfill(outDir) {
       if (recipe && !lostPast && list.some((c) => c.join('|') === recipe)) {
         keysNow[f][key] = recipe;
         kept++;
-      } else pending.push([f, key, list]);
+      } else {
+        pending.push([f, key, list]);
+        mine[key] = at.map((i) => (i >= 0 ? h.cards[key][i]?.[1] ?? null : null));
+      }
     }
   }
   console.log(`  ${kept} courbes déjà complétées, ${pending.length} à relier à leur produit TCGplayer`);
@@ -312,13 +324,12 @@ export async function backfill(outDir) {
     }
     const stats = { ok: 0, none: 0, mismatch: 0, ambiguous: 0 };
     for (const [f, key, list] of pending) {
-      const h = histories.get(f);
-      const series = h.cards[key];
+      const at = collected.get(f)[key];
       const seen = checkPrices
-        .map(([d, prev, same]) => [h.days.indexOf(d), prev, same])
-        .filter(([i, prev, same]) => i >= 0 && (prev || same) && series[i]?.[1] != null);
+        .map(([, prev, same], n) => [at[n], prev, same])
+        .filter(([v, prev, same]) => v != null && (prev || same));
       if (!seen.length) { stats.none++; continue; }
-      const fits = list.filter((c) => seen.every(([i, prev, same]) => (prev && valueOf(prev, c) === series[i][1]) || (same && valueOf(same, c) === series[i][1])));
+      const fits = list.filter((c) => seen.every(([v, prev, same]) => (prev && valueOf(prev, c) === v) || (same && valueOf(same, c) === v)));
       if (!fits.length) { stats.mismatch++; continue; }
       const best = Math.max(...fits.map((c) => rank(c, key, f)));
       const top = [...new Map(fits.filter((c) => rank(c, key, f) === best).map((c) => [c.join('|'), c])).values()];
@@ -394,7 +405,10 @@ export async function backfill(outDir) {
     byFile.get(f).push([key, recipes.get(c.join('|')), c]);
   }
   let points = 0;
-  for (const [f, h] of histories) {
+  collected.clear();
+  for (const f of daysOf.keys()) {
+    const h = await readHistory(f);
+    if (!h) continue;
     const add = byFile.get(f) || [];
     const days = new Set(h.days);
     for (const [, r] of add) for (let j = 0; j < calendar.length; j++) if (read[j] && !Number.isNaN(values[r * calendar.length + j])) days.add(calendar[j]);

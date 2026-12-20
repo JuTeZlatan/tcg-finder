@@ -99,6 +99,8 @@ jobs:
           node pipeline/priceBackfill.mjs site
         env:
           BACKFILL_BUDGET_MIN: '30'
+          # (marge de mémoire : la machine a 16 Go, Node n'en prend que 4 par défaut)
+          NODE_OPTIONS: --max-old-space-size=8192
       - uses: actions/cache/save@v4
         if: always()
         continue-on-error: true
