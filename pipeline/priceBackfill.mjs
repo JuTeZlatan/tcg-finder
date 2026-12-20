@@ -307,11 +307,13 @@ export async function backfill(outDir) {
   if (recipeList.length) {
     const wanted = new Set(recipeList.map((c) => c[0]));
     const partial = state.partial || null;
-    const resumeAt = recipeList.map((c) => {
+    // (une recette reprend là où la veille s'est arrêtée si toutes ses courbes étaient de la lecture interrompue)
+    const resumable = new Uint8Array(recipeList.length).fill(partial?.until ? 1 : 0);
+    if (partial?.until) for (const [file, key, c] of chosen) {
       const r = c.join('|');
-      const all = chosen.filter(([, , x]) => x.join('|') === r);
-      return all.every(([file, key]) => partial?.keys?.[file]?.[key] === r) ? partial.until : null;
-    });
+      if (partial.keys?.[file]?.[key] !== r) resumable[recipes.get(r)] = 0;
+    }
+    const resumeAt = recipeList.map((_, r) => (resumable[r] ? partial.until : null));
     const misses = new Uint8Array(recipeList.length);
     // groupe du produit : vu aux jours de contrôle (où chaque produit retenu a un prix), puis dans les archives lues
     const groupOf = recipeList.map(([pid]) => checkPrices.map(([, p]) => p?.groupOf?.get(pid)).find(Boolean) || null);

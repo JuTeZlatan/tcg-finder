@@ -375,6 +375,12 @@ async function setsOfLang(lang, shown) {
 
 // Numéro d'une carte : chiffres de son numéro local (« 012 » → 12, « SV001 » → 1, « TG05 » → 5).
 const localNumber = (c) => Number(String(c.localId).match(/(\d+)/)?.[1]) || null;
+// Séries promo « Black Star » (SVP, MEP, SWSHP… ; japonais M-P, SV-P…) : un numéro est la même carte dans toutes les
+// langues → numéros connus dans une autre langue repris (jusqu'au plus grand numéro connu ; promos des coffrets du
+// 30ᵉ Anniversaire, MEP 094-110, publiées en anglais et en français avant l'allemand), sans contrôle de complétude
+// (trous normaux) ni reprise de TCGplayer. Langues internationales seulement : le chinois a les mêmes codes que le
+// japonais (SV-P…), mais pas toujours les mêmes cartes aux mêmes numéros.
+const PROMO_SERIES = /^(svp|mep|swshp|smp|xyp|bwp|hgssp|dpp)$/i;
 // Promos, kits, decks de championnat, cartes géantes : numérotation libre, pas de contrôle.
 const LOOSE_POKEMON = /promo|jumbo|black star|kit|deck|wcs|championship|mcdonald|futsal|poke ?card creator|^(.*p|tk-.*|wp|mcd.*|sp|np|basep)$/i;
 
@@ -496,11 +502,14 @@ async function completeness(byLang, knownSets, tcgplayer) {
     let added = 0;
     const incomplete = [];
     for (const s of sets) {
-      if (LOOSE_POKEMON.test(s.id) || LOOSE_POKEMON.test(s.name || index.en?.get(s.id)?.name || '')) continue;
+      const promoSeries = INTL_LANGS.includes(lang) && PROMO_SERIES.test(s.id);
+      if (!promoSeries && (LOOSE_POKEMON.test(s.id) || LOOSE_POKEMON.test(s.name || index.en?.get(s.id)?.name || ''))) continue;
       // Numérotation sans chiffres (« A », « ! » : Unown) ou à suffixe (« 24a ») : pas de contrôle de 1 au total ;
       // extension vide chez TCGdex (cartes rangées dans l'extension principale) : rien à compléter.
       if (!s.cards.length || s.cards.filter((c) => /^[A-Z]*\d+$/i.test(String(c.localId))).length < s.cards.length / 2) continue;
-      const official = s.cardCount?.official || index.en?.get(s.id)?.cardCount?.official;
+      const official = promoSeries
+        ? Math.max(0, ...(SOURCE_ORDER[lang] || []).flatMap((l) => index[l]?.get(s.id)?.cards.map(localNumber).filter(Boolean) || []))
+        : s.cardCount?.official || index.en?.get(s.id)?.cardCount?.official;
       if (!official || official > 600) continue;
       const present = new Set(s.cards.map(localNumber).filter(Boolean));
       const missing = [];
@@ -517,7 +526,7 @@ async function completeness(byLang, knownSets, tcgplayer) {
             dexId: full?.dexId || [], category: full?.category || null,
           });
           added++;
-        } else {
+        } else if (!promoSeries) {
           const fromTcgplayer = tcgplayerCard(tcgplayer, lang, s.id, n, dexOfName, official);
           if (fromTcgplayer) {
             (completions[lang][s.id] ||= []).push(fromTcgplayer);

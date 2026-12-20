@@ -366,7 +366,8 @@ const adapter = {
   // Promos de l'extension, chacune dans sa série promo (où elle reste une carte à part entière) : ouvertes et ajoutées
   // depuis leur propre série (setId de chaque carte).
   getRelatedPromos: memo(async (setId, lang) => {
-    const key = TCGPLAYER_FILE[lang] === 'tcgplayer' ? 'intl' : TCGPLAYER_FILE[lang] === 'tcgplayer-ja' ? 'ja' : null;
+    // (chinois : mêmes codes que le japonais, mais pas toujours les mêmes cartes aux mêmes numéros → rien de repris)
+    const key = TCGPLAYER_FILE[lang] === 'tcgplayer' ? 'intl' : lang === 'ja' ? 'ja' : null;
     const ids = key ? (await promoLinks())?.[key]?.[setId] || [] : [];
     const bySet = new Map();
     for (const id of ids) {
