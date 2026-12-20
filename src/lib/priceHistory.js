@@ -33,15 +33,21 @@ export function historyValues(history, usdToEur, source = getPreferredSource()) 
 // Variation sur `days` jours : { from, to, diff, pct } par rapport au point le plus proche avant cette date.
 // Point de départ d'avant l'historique Cardmarket (TCGplayer seul) : comparé au prix TCGplayer d'aujourd'hui, pour
 // ne pas mesurer l'écart entre deux sites au lieu d'une variation.
+// days = Infinity : depuis le premier prix connu.
 export function changeOver(values, days) {
   if (values.length < 2) return null;
   const last = values[values.length - 1];
   const limit = Date.parse(last.date) - days * 86400000;
-  const before = [...values].reverse().find((p) => Date.parse(p.date) <= limit);
-  if (!before) return null;
-  const sameSource = !!before.alt === !!last.alt;
+  const before = days === Infinity ? values[0] : [...values].reverse().find((p) => Date.parse(p.date) <= limit);
+  return before ? changeBetween(before, last) : null;
+}
+
+// Variation d'un point à un autre (même règle : TCGplayer comparé à TCGplayer si l'un des deux est d'avant
+// l'historique Cardmarket).
+export function changeBetween(before, after) {
+  const sameSource = !!before.alt === !!after.alt;
   const from = sameSource ? before.value : before.tcp;
-  const to = sameSource ? last.value : last.tcp;
+  const to = sameSource ? after.value : after.tcp;
   if (from == null || to == null) return null;
   const diff = to - from;
   return { from, to, diff, pct: from ? (diff / from) * 100 : null };

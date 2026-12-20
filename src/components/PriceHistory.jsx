@@ -9,7 +9,7 @@ import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useAsync } from '../lib/useAsync';
 import { useSettings } from '../lib/settings';
-import { changeOver, historyValues } from '../lib/priceHistory';
+import { changeBetween, changeOver, historyValues } from '../lib/priceHistory';
 import { formatPrice } from '../lib/prices';
 import { locale, t } from '../lib/i18n';
 import { colors, radius } from '../lib/theme';
@@ -83,10 +83,11 @@ export function ValueCurve({ values }) {
         })}
       </View>
       <PriceCurve key={range} points={shown} />
-      {/* Dates sous la courbe : début, milieu, fin de la période. */}
+      {/* Dates sous la courbe : début, milieu, fin de la période (milieu dans le temps : points hebdomadaires anciens,
+          quotidiens récents). */}
       <View style={styles.dates}>
         <Text style={styles.axisText}>{fmtDate(shown[0].date)}</Text>
-        {shown.length > 2 ? <Text style={styles.axisText}>{fmtDate(shown[Math.floor((shown.length - 1) / 2)].date)}</Text> : null}
+        {shown.length > 2 ? <Text style={styles.axisText}>{fmtDate((Date.parse(shown[0].date) + Date.parse(shown[shown.length - 1].date)) / 2)}</Text> : null}
         <Text style={styles.axisText}>{fmtDate(shown[shown.length - 1].date)}</Text>
       </View>
       <View style={[styles.axis, { justifyContent: 'center' }]}>
@@ -169,14 +170,14 @@ function PriceCurve({ points }) {
 
   const sel = index ?? n - 1;
   const p = points[sel];
-  const first = points[0]?.value;
-  const diff = first ? ((p.value - first) / first) * 100 : null;
+  // (depuis le début de la période ; TCGplayer comparé à TCGplayer si le début est en pointillés)
+  const diff = sel > 0 ? changeBetween(points[0], p)?.pct ?? null : null;
   const [cx, cy] = coords[sel] || [0, 0];
   return (
     <View style={{ gap: 6 }}>
       <View style={styles.readout}>
         <Text style={styles.readoutPrice}>{formatPrice(p.value, 'EUR')}</Text>
-        {diff != null && sel > 0 ? (
+        {diff != null ? (
           <Text style={[styles.readoutDiff, { color: diff >= 0 ? colors.success : colors.danger }]}>
             {diff >= 0 ? '+' : ''}{diff.toLocaleString(locale(), { maximumFractionDigits: 1 })} %
           </Text>

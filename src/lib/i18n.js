@@ -15,13 +15,34 @@ import es from '../translations/es';
 // Chaque langue écrite dans sa propre langue, comme dans les réglages des téléphones.
 export const APP_LANGS = { fr: 'Français', en: 'English', it: 'Italiano', de: 'Deutsch', zh: '中文（普通话）', pt: 'Português', es: 'Español' };
 const DICTS = { en, it, de, zh, pt, es };
-// Format des nombres, prix et dates de chaque langue.
-const LOCALES = { fr: 'fr-FR', en: 'en-US', it: 'it-IT', de: 'de-DE', zh: 'zh-CN', pt: 'pt-PT', es: 'es-ES' };
+// Format des nombres, prix et dates de chaque langue : codes essayés dans l'ordre. Le moteur JavaScript d'Android
+// (Hermes) ne connaît pas toujours un code (« zh-CN ») et prend alors en silence la langue du téléphone : premier code
+// réellement reconnu (vérifié par resolvedOptions), sinon la langue seule.
+const LOCALES = {
+  fr: ['fr-FR', 'fr'], en: ['en-US', 'en'], it: ['it-IT', 'it'], de: ['de-DE', 'de'],
+  zh: ['zh-CN', 'zh-Hans-CN', 'zh-Hans', 'zh'], pt: ['pt-PT', 'pt'], es: ['es-ES', 'es'],
+};
+const resolved = {};
+function localeOf(l) {
+  if (resolved[l]) return resolved[l];
+  const tags = LOCALES[l] || LOCALES.fr;
+  let out = tags[0];
+  for (const tag of tags) {
+    try {
+      const got = new Intl.DateTimeFormat(tag).resolvedOptions().locale;
+      const num = new Intl.NumberFormat(tag).resolvedOptions().locale;
+      if (got?.split('-')[0] === l && num?.split('-')[0] === l) { out = tag; break; }
+    } catch {
+      // code refusé : suivant
+    }
+  }
+  return (resolved[l] = out);
+}
 const STORAGE_KEY = 'appLang';
 
 let lang = 'fr';
 export const getAppLang = () => lang;
-export const locale = () => LOCALES[lang];
+export const locale = () => localeOf(lang);
 
 export function t(text, vars) {
   let out = (lang !== 'fr' && DICTS[lang]?.[text]) || text;
