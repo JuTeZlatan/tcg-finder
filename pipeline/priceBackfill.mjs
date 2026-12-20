@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { attempts, getJSON, PUBLISHED_URL, sleep } from './lib.mjs';
+import { getJSON, PUBLISHED_URL, sleep } from './lib.mjs';
 import { decodeHistory, encodeHistory } from '../src/lib/historyCodec.js';
 
 const VERSION = 1;
@@ -128,21 +128,41 @@ function rank(cand, key, file) {
 }
 
 // ---------- Archives TCGCSV ----------
+// TCGCSV est un service gratuit : une archive toutes les 3 s au plus ; « 429 » (trop de demandes) ou panne : attente
+// demandée (Retry-After, sinon 1 puis 2 min), 3 essais, puis arrêt pour la journée (reprise le lendemain là où la
+// lecture s'est arrêtée). Archives gardées en cache d'une collecte à l'autre (data.yml).
+const PACE_MS = 3000;
+let lastDownload = 0;
 async function archiveFile(date) {
   const file = path.join(CACHE, `prices-${date}.ppmd.7z`);
   if (existsSync(file)) return file;
   const url = `${ARCHIVE}/prices-${date}.ppmd.7z`;
-  const buf = await attempts(url, 4, async () => {
-    const res = await fetch(url, { headers: { 'User-Agent': UA } });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
-  });
-  await sleep(300);
-  if (!buf) return null;
-  await mkdir(CACHE, { recursive: true });
-  await writeFile(file, buf);
-  return file;
+  for (let attempt = 1; ; attempt++) {
+    const wait = lastDownload + PACE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastDownload = Date.now();
+    let retry = null;
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA } });
+      if (res.status === 404) return null;
+      if (res.status === 429 || res.status >= 500) {
+        const after = Number(res.headers.get('retry-after'));
+        retry = [`HTTP ${res.status}`, Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 300000) : 60000 * attempt];
+      } else if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      else {
+        const buf = Buffer.from(await res.arrayBuffer());
+        await mkdir(CACHE, { recursive: true });
+        await writeFile(file, buf);
+        return file;
+      }
+    } catch (e) {
+      if (/^HTTP \d+$/.test(e.message)) throw new Error(`${url} : ${e.message}`);
+      retry = [e.message, 30000 * attempt]; // coupure réseau (« terminated »…)
+    }
+    if (attempt >= 3) throw new Error(`${url} : ${retry[0]}`);
+    console.log(`  ${date} : ${retry[0]}, nouvel essai dans ${Math.round(retry[1] / 1000)} s`);
+    await sleep(retry[1]);
+  }
 }
 
 // Prix d'une archive pour les produits voulus : `${productId}|${finition}` → [marché, bas] ; null : pas d'archive
@@ -230,6 +250,11 @@ export async function backfill(outDir) {
     if (h.days[h.days.length - 1] > lastDay) lastDay = h.days[h.days.length - 1];
   }
   console.log(`Historique depuis 2024 : ${histories.size} fichiers, dernier jour ${lastDay}`);
+  if (!histories.size) {
+    // (historiques illisibles : rien fait, cache et état de la veille gardés)
+    if (previous) await writeWhole(path.join(outDir, 'history2', 'backfill.json'), previous);
+    return;
+  }
 
   // Jours à compléter : un lundi par semaine depuis l'ouverture des archives, puis chaque jour sur les 90 derniers.
   const calendar = [];
@@ -271,7 +296,16 @@ export async function backfill(outDir) {
   const checkPrices = []; // [jour, prix de l'archive de la veille]
   if (pending.length) {
     const wanted = new Set(pending.flatMap(([, , l]) => l.map((c) => c[0])));
-    for (const d of checks) checkPrices.push([d, (await archivePrices(addDays(d, -1), wanted)) || null]);
+    for (const d of checks) {
+      const prices = await archivePrices(addDays(d, -1), wanted);
+      if (prices === undefined) {
+        // (sans tous les jours de contrôle, un produit pourrait être mal choisi : rien aujourd'hui, état de la veille gardé)
+        console.log('  TCGCSV indisponible : rien fait aujourd’hui');
+        if (previous) await writeWhole(path.join(outDir, 'history2', 'backfill.json'), previous);
+        return;
+      }
+      checkPrices.push([d, prices]);
+    }
     const stats = { ok: 0, none: 0, mismatch: 0, ambiguous: 0 };
     for (const [f, key, list] of pending) {
       const h = histories.get(f);
@@ -303,7 +337,6 @@ export async function backfill(outDir) {
   // ancien lu, produits concernés), sans relire les jours faits.
   const read = new Uint8Array(calendar.length); // jours lus (prix pris là où ils existent)
   let finished = !recipeList.length;
-  let failed = 0; // archives en échec (site injoignable) : courbes refaites entièrement le lendemain
   if (recipeList.length) {
     const wanted = new Set(recipeList.map((c) => c[0]));
     const partial = state.partial || null;
@@ -317,7 +350,6 @@ export async function backfill(outDir) {
     const misses = new Uint8Array(recipeList.length);
     // groupe du produit : vu aux jours de contrôle (où chaque produit retenu a un prix), puis dans les archives lues
     const groupOf = recipeList.map(([pid]) => checkPrices.map(([, p]) => p?.groupOf?.get(pid)).find(Boolean) || null);
-    let streak = 0;
     let count = 0;
     finished = true;
     for (let j = calendar.length - 1; j >= 0; j--) {
@@ -328,12 +360,8 @@ export async function backfill(outDir) {
       }
       if (Date.now() > deadline) { finished = false; console.log(`  temps écoulé (${calendar[j]}) : la suite demain`); break; }
       const prices = await archivePrices(addDays(calendar[j], -1), wanted);
-      if (prices === undefined) {
-        failed++;
-        if (++streak >= 5) { finished = false; console.log('  TCGCSV injoignable : la suite demain'); break; }
-        continue;
-      }
-      streak = 0;
+      // archive indisponible (après 3 essais) : arrêt, reprise demain à ce jour (rien n'est sauté)
+      if (prices === undefined) { finished = false; console.log(`  TCGCSV indisponible (${calendar[j]}) : la suite demain`); break; }
       if (prices) {
         for (let r = 0; r < recipeList.length; r++) {
           if (!needs[r]) continue;
@@ -350,7 +378,7 @@ export async function backfill(outDir) {
       if (++count % 20 === 1) console.log(`  archives : ${count} lues (${calendar[j]}), produits encore cherchés : ${recipeList.filter((_, r) => misses[r] < 2).length}/${recipeList.length}`);
     }
   }
-  const complete = finished && !failed;
+  const complete = finished;
   let oldestRead = null;
   for (let j = 0; j < calendar.length; j++) if (read[j]) { oldestRead = calendar[j]; break; }
 
@@ -395,10 +423,12 @@ export async function backfill(outDir) {
     if (outDays[0]) state.from[f] = outDays[0];
   }
   // Lecture interrompue par le temps (sans échec) : reprise demain avant le jour le plus ancien lu.
-  const partialNow = !complete && !failed && oldestRead ? { until: oldestRead, keys: Object.fromEntries([...byFile].map(([file, list]) => [file, Object.fromEntries(list.map(([key, , c]) => [key, c.join('|')]))])) } : undefined;
+  const partialNow = !complete && oldestRead ? { until: oldestRead, keys: Object.fromEntries([...byFile].map(([file, list]) => [file, Object.fromEntries(list.map(([key, , c]) => [key, c.join('|')]))])) } : undefined;
   await writeWhole(path.join(outDir, 'history2', 'backfill.json'), { v: VERSION, generatedAt: lastDay, from: state.from, keys: keysNow, ...(partialNow ? { partial: partialNow } : {}) });
   // Cache : seules les archives encore utiles sont gardées (lundis, 90 derniers jours, jours de contrôle).
-  const useful = new Set([...calendar, ...checks].map((d) => `prices-${addDays(d, -1)}.ppmd.7z`));
+  // (lecture finie : 100 derniers jours et jours de contrôle, pour les cartes nouvelles ; sinon tout le calendrier)
+  const keepDays = complete ? calendar.filter((d) => (Date.parse(lastDay) - Date.parse(d)) / DAY < 100) : calendar;
+  const useful = new Set([...keepDays, ...checks].map((d) => `prices-${addDays(d, -1)}.ppmd.7z`));
   if (sample === 1) for (const name of await readdir(CACHE).catch(() => [])) if (name.endsWith('.ppmd.7z') && !useful.has(name)) await unlink(path.join(CACHE, name)).catch(() => {});
   console.log(`Historique depuis 2024 : ${points} prix ajoutés, ${Object.values(keysNow).reduce((n, k) => n + Object.keys(k).length, 0)} courbes complétées, ${Math.round((Date.now() - started) / 1000)} s`);
 }
