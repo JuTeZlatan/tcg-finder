@@ -1,6 +1,7 @@
 // Prix d'une carte Pokémon (lignes Cardmarket, TCGplayer et versions vendues à part), partagés par l'appli
 // (src/api/pokemon.js) et la collecte quotidienne (historique des prix de chaque version, pipeline/pokemon.mjs).
 import { cardmarketRef } from '../lib/priceRef.js';
+import { defaultFinish } from '../lib/finishCore.js';
 
 const num = (v) => {
   const n = typeof v === 'string' ? parseFloat(v) : v;
@@ -70,11 +71,11 @@ export function prices(pricing, collected, variants) {
     tpUpdated = null;
     tpUrl = `https://www.tcgplayer.com/product/${productId}`;
   }
-  // Prix de référence : la version normale, sinon le tirage courant (Unlimited) plutôt que la 1re édition,
-  // comme la version proposée par défaut sur la fiche (src/lib/finishes.js).
-  const tpMain = ['normal', 'unlimited', 'unlimitedHolo']
-    .map((v) => tpItems.find((i) => i.label === 'market' && i.variant === v)).find(Boolean)
-    || tpItems.find((i) => i.label === 'market');
+  // Prix de référence : celui de la version proposée par défaut sur la fiche (src/lib/finishCore.js, même règle) —
+  // la normale, sinon le tirage courant (Unlimited) plutôt que la 1re édition, sinon la holo — et jamais celui d'une
+  // autre version vendue aussi (reverse d'une carte holo…). Sans vente récente de celle-ci : première version vendue.
+  const tpVariant = defaultFinish([...new Set(tpItems.map((i) => i.variant))].sort((a, b) => (a === 'holo' ? -1 : b === 'holo' ? 1 : 0)));
+  const tpMain = tpItems.find((i) => i.label === 'market' && i.variant === tpVariant) || tpItems.find((i) => i.label === 'market');
   // Carte uniquement en version holo chez TCGplayer : on compare avec le prix holo de Cardmarket.
   const foilOnly = tpItems.length > 0 && !tpItems.some((i) => i.variant === 'normal');
 

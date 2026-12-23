@@ -6,6 +6,7 @@
 //
 // Langues : fr, en, de, it, es, pt, ja, zh, ko (celles de l'appli et des cartes).
 import { getJSON, getText, sleep } from './lib.mjs';
+import { officialSets } from './swuOfficial.mjs';
 
 // ---------- Outils ----------
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#039': "'", '#39': "'", '#8211': '–', '#8217': '’', rsquo: '’' };
@@ -227,24 +228,12 @@ async function riftbound() {
 }
 
 // ---------- Star Wars Unlimited : base officielle (nom de chaque extension par langue) ----------
+// Date donnée aux seules extensions (pas aux promos des tournois, conventions et coffrets, qui ne sont pas des sorties).
+const SWU_PROMO = /WP$|^[A-Z]\d\d$|^MV\d\d$|^CST$/;
 async function swu() {
-  const byCode = new Map();
-  for (const lang of ['en', 'fr', 'de', 'it', 'es']) {
-    // Cartes les plus récentes d'abord : les extensions annoncées apparaissent dès les premières révélations.
-    // Quelques pages suffisent à couvrir les extensions récentes et à venir.
-    for (let page = 1; page <= 6; page++) {
-      const d = await getJSON(`https://admin.starwarsunlimited.com/api/card-list?locale=${lang}&sort[0]=expansion.sortValue:desc&pagination%5Bpage%5D=${page}&pagination%5BpageSize%5D=250`).catch(() => null);
-      for (const c of d?.data || []) {
-        const x = c.attributes?.expansion?.data?.attributes;
-        if (!x?.code) continue;
-        if (!byCode.has(x.code)) byCode.set(x.code, { tcg: 'swu', code: x.code, names: {}, dates: {}, source: 'Fantasy Flight Games (base officielle)' });
-        byCode.get(x.code).names[lang] = x.name;
-      }
-      if (!d || page >= (d.meta?.pagination?.pageCount || 1)) break;
-      await sleep(250);
-    }
-  }
-  return [...byCode.values()];
+  return (await officialSets()).map((s) => ({
+    tcg: 'swu', code: s.code, names: s.names, dates: s.date && !SWU_PROMO.test(s.code) ? { en: s.date } : {}, source: 'Star Wars: Unlimited (site officiel)',
+  }));
 }
 
 // ---------- Pokémon ----------

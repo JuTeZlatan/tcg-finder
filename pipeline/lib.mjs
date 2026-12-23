@@ -1,7 +1,7 @@
 // Outils communs au script de collecte (Node 20+, aucune dépendance).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { finishesOf, pricesForFinish, storedFinish } from '../src/lib/finishCore.js';
+import { finishesOf, pricesForFinish, storedFinish, finishesOfSource } from '../src/lib/finishCore.js';
 import { decodeHistory, encodeHistory } from '../src/lib/historyCodec.js';
 
 const UA = 'TCGFinder-data/1.0 (+https://github.com)';
@@ -518,10 +518,33 @@ const HISTORY_DAILY = 90;
 const today = () => new Date().toISOString().slice(0, 10);
 const round = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
 
-// Prix de référence d'une carte (version de base) : [Cardmarket en €, TCGplayer en $].
+// Prix de la version de base d'une carte, comme l'appli l'affiche (même code, src/lib/finishCore.js) :
+// [Cardmarket en €, TCGplayer en $]. Un site qui ne vend qu'une autre version (Cardmarket : la foil seulement, quand
+// TCGplayer vend la normale) n'y entre pas : la courbe mélangerait deux cartes.
+const HISTORY_SOURCES = ['Cardmarket', 'TCGplayer'];
 export function referencePrices(prices) {
-  const ref = (source) => (prices || []).find((p) => p.source === source && !p.versions && p.ref?.value)?.ref.value;
-  return [round(ref('Cardmarket')), round(ref('TCGplayer'))];
+  const blocks = pricesForFinish(prices, null);
+  return HISTORY_SOURCES.map((source) => round(blocks.find((p) => p.source === source && p.ref?.value)?.ref.value));
+}
+
+// Points du jour d'une extension, à passer à updateHistory. `cards` : [[id, prix], …].
+// `other` : { id: [colonnes dont le site ne vend qu'une autre version] } ; `own` : celles dont le site vend la normale.
+export function historyOfCards(cards) {
+  const values = {};
+  const other = {};
+  const own = {};
+  for (const [id, prices] of cards) {
+    values[id] = referencePrices(prices);
+    Object.assign(values, versionPrices(id, prices));
+    const kept = new Set(pricesForFinish(prices, null).map((p) => p.source));
+    HISTORY_SOURCES.forEach((source, col) => {
+      const p = (prices || []).find((x) => x.source === source && !x.versions && x.ref?.value);
+      if (!p) return;
+      if (!kept.has(source)) (other[id] ??= []).push(col);
+      else if (finishesOfSource(p).has('normal')) (own[id] ??= []).push(col);
+    });
+  }
+  return { values, other, own };
 }
 
 // Prix de chaque version autre que la normale (foil, reverse, motifs…) : { "carte|version": [cardmarket, tcgplayer] },
@@ -574,8 +597,40 @@ export async function previousHistory(path) {
   return decodeHistory((await previousJSON(`history2/${path}.json`)) || (await previousJSON(`history/${path}.json`)));
 }
 
-export async function updateHistory(outDir, path, values) {
+// Prix passés d'un site qui ne vend qu'une autre version de la carte : retirés de la courbe de la version de base et
+// mis de côté (« carte|#0 », « carte|#1 »), jamais effacés. Si le site vend de nouveau la normale (prix manquant d'un
+// jour), ils reviennent.
+function setAside(cards, id, col) {
+  const base = cards[id];
+  if (!base?.some((p) => p?.[col] != null)) return;
+  const key = `${id}|#${col}`;
+  const aside = cards[key] || base.map(() => [null, null]);
+  cards[key] = aside.map((p, i) => (col ? [null, p[1] ?? base[i][1]] : [p[0] ?? base[i][0], null]));
+  cards[id] = base.map(([a, b]) => (col ? [a, null] : [null, b]));
+}
+function bringBack(cards, id, col) {
+  const key = `${id}|#${col}`;
+  const aside = cards[key];
+  if (!aside) return;
+  const base = cards[id] || aside.map(() => [null, null]);
+  cards[id] = base.map(([a, b], i) => (col ? [a, b ?? aside[i][1]] : [a ?? aside[i][0], b]));
+  delete cards[key];
+}
+
+// `other`, `own` : voir historyOfCards. `rebase` : { id: rapport } (Pokémon) — les prix Cardmarket passés étaient des
+// « tendances », ceux d'aujourd'hui sont le prix affiché (médiane des ventes) : le passé est ramené une seule fois à la
+// même mesure (m: 1 dans le fichier), pour que le changement de calcul ne ressemble pas à une hausse ou une baisse.
+// `otherBase` : cartes dont les prix TCGplayer passés étaient ceux d'une autre version (voir pokemon.mjs), même fois.
+export async function updateHistory(outDir, path, values, { other = {}, own = {}, rebase = null, otherBase = [] } = {}) {
   const previous = (await previousHistory(path)) || { days: [], cards: {} };
+  if (rebase && previous.m !== 1) {
+    for (const [id, factor] of Object.entries(rebase)) {
+      if (previous.cards[id]) previous.cards[id] = previous.cards[id].map(([a, b]) => [a == null ? a : round(a * factor), b]);
+    }
+    for (const id of otherBase) if (previous.cards[id]) previous.cards[id] = previous.cards[id].map(([a]) => [a, null]);
+  }
+  for (const [id, cols] of Object.entries(other)) for (const col of cols) setAside(previous.cards, id, col);
+  for (const [id, cols] of Object.entries(own)) for (const col of cols) bringBack(previous.cards, id, col);
   const day = today();
   const oldDays = previous.days.filter((d) => d !== day); // relance le même jour : on remplace le point du jour
   const days = keptDays([...oldDays, day]);
@@ -589,7 +644,7 @@ export async function updateHistory(outDir, path, values) {
   // Cours de chaque jour gardé (prix TCGplayer convertis au cours de leur jour) ; aujourd'hui : cours du jour.
   const rate = await getUsdToEur();
   const fx = days.map((d) => (d === day ? (usdToEurKnown ? Math.round(rate * 10000) / 10000 : null) : previous.fx?.[index.get(d)] ?? null));
-  await writeJSON(`${outDir}/history2/${path}.json`, encodeHistory({ days, cards, fx }));
+  await writeJSON(`${outDir}/history2/${path}.json`, encodeHistory({ days, cards, fx, m: rebase ? 1 : previous.m }));
 }
 
 // ---------- Images manquantes (contrôle quotidien) ----------
@@ -715,7 +770,8 @@ export async function writeTcg(outDir, tcgId, lang, sets) {
   const search = [];
   for (const set of sets) {
     await writeJSON(`${base}/sets/${fileId(set.id)}.json`, set.cards);
-    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, Object.fromEntries(set.cards.flatMap((c) => [[c.id, referencePrices(c.prices)], ...Object.entries(versionPrices(c.id, c.prices))])));
+    const { values, ...versions } = historyOfCards(set.cards.map((c) => [c.id, c.prices]));
+    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, values, versions);
     for (const c of set.cards) search.push([c.id, c.name, set.id, c.number ?? '', c.image ?? '', c.nameEn ?? '']);
   }
   await writeJSON(

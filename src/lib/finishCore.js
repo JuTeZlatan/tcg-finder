@@ -25,7 +25,7 @@ function finishMap(p) {
   for (const r of raws) count.set(target(r), (count.get(target(r)) || 0) + 1);
   return new Map(raws.map((r) => [r, count.get(target(r)) > 1 ? r : target(r)]));
 }
-const finishesOfSource = (p) => new Set(finishMap(p).values());
+export const finishesOfSource = (p) => new Set(finishMap(p).values());
 const itemsOf = (p, finish) => {
   const m = finishMap(p);
   return (p.items || []).filter((i) => isPhysical(i) && m.get(i.variant || 'normal') === finish);

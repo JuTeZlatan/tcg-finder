@@ -7,10 +7,10 @@
 import { buildSeries } from './pokemonSeries.mjs';
 import {
   getJSON, getText, sleep, writeJSON, similarity, normName, tcgcsvGroups, tcgcsvGroupProducts, productTag, groupImage,
-  versionPrices, pokemonSpecies, sameSpecies, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
+  historyOfCards, pokemonSpecies, sameSpecies, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
 } from './lib.mjs';
 import { officialImages } from './pokemonOfficial.mjs';
-import { prices as cardPrices, versionsBlock } from '../src/api/pokemonPrices.js';
+import { prices as cardPrices, variantOf, versionsBlock } from '../src/api/pokemonPrices.js';
 
 const TCGDEX = 'https://api.tcgdex.net/v2';
 
@@ -205,6 +205,7 @@ function matchByName(set, cards, byGroup) {
 // puis version au prix le plus proche du prix TCGplayer. L'appli préfère ce produit à celui de TCGdex.
 // Sortie : { [id TCGdex]: [idProduct, { trend, avg, low, avg7, avg30, trend-holo, … }] }
 const CM_FIELDS = ['trend', 'avg', 'low', 'avg7', 'avg30', 'trend-holo', 'avg-holo', 'low-holo', 'avg7-holo', 'avg30-holo'];
+const cardmarketFields = (g) => Object.fromEntries(CM_FIELDS.map((k) => [k, g[k] ?? null]).filter(([, v]) => v));
 function matchCardmarket(sets, tcgOut, cm, fx) {
   const index = buildProductIndex(cm.products, (p) => normName(p.name.replace(/\s*\[.*\]\s*$/, '')), (p) => p.idExpansion);
   const usd = (id) => {
@@ -230,7 +231,7 @@ function matchCardmarket(sets, tcgOut, cm, fx) {
     for (const [c, p] of match) {
       const g = cm.prices.get(p.idProduct);
       if (!g) continue; // produit sans ligne dans le guide des prix Cardmarket du jour (plantage du 14/11/2026)
-      out[c.id] = [p.idProduct, Object.fromEntries(CM_FIELDS.map((k) => [k, g[k] ?? null]).filter(([, v]) => v))];
+      out[c.id] = [p.idProduct, cardmarketFields(g)];
     }
   }
   return out;
@@ -591,28 +592,79 @@ async function completeness(byLang, knownSets, tcgplayer) {
   return { completions, report, extraSets, aliases };
 }
 
-// Historique des prix (history/pokemon/<intl|ja>/<extension>.json) : TCGplayer « marché » de la version de base
-// (normale, sinon holo, sinon la première) et Cardmarket « tendance » (sinon moyenne).
-const BASE_FINISHES = ['Normal', 'Holofoil', 'Unlimited', '1st Edition'];
-function tcgplayerMarket(entry) {
-  const rows = entry?.[1] || [];
-  const row = BASE_FINISHES.map((f) => rows.find((r) => r[0] === f && r[1] != null)).find(Boolean) || rows.find((r) => r[1] != null);
-  return row ? row[1] : null;
+// Cartes sans produit Cardmarket sûr (nom et prix, matchCardmarket) et cartes japonaises : l'appli affiche alors le prix
+// du produit donné par TCGdex. La courbe suit le même : n° de produit lu une fois sur la fiche TCGdex et gardé
+// (pokemon/cm-ids.json : { carte: [n° ou 0, jour de lecture] }), prix pris dans le guide Cardmarket du jour.
+const CM_IDS_DAYS = 45; // relu ensuite (TCGdex corrige parfois ses liens)
+const CM_IDS_NONE_DAYS = 7; // carte sans produit : nouvel essai une semaine plus tard
+const CM_IDS_MINUTES = 15;
+export async function tcgdexCardmarket(outDir, wanted, cm) {
+  const known = (await previousJSON('pokemon/cm-ids.json')) || {};
+  const day = new Date().toISOString().slice(0, 10);
+  const age = (d) => (Date.parse(day) - Date.parse(d)) / 86400000;
+  const ids = {};
+  const queue = [];
+  for (const [id, lang] of wanted) {
+    if (known[id]) ids[id] = known[id];
+    if (!known[id] || age(known[id][1]) >= (known[id][0] ? CM_IDS_DAYS : CM_IDS_NONE_DAYS)) queue.push([id, lang]);
+  }
+  queue.sort(([a], [b]) => (known[a] ? 1 : 0) - (known[b] ? 1 : 0)); // cartes jamais lues d'abord
+  const until = Date.now() + CM_IDS_MINUTES * 60000;
+  let read = 0;
+  let next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < queue.length && Date.now() < until) {
+      const [id, lang] = queue[next++];
+      const card = await getJSON(`${TCGDEX}/${lang}/cards/${encodeURIComponent(id)}`).catch(() => undefined);
+      if (card === undefined) continue; // panne : relue demain
+      ids[id] = [card?.pricing?.cardmarket?.idProduct || 0, day];
+      read++;
+    }
+  }));
+  await writeJSON(`${outDir}/pokemon/cm-ids.json`, ids);
+  const out = {};
+  for (const [id, [product]] of Object.entries(ids)) {
+    const g = product && cm.prices.get(product);
+    if (g) out[id] = [product, cardmarketFields(g)];
+  }
+  console.log(`  pokemon : ${Object.keys(out).length} autres cartes suivies chez Cardmarket par le lien de TCGdex (${read} liens lus aujourd'hui)`);
+  return out;
 }
-// + une série par version (reverse, holo, motifs vendus à part…), calculée comme le prix affiché par l'appli
-// (mêmes lignes de prix, src/api/pokemonPrices.js) : la courbe suit la version choisie.
-async function writeHistory(outDir, key, tcgplayer, cardmarket = {}, versions = {}) {
+
+// Historique des prix (history2/pokemon/<intl|ja>/<extension>.json) : version de base et une série par version (reverse,
+// holo, motifs vendus à part…), calculées comme le prix affiché par l'appli (mêmes lignes de prix,
+// src/api/pokemonPrices.js) : la courbe suit la version choisie et finit au prix affiché.
+// Avant le 23 décembre 2026, la courbe de base suivait la première finition vendue (1re édition d'une carte holo de 1999,
+// quand l'appli affiche le tirage courant) : ses anciens prix TCGplayer sont ceux d'une autre version, qui a sa propre
+// courbe (« carte|firstEditionHolo »). Ils en sont retirés une fois, puis repris des archives (pipeline/priceBackfill.mjs).
+const OLD_BASE = ['Normal', 'Holofoil', 'Unlimited', '1st Edition'];
+const oldBase = (entry) => {
+  const rows = (entry?.[1] || []).filter((r) => r[1] != null);
+  return (OLD_BASE.map((f) => rows.find((r) => r[0] === f)).find(Boolean) || rows[0])?.[0] ?? null;
+};
+export async function writeHistory(outDir, key, tcgplayer, cardmarket = {}, versions = {}) {
   const bySet = new Map();
+  const rebase = {};
+  const otherBase = {};
   for (const id of new Set([...Object.keys(tcgplayer), ...Object.keys(cardmarket)])) {
     const set = id.slice(0, id.lastIndexOf('-'));
-    const g = cardmarket[id]?.[1];
-    if (!bySet.has(set)) bySet.set(set, {});
-    bySet.get(set)[id] = [g ? g.trend ?? g.avg ?? null : null, tcgplayerMarket(tcgplayer[id])];
+    if (!bySet.has(set)) bySet.set(set, []);
     const own = cardmarket[id];
     const lines = [...cardPrices({ cardmarket: own ? { unit: 'EUR', idProduct: own[0], ...own[1] } : undefined }, tcgplayer[id]), ...versionsBlock(versions[id])];
-    Object.assign(bySet.get(set), versionPrices(id, lines));
+    bySet.get(set).push([id, lines]);
+    const trend = own?.[1].trend ?? own?.[1].avg;
+    const shown = lines.find((p) => p.source === 'Cardmarket')?.ref?.value;
+    const tcp = lines.find((p) => p.source === 'TCGplayer' && !p.versions);
+    const base = new Set((tcp?.items || []).filter((i) => i.label === 'market' && i.value === tcp.ref?.value).map((i) => i.variant));
+    const before = oldBase(tcgplayer[id]);
+    if (base.size && before && !base.has(variantOf(before))) (otherBase[set] ??= []).push(id);
+    // Rapport hors de l'ordinaire (tendance aberrante un jour) : passé laissé tel quel.
+    if (trend && shown && shown / trend > 1 / 3 && shown / trend < 3) (rebase[set] ??= {})[id] = shown / trend;
   }
-  for (const [set, values] of bySet) await updateHistory(outDir, `pokemon/${key}/${fileId(set)}`, values);
+  for (const [set, cards] of bySet) {
+    const { values, ...finishes } = historyOfCards(cards);
+    await updateHistory(outDir, `pokemon/${key}/${fileId(set)}`, values, { ...finishes, rebase: rebase[set] || {}, otherBase: otherBase[set] || [] });
+  }
 }
 
 // Promos rattachées à une extension : TCGplayer nomme « Pikachu ex - 107 (30th Celebration) » les promos des coffrets,
@@ -678,7 +730,6 @@ export async function build(outDir) {
   await writeJSON(`${outDir}/pokemon/cardmarket.json`, cmOut);
   console.log(`  pokemon : ${Object.keys(cmOut).length} cartes reliées à leur produit Cardmarket`);
   const versions = matchVersions(intlSets, intlCatalog, new Set(Object.values(intl.out).map((v) => v[0])));
-  await writeHistory(outDir, 'intl', intl.out, cmOut, versions.out);
   await writeJSON(`${outDir}/pokemon/tcgplayer-versions.json`, versions.out);
   console.log(`  pokemon : ${versions.n} autres versions (tampons, motifs, Shadowless…) sur ${Object.keys(versions.out).length} cartes`);
 
@@ -688,7 +739,13 @@ export async function build(outDir) {
   const ja = matchSets(jaSets, jaCatalog, { compareNames: false, speciesOf });
   console.log(`  pokemon ja : ${ja.rejected.length} liens écartés (autre Pokémon) : ${ja.rejected.slice(0, 12).join(' ; ')}`);
   await writeJSON(`${outDir}/pokemon/tcgplayer-ja.json`, ja.out);
-  await writeHistory(outDir, 'ja', ja.out);
+  const linked = await tcgdexCardmarket(outDir, [
+    ...Object.keys(intl.out).filter((id) => !cmOut[id]).map((id) => [id, 'en']),
+    ...Object.keys(ja.out).map((id) => [id, 'ja']),
+  ], cm);
+  const only = (cards) => Object.fromEntries(Object.entries(linked).filter(([id]) => cards[id]));
+  await writeHistory(outDir, 'intl', intl.out, { ...only(intl.out), ...cmOut }, versions.out);
+  await writeHistory(outDir, 'ja', ja.out, only(ja.out));
   const promos = { intl: promoLinks(intl, intlCatalog), ja: promoLinks(ja, jaCatalog) };
   await writeJSON(`${outDir}/pokemon/promos.json`, promos);
   const count = (m) => Object.values(m).reduce((n, l) => n + l.length, 0);

@@ -292,7 +292,10 @@ export async function backfill(outDir) {
       const list = cands(key);
       if (!list.length) continue;
       const recipe = done[key];
-      if (recipe && !lostPast && list.some((c) => c.join('|') === recipe)) {
+      // Courbe remise à zéro (version suivie changée, pokemon.mjs) : complétée, et pourtant sans aucun prix TCGplayer
+      // avant le dernier jour.
+      const emptied = recipe && h.days.length > 7 && h.cards[key][h.days.length - 1]?.[1] != null && !h.cards[key].some((p, i) => i < h.days.length - 1 && p?.[1] != null);
+      if (recipe && !lostPast && !emptied && list.some((c) => c.join('|') === recipe)) {
         keysNow[f][key] = recipe;
         kept++;
       } else {
@@ -436,7 +439,7 @@ export async function backfill(outDir) {
     const outDays = sorted.slice(start);
     for (const key of Object.keys(cards)) cards[key] = cards[key].slice(start);
     const fx = outDays.map((d) => fxOf(d));
-    await writeWhole(path.join(outDir, 'history2', `${f}.json`), encodeHistory({ days: outDays, cards, fx }));
+    await writeWhole(path.join(outDir, 'history2', `${f}.json`), encodeHistory({ days: outDays, cards, fx, m: h.m }));
     if (complete) for (const [key, , c] of add) keysNow[f][key] = c.join('|');
     if (outDays[0]) state.from[f] = outDays[0];
   }

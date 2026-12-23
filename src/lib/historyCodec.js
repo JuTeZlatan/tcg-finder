@@ -52,7 +52,7 @@ export function decodeSeries(text, n) {
 // (history/<chemin>.json, paires par jour).
 export function decodeHistory(h) {
   if (!h?.days) return null;
-  if (h.v !== 2) return { days: h.days, fx: h.fx, cards: h.cards || {} };
+  if (h.v !== 2) return { days: h.days, fx: h.fx, cards: h.cards || {}, m: h.m };
   const n = h.days.length;
   const cards = {};
   for (const [key, [cm, tcp]] of Object.entries(h.cards || {})) {
@@ -60,13 +60,14 @@ export function decodeHistory(h) {
     const b = decodeSeries(tcp, n);
     cards[key] = a.map((v, i) => [v, b[i]]);
   }
-  return { days: h.days, fx: h.fx, cards };
+  return { days: h.days, fx: h.fx, cards, m: h.m };
 }
 
-export function encodeHistory({ days, fx, cards }) {
+// `m` : méthode de calcul des prix Cardmarket (voir updateHistory, pipeline/lib.mjs), gardée telle quelle.
+export function encodeHistory({ days, fx, cards, m }) {
   const out = {};
   for (const [key, series] of Object.entries(cards || {})) {
     out[key] = [encodeSeries(series.map((p) => p?.[0] ?? null)), encodeSeries(series.map((p) => p?.[1] ?? null))];
   }
-  return { v: 2, days, ...(fx?.some((v) => v != null) ? { fx } : {}), cards: out };
+  return { v: 2, ...(m ? { m } : {}), days, ...(fx?.some((v) => v != null) ? { fx } : {}), cards: out };
 }

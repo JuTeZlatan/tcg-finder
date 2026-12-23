@@ -10,7 +10,7 @@
 //    avec l'évolution par rapport à la veille.
 // Les images TCGplayer absentes sont déjà remplacées à l'écriture de chaque jeu (lib.mjs, repairImages) et les images
 // Pokémon dans pipeline/pokemon.mjs (images.json).
-import { readFile, appendFile } from 'node:fs/promises';
+import { readFile, readdir, appendFile } from 'node:fs/promises';
 import { fileId, previousJSON, writeJSON, tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts, sleep, releasedWithin, groupDate } from './lib.mjs';
 
 const GAMES = ['onepiece', 'lorcana', 'riftbound', 'dbsfw', 'dbsmasters', 'swu', 'cyberpunk', 'naruto'];
@@ -286,10 +286,33 @@ export async function audit(outDir) {
       missing: {}, setsCompleted: r.added, incompleteSets: r.incomplete,
     }]));
   }
+  report.stale = await stalePrices(outDir).catch((e) => ({ error: e.message }));
   report.releases = await releasesCheck(outDir).catch((e) => ({ error: e.message }));
   await writeJSON(`${outDir}/report.json`, report);
   await summary(report, await previousJSON('report.json'));
   return report;
+}
+
+// ---------- Prix figés ----------
+// Une source en panne fait republier la version de la veille : utile un jour, mais les prix ne bougent plus si la panne
+// dure. Chaque jeu et chaque langue dont aucun historique n'a de point aujourd'hui est signalé : { 'jeu/langue': dernier jour }.
+async function stalePrices(outDir) {
+  const root = `${outDir}/history2`;
+  const day = new Date().toISOString().slice(0, 10);
+  const last = {};
+  const walk = async (rel) => {
+    for (const e of await readdir(`${root}/${rel}`, { withFileTypes: true })) {
+      if (e.isDirectory()) await walk(rel ? `${rel}/${e.name}` : e.name);
+      else if (rel && e.name.endsWith('.json')) {
+        const latest = (await readJSON(`${root}/${rel}/${e.name}`))?.days?.at(-1);
+        if (latest && latest > (last[rel] || '')) last[rel] = latest;
+      }
+    }
+  };
+  await walk('');
+  const stale = Object.fromEntries(Object.entries(last).filter(([, d]) => d < day));
+  for (const [game, d] of Object.entries(stale)) console.log(`::warning::${game} : prix figés depuis le ${d}`);
+  return stale;
 }
 
 // ---------- Sorties de l'année : rien de ce qui se vend ne doit manquer ----------
