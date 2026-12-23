@@ -186,14 +186,28 @@ function matchByName(set, cards, byGroup) {
   const products = [...g.byNumber.values()].flat().filter((p) => p.prices.length);
   const used = new Set();
   const pairs = [];
+  const nameOf = (p) => p.name.replace(/\s*\(.*$/, '').replace(/\s+-\s+.*$/, '');
   for (const c of cards) {
     const best = products
       .filter((p) => !used.has(p.productId))
-      .map((p) => ({ p, sim: similarity(c.name, p.name.replace(/\s*\(.*$/, '').replace(/\s+-\s+.*$/, '')) }))
+      // (nom d'une seule lettre, « N » : la ressemblance ne sait pas le comparer)
+      .map((p) => ({ p, sim: normName(c.name) === normName(nameOf(p)) ? 1 : similarity(c.name, nameOf(p)) }))
       .sort((a, b) => b.sim - a.sim)[0];
     if (best && best.sim >= 0.8) {
       used.add(best.p.productId);
       pairs.push([c, best.p]);
+    }
+  }
+  // Cartes restantes d'une extension presque entièrement reliée : nom complété chez TCGplayer (« Palkia » ↔
+  // « Palkia LV.X »), si un seul produit restant commence ainsi et pour une seule carte.
+  if (pairs.length >= cards.length * 0.8) {
+    const left = cards.filter((c) => !pairs.some(([x]) => x === c));
+    const starts = (c, p) => normName(nameOf(p)).startsWith(`${normName(c.name)} `);
+    for (const c of left) {
+      const own = products.filter((p) => !used.has(p.productId) && starts(c, p));
+      if (own.length !== 1 || left.filter((x) => starts(x, own[0])).length !== 1) continue;
+      used.add(own[0].productId);
+      pairs.push([c, own[0]]);
     }
   }
   return pairs.length >= Math.min(3, cards.length) ? { groupId: g.group.groupId, pairs } : null;
