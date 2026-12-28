@@ -201,8 +201,18 @@ export function rankProducts(products, form) {
     card = same.flatMap((g) => g.slice().sort((a, b) => versionOrder(a) - versionOrder(b) || b.score - a.score)).map((x) => x.p);
   }
   const wantNum = numKey(form.number);
+  // Résultats montrés quand la carte n'est pas identifiée : jamais une boîte ou un paquet scellé, et seulement
+  // les cartes dont le nom a un mot de celui de la fiche ; sinon, celles de ce numéro et de cette catégorie.
+  const nameWords = words(form.name).filter((w) => w.length >= 3);
+  const related = (p) => {
+    if (!/#/.test(p.name) && /\b(box|pack|case|blaster|tin|bundle|hanger)\b/i.test(p.name)) return false;
+    const own = words(parseProduct(p).player);
+    if (nameWords.some((w) => own.includes(w))) return true;
+    const sport = catalogFields(p).sport;
+    return numKey(parseProduct(p).number) === wantNum && (!form.sport || form.sport === 'Autre' || !sport || sport === form.sport);
+  };
   return {
-    ranked: ordered.flat().map((x) => x.p),
+    ranked: ordered.flat().map((x) => x.p).filter(related),
     scored,
     // Champs de la fiche en désaccord avec la carte la plus proche du catalogue (vérification de la fiche).
     closestWhy: best ? best[0].cardWhy : [],
