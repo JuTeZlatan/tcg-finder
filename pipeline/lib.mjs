@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { finishesOf, pricesForFinish, storedFinish, finishesOfSource } from '../src/lib/finishCore.js';
 import { decodeHistory, encodeHistory } from '../src/lib/historyCodec.js';
+import { keepFinishes } from './keep.mjs';
 
 const UA = 'TCGFinder-data/1.0 (+https://github.com)';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -582,6 +583,10 @@ export async function keepPrevious(outDir, tcgId, lang) {
   await writeJSON(`${outDir}/${tcgId}/${lang}/sets.json`, sets);
   const search = await previousJSON(`${tcgId}/${lang}/search.json`);
   if (search) await writeJSON(`${outDir}/${tcgId}/${lang}/search.json`, search);
+  for (const f of ['aliases', 'moves']) {
+    const data = await previousJSON(`${tcgId}/${lang}/${f}.json`);
+    if (data) await writeJSON(`${outDir}/${tcgId}/${lang}/${f}.json`, data);
+  }
   for (const s of sets) {
     const f = fileId(s.id);
     const cards = await previousJSON(`${tcgId}/${lang}/sets/${f}.json`);
@@ -621,8 +626,8 @@ function bringBack(cards, id, col) {
 // « tendances », ceux d'aujourd'hui sont le prix affiché (médiane des ventes) : le passé est ramené une seule fois à la
 // même mesure (m: 1 dans le fichier), pour que le changement de calcul ne ressemble pas à une hausse ou une baisse.
 // `otherBase` : cartes dont les prix TCGplayer passés étaient ceux d'une autre version (voir pokemon.mjs), même fois.
-export async function updateHistory(outDir, path, values, { other = {}, own = {}, rebase = null, otherBase = [] } = {}) {
-  const previous = (await previousHistory(path)) || { days: [], cards: {} };
+export async function updateHistory(outDir, path, values, { other = {}, own = {}, rebase = null, otherBase = [], before } = {}) {
+  const previous = (before !== undefined ? before : await previousHistory(path)) || { days: [], cards: {} };
   if (rebase && previous.m !== 1) {
     for (const [id, factor] of Object.entries(rebase)) {
       if (previous.cards[id]) previous.cards[id] = previous.cards[id].map(([a, b]) => [a == null ? a : round(a * factor), b]);
@@ -760,7 +765,12 @@ export function productAliases(sets) {
   return out;
 }
 
+// Nom codé deux fois par la source (« Cooler&amp;#039;s Armored Squadron » → « Cooler's Armored Squadron »).
+const ENTITY = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
+const plainName = (s) => { for (let i = 0; i < 3 && ENTITY.test(s); i++) s = htmlToText(s); return s; };
+
 export async function writeTcg(outDir, tcgId, lang, sets) {
+  for (const s of sets) for (const c of s.cards) if (typeof c.name === 'string' && ENTITY.test(c.name)) c.name = plainName(c.name);
   const dup = dedupeTcgplayer(sets);
   if (dup) console.log(`  ${tcgId}/${lang} : ${dup} prix TCGplayer en double retirés (produit relié à plusieurs cartes)`);
   const img = await repairImages(tcgId, lang, sets);
@@ -768,10 +778,14 @@ export async function writeTcg(outDir, tcgId, lang, sets) {
   await writeJSON(`${outDir}/${tcgId}/imagecheck.json`, { good: [...goodProducts.get(tcgId)].sort((a, b) => a - b) });
   const base = `${outDir}/${tcgId}/${lang}`;
   const search = [];
+  // Versions déjà vendues, sans cote aujourd'hui : toujours proposées (pipeline/keep.mjs, comme les cartes : keepAll).
+  let unpriced = 0;
   for (const set of sets) {
+    const before = await previousHistory(`${tcgId}/${lang}/${fileId(set.id)}`);
+    unpriced += keepFinishes(set.cards, Object.keys(before?.cards || {}));
     await writeJSON(`${base}/sets/${fileId(set.id)}.json`, set.cards);
     const { values, ...versions } = historyOfCards(set.cards.map((c) => [c.id, c.prices]));
-    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, values, versions);
+    await updateHistory(outDir, `${tcgId}/${lang}/${fileId(set.id)}`, values, { ...versions, before });
     for (const c of set.cards) search.push([c.id, c.name, set.id, c.number ?? '', c.image ?? '', c.nameEn ?? '']);
   }
   await writeJSON(
@@ -780,6 +794,7 @@ export async function writeTcg(outDir, tcgId, lang, sets) {
   );
   await writeJSON(`${base}/search.json`, search);
   await writeJSON(`${base}/aliases.json`, productAliases(sets));
+  if (unpriced) console.log(`  ${tcgId}/${lang} : ${unpriced} versions sans cote aujourd'hui, toujours proposées`);
   const priced = sets.reduce((n, s) => n + s.cards.filter((c) => c.prices.length).length, 0);
   const total = sets.reduce((n, s) => n + s.cards.length, 0);
   console.log(`  ${tcgId}/${lang} : ${sets.length} extensions, ${total} cartes, ${priced} avec prix`);

@@ -13,6 +13,7 @@ import { versionsOfCard } from '../lib/masterSet';
 
 // Personnage d'une carte des jeux collectés (null : action, lieu, objet… qui ne représentent pas un personnage).
 const typeOf = (c) => String(c.details?.find(([k]) => k === 'type' || k === 'Card Type')?.[1] || '');
+const detailOf = (c, key) => String(c.details?.find(([k]) => k === key)?.[1] || '');
 // Retire les mentions entre parenthèses, même imbriquées (« Goku Black (Gold Stamped (01)) » → « Goku Black »).
 const withoutTags = (name) => String(name).replace(/\s*\(.*$/, '').trim();
 const ONE_PIECE_CHARACTER = /^(leader|personnage|character|リーダー|キャラクター)$/i;
@@ -30,7 +31,12 @@ const onepiece = createStaticTcg({
   // Chinois : site officiel de Taïwan (chinois traditionnel). Coréen et chinois simplifié : pas de liste officielle en ligne.
   languages: ['fr', 'en', 'ja', 'zh'],
   source: { name: 'Bandai, Cardmarket, TCGplayer' },
-  characters: { label: 'Personnages', of: (c) => (ONE_PIECE_CHARACTER.test(typeOf(c)) ? withoutTags(c.name) : null) },
+  characters: {
+    label: 'Personnages',
+    of: (c) => (ONE_PIECE_CHARACTER.test(typeOf(c)) ? withoutTags(c.name) : null),
+    titled: () => true,
+    links: { shortNames: true }, // « Ace & Newgate » : Portgas.D.Ace et Edward.Newgate
+  },
   note: {
     fr: 'Les cartes françaises existent à partir d’OP-09.',
     ja: 'Prix des versions japonaises : ceux des cartes internationales de même code (les extensions sorties seulement au Japon n’ont pas encore de prix).',
@@ -55,6 +61,8 @@ const riftbound = createStaticTcg({
     of: (c) => (c.name.includes(' - ') || /unit|legend|champion/i.test(typeOf(c)) || (!typeOf(c) && c.name.includes(', '))
       ? withoutTags(c.name).split(/ - |, /)[0].trim() || null
       : null),
+    // Sort, équipement ou compagnon signature d'un champion (« Lightning Rush », « Tibbers ») : étiquette officielle.
+    officialOf: (c) => (/ - |, /.test(c.name) ? [] : detailOf(c, 'Tags').split(', ').filter(Boolean)),
   },
   note: {
     zh: 'Galerie officielle en chinois simplifié. Prix : ceux des cartes internationales de même numéro.',
@@ -80,7 +88,7 @@ const dbsfw = createStaticTcg({
   // Japonais : noms et images du site officiel japonais (prix des cartes anglaises de même code).
   languages: ['en', 'ja'],
   source: { name: 'TCGplayer, Cardmarket' },
-  characters: { label: 'Personnages', keyLang: 'en', resolveSuffix: true, of: (c) => (DBS_CHARACTER.test(typeOf(c)) ? dbsName(c.name) || null : null) },
+  characters: { label: 'Personnages', keyLang: 'en', resolveSuffix: true, titled: () => true, links: { anywhere: true }, of: (c) => (DBS_CHARACTER.test(typeOf(c)) ? dbsName(c.name) || null : null) },
 });
 const dbsmasters = createStaticTcg({
   id: 'dbsmasters',
@@ -89,7 +97,15 @@ const dbsmasters = createStaticTcg({
   color: '#E0B000',
   languages: ['en'],
   source: { name: 'TCGplayer, Cardmarket' },
-  characters: { label: 'Personnages', resolveSuffix: true, of: (c) => (DBS_CHARACTER.test(typeOf(c)) ? dbsName(c.name) || null : null) },
+  characters: {
+    label: 'Personnages',
+    resolveSuffix: true,
+    titled: () => true,
+    links: { anywhere: true },
+    of: (c) => (DBS_CHARACTER.test(typeOf(c)) ? dbsName(c.name) || null : null),
+    // « Son Goku: GT/Vegeta: GT » (champ officiel) : Son Goku et Vegeta.
+    officialOf: (c) => detailOf(c, 'Character').split('/').map(dbsName).filter(Boolean),
+  },
 });
 
 const swu = createStaticTcg({

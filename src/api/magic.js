@@ -1,6 +1,7 @@
 // Magic: The Gathering via Scryfall (https://scryfall.com/docs/api) : prix TCGplayer (USD), Cardmarket (EUR), MTGO.
 // Les prix n'existent que sur les impressions anglaises : on liste donc l'anglais, et en français
 // la fiche récupère en plus l'impression française (nom, texte, image) quand elle existe.
+import { planeswalkerNameQuery } from '../lib/characterLinks';
 import { versionsOfCard } from '../lib/masterSet';
 import { getJSON, memo, num, clean, sleep } from './http';
 import { loadBundledFile } from './bundledData';
@@ -61,7 +62,7 @@ function pricesOf(c) {
   return prices;
 }
 
-// Planeswalkers collectés (Scryfall) : [nom, illustration, nombre d'impressions].
+// Planeswalkers collectés (Scryfall) : [nom, illustration, nombre d'impressions, nombre d'autres cartes à son nom].
 const planeswalkerList = memo(async () => {
   try {
     return await loadData(`magic/planeswalkers.json`, () => loadBundledFile('magic-planeswalkers'));
@@ -192,10 +193,10 @@ const adapter = {
   // Onglet « Planeswalkers » : Jace, Chandra, Liliana… ; icône = illustration de l'impression la plus récente.
   charactersLabel: 'Planeswalkers',
   getCharacters: memo(async () =>
-    (await planeswalkerList()).map(([name, image, count]) => ({ id: name, name, image, count }))),
-  // Toutes les impressions d'un planeswalker, de la plus récente à la plus ancienne.
+    (await planeswalkerList()).map(([name, image, count, others]) => ({ id: name, name, image, count: count + (others || 0) }))),
+  // Toutes les impressions d'un planeswalker et des autres cartes à son nom, de la plus récente à la plus ancienne.
   getCharacterCards: memo(async (name) => {
-    const q = encodeURIComponent(`t:planeswalker t:"${name}" game:paper`);
+    const q = encodeURIComponent(`((t:planeswalker t:"${name}") or ${planeswalkerNameQuery(name)}) game:paper`);
     const cards = await fetchAllPages(`${BASE}/cards/search?q=${q}&unique=prints&order=released&dir=desc`);
     return cards.map((c) => ({ ...summary(c, false), setId: c.set, subtitle: [c.set_name, c.released_at].filter(Boolean).join(' · ') }));
   }),

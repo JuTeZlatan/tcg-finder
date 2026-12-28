@@ -150,6 +150,22 @@ export function parallelsWithRun(found, run, number = '') {
 }
 
 // Forme publiée → forme de travail : { t, y, u, s: [rubriques], p: [[parallèle, tirage, n° de rubrique]] }.
+// Parallèles de la série tirés au nombre de la carte, face aux versions du catalogue des cotes (`versions` : noms) :
+// → { boxOf(version) : boîtes où elle se trouve (« Mega », « Hobby »), others : [{ name, box }] absents du catalogue }.
+export function matchParallels(found, run, number, versions) {
+  const box = (si) => String(found.s[si] || '').match(/([\p{L}& ]+?)\s+Exclusives?\b/iu)?.[1]?.split('›').pop().trim() || '';
+  const rows = parallelsWithRun(found, run, number).map((name) => {
+    const all = found.p.filter(([n, r]) => n === name && Number(r) === Number(run));
+    const boxes = [...new Set(all.map(([, , si]) => box(si)).filter(Boolean))];
+    return { name, all, box: boxes.length === 1 ? boxes[0] : '' };
+  });
+  const has = (row, v) => !!runsOfVersion({ ...found, p: row.all }, v)?.has(Number(run));
+  return {
+    boxOf: (v) => rows.filter((row) => has(row, v)).map((row) => row.box).find(Boolean) || '',
+    others: rows.filter((row) => !versions.some((v) => has(row, v))).map(({ name, box: b }) => ({ name, box: b })),
+  };
+}
+
 export function expand(e) {
   const s = [];
   const p = [];

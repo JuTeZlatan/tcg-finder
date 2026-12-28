@@ -2,6 +2,7 @@
 // Cardmarket ne nomme pas les éditions dans ses fichiers publics : on retrouve l'extension Cardmarket par les noms de cartes,
 // puis l'édition (rareté) par proximité de prix avec TCGplayer (prix de l'édition fourni par YGOPRODeck).
 // Sortie : pipeline/out/yugioh/cardmarket.json = { "LOB-EN001|Ultra Rare": [idProduct, réf, tendance, plus bas, moy. 30 j] }
+import { inArchetype } from '../src/lib/characterLinks.js';
 import {
   getJSON, getText, htmlToText, writeJSON, num, sleep, normName, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur,
   tcgcsvCategoryId, tcgcsvGroups, tcgcsvGroupProducts, updateHistory, fileId,
@@ -121,7 +122,8 @@ export async function build(outDir) {
   await writeJSON(`${outDir}/yugioh/cardmarket.json`, out);
 
   // Archétypes (onglet « Archétypes » de l'appli) : nom, carte phare pour l'icône (la plus réimprimée de
-  // l'archétype, de préférence un monstre) et nombre de cartes. Sortie : [[nom, id carte, nombre], …]
+  // l'archétype, de préférence un monstre), nombre de cartes, et cartes d'un autre archétype qui portent aussi ce nom
+  // (src/lib/characterLinks.js). Sortie : [[nom, id carte, nombre, [ids]], …]
   const archetypes = new Map();
   for (const c of ygo.data) {
     if (!c.archetype) continue;
@@ -129,7 +131,8 @@ export async function build(outDir) {
     archetypes.get(c.archetype).push(c);
   }
   const fame = (c) => (c.card_sets?.length || 0) + (/monster/i.test(c.type) ? 1000 : 0);
-  const archList = [...archetypes].map(([name, cards]) => [name, cards.reduce((a, b) => (fame(b) > fame(a) ? b : a)).id, cards.length])
+  const archList = [...archetypes].map(([name, cards]) => [name, cards.reduce((a, b) => (fame(b) > fame(a) ? b : a)).id, cards.length,
+    ygo.data.filter((c) => c.archetype !== name && inArchetype(c.name, name)).map((c) => c.id)])
     .sort((a, b) => a[0].localeCompare(b[0]));
   await writeJSON(`${outDir}/yugioh/archetypes.json`, archList);
   console.log(`  yugioh : ${archList.length} archétypes`);

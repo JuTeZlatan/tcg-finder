@@ -13,6 +13,7 @@ import * as cyberpunk from './cyberpunk.mjs';
 import * as naruto from './naruto.mjs';
 import * as upcoming from './upcoming.mjs';
 import { audit } from './audit.mjs';
+import { keepAll } from './keep.mjs';
 import * as fingerprints from './fingerprints.mjs';
 
 const BUILDERS = { onepiece, riftbound, lorcana, pokemon, yugioh, dragonball, magic, swu, cyberpunk, naruto, upcoming };
@@ -67,6 +68,9 @@ try {
 } catch (e) {
   console.error(`✗ contrôle de complétude : ${e.stack || e.message}`);
 }
+// Rien ne disparaît des collections : cartes d'hier absentes aujourd'hui, suivies ou gardées. (Un échec bloque la
+// publication : sans les redirections, des cartes possédées sembleraient perdues.)
+await keepAll(outDir);
 // Empreintes visuelles des cartes pour le scanner : après la complétude (cartes ajoutées comprises). Un échec
 // n'empêche pas la publication : l'appli calcule alors elle-même les empreintes manquantes.
 if (only.includes('fingerprints')) {

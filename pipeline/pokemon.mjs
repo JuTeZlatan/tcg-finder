@@ -10,6 +10,7 @@ import {
   historyOfCards, pokemonSpecies, sameSpecies, loadCardmarket, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice, getUsdToEur, previousJSON, updateHistory, fileId, attempts, releasedWithin, groupDate,
 } from './lib.mjs';
 import { officialImages } from './pokemonOfficial.mjs';
+import { keepPokemonCards, keepVersions } from './keep.mjs';
 import { prices as cardPrices, variantOf, versionsBlock } from '../src/api/pokemonPrices.js';
 
 const TCGDEX = 'https://api.tcgdex.net/v2';
@@ -744,6 +745,10 @@ export async function build(outDir) {
   await writeJSON(`${outDir}/pokemon/cardmarket.json`, cmOut);
   console.log(`  pokemon : ${Object.keys(cmOut).length} cartes reliées à leur produit Cardmarket`);
   const versions = matchVersions(intlSets, intlCatalog, new Set(Object.values(intl.out).map((v) => v[0])));
+  // Rien ne disparaît des collections (pipeline/keep.mjs) : version devenue une carte à part suivie, sinon gardée.
+  const setIds = new Map(intlSets.flatMap((s) => (s.cards || []).map((c) => [c.id, s.id])));
+  const setOf = (id) => setIds.get(id) ?? id.slice(0, id.lastIndexOf('-'));
+  const moves = await keepVersions(versions.out, intl.out, setOf);
   await writeJSON(`${outDir}/pokemon/tcgplayer-versions.json`, versions.out);
   console.log(`  pokemon : ${versions.n} autres versions (tampons, motifs, Shadowless…) sur ${Object.keys(versions.out).length} cartes`);
 
@@ -803,6 +808,10 @@ export async function build(outDir) {
   const done = await completeness(byLang, knownSets, {
     intl: { catalog: intlCatalog, groupOfSet: intl.groupOfSet }, ja: { catalog: jaCatalog, groupOfSet: ja.groupOfSet },
   });
+  for (const c of [...jaSets.flatMap((s) => (s.cards || []).map((x) => [x.id, s.id])), ...zhCards.map((x) => [x.id, x.id.slice(0, x.id.lastIndexOf('-'))])]) if (!setIds.has(c[0])) setIds.set(...c);
+  await writeJSON(`${outDir}/pokemon/moves.json`, await keepPokemonCards(moves, {
+    completions: done.completions, extraSets: done.extraSets, aliases: done.aliases, linked: [intl.out, ja.out], setOf, known: (id) => setIds.has(id),
+  }));
   await writeJSON(`${outDir}/pokemon/completions.json`, done.completions);
   await writeJSON(`${outDir}/pokemon/extra-sets.json`, done.extraSets);
   await writeJSON(`${outDir}/pokemon/aliases.json`, done.aliases);

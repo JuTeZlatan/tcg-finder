@@ -6,6 +6,7 @@
 import { useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from './settings';
+import { moveOf } from './cardMoves';
 import { fetchCardInfo } from './collection';
 import { setDisplayCurrency, setPreferredSource } from './prices';
 
@@ -37,13 +38,28 @@ export async function checkWishlistPrices(wishlist, { force = false } = {}) {
   const next = { ...wishlist };
   for (const [key, w] of due) {
     try {
-      const info = await fetchCardInfo(w.tcg, w.cardId, w.setId, w.lang, null);
-      next[key] = { ...w, price: info.price, priceAt: Date.now() };
+      const to = await moveOf(w); // identifiant changé dans le catalogue : le souhait suit la carte
+      const wish = to ? { ...w, setId: to.setId, cardId: to.cardId } : w;
+      const info = await fetchCardInfo(wish.tcg, wish.cardId, wish.setId, wish.lang, null);
+      next[key] = { ...wish, price: info.price, priceAt: Date.now() };
     } catch {
       // carte momentanément indisponible : nouvel essai à la prochaine vérification
     }
   }
   return next;
+}
+
+// Résultat d'une vérification reporté sur la liste actuelle (elle a pu changer pendant ce temps : une carte retirée ne
+// revient pas). Seuls les prix changent, et la place d'une carte dont l'identifiant a changé dans le catalogue.
+export function mergeWishResults(current, checked) {
+  const out = {};
+  for (const [key, w] of Object.entries(current || {})) {
+    const c = checked?.[key];
+    if (!c) { out[key] ??= w; continue; }
+    const wish = { ...w, setId: c.setId, cardId: c.cardId, price: c.price, priceAt: c.priceAt };
+    out[c.cardId === w.cardId ? key : wishKey(w.tcg, w.lang, c.cardId)] = wish;
+  }
+  return out;
 }
 
 // Tâche de fond : lit et réécrit les réglages directement (l'interface n'est pas forcément ouverte).
@@ -57,8 +73,5 @@ export async function checkWishlistInBackground() {
   const next = await checkWishlistPrices(settings.wishlist, { force: true });
   if (!next) return;
   const latest = JSON.parse((await AsyncStorage.getItem(STORAGE_KEY)) || '{}');
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...latest, wishlist: { ...latest.wishlist, ...pick(next, latest.wishlist) } }));
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...latest, wishlist: mergeWishResults(latest.wishlist, next) }));
 }
-
-// Ne réécrit que les cartes encore dans la liste (une carte retirée pendant la vérification ne revient pas).
-const pick = (next, current = {}) => Object.fromEntries(Object.entries(next).filter(([k]) => current[k]));

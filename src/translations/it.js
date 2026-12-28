@@ -735,4 +735,8 @@ export default {
   "TCGplayer seul": "Solo TCGplayer",
   "Promos ({0})": "Promo ({0})",
   "Promos de cette extension, numérotées dans leur propre série ({0}) : chacune y reste une carte à part.": "Promo di questa espansione, numerate nella loro serie ({0}): ognuna resta lì una carta a sé.",
+  'Aucun site ne vend cette version aujourd’hui : dernier prix connu.': 'Nessun sito vende questa versione oggi: ultimo prezzo conosciuto.',
+  'Boîtes {0} uniquement': 'Solo nelle confezioni {0}',
+  'Pas encore cotée': 'Ancora senza prezzo',
+  'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Nome illeggibile nella foto: scegli la tua carta qui sotto o scrivi il suo nome.',
 };

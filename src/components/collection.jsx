@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../api';
 import { useCollection, itemKey, ownedQty } from '../lib/collection';
 import { CURRENCY_SYMBOLS, averagePrice, formatPrice, fromStoredEur, getDisplayCurrency, getUsdToEur, toStoredEur } from '../lib/prices';
-import { defaultFinish, finishLabel, finishesOf, isThinPrice, storedFinish } from '../lib/finishes';
+import { baseFinish, defaultFinish, finishLabel, finishesOf, isThinPrice, ownedVersions, storedFinish } from '../lib/finishes';
+import { copiesOfVersion } from '../lib/masterSet';
 import { useAsync } from '../lib/useAsync';
 import { colors, radius } from '../lib/theme';
 import { useSettings } from '../lib/settings';
@@ -118,7 +119,7 @@ export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
   const { ask, chooser } = useFinishChoice();
   const [busy, setBusy] = useState(false);
   const qty = version
-    ? items.filter((i) => i.tcg === tcgId && i.cardId === card.id && i.lang === lang && (i.finish ?? null) === (version.finish ?? null)).reduce((n, i) => n + i.qty, 0)
+    ? copiesOfVersion(card, items.filter((i) => i.tcg === tcgId && i.cardId === card.id && i.lang === lang)).reduce((n, i) => n + i.qty, 0)
     : ownedQty(items, tcgId, card.id, lang);
   const ownSetId = setId ?? card.setId ?? null;
   const onPress = async () => {
@@ -150,10 +151,13 @@ export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
 
 // Choix de la version d'une carte (normale, foil, reverse…) quand il en existe plusieurs.
 // `prices` : lignes de prix de la carte ; `ownedFinishes` : versions déjà en collection (marquées d'un point).
-export function FinishPicker({ prices, value, onChange, ownedFinishes = [] }) {
-  const finishes = finishesOf(prices);
-  if (finishes.length < 2) return null;
-  const current = value || defaultFinish(finishes);
+// `extra` ([{ finish, label }]) : versions possédées que plus aucun site ne vend aujourd'hui, toujours proposées.
+export function FinishPicker({ prices, value, onChange, ownedFinishes = [], extra = [] }) {
+  const sold = finishesOf(prices);
+  if (sold.length < 2 && !extra.length) return null;
+  const main = sold.length ? defaultFinish(sold) : baseFinish(prices) || 'normal';
+  const finishes = [...(sold.length ? sold : [main]), ...extra.map((e) => e.finish)];
+  const current = value || main;
   return (
     <View style={styles.finishBox}>
       <Text style={styles.editorLabel}>{t('Version')}</Text>
@@ -161,7 +165,7 @@ export function FinishPicker({ prices, value, onChange, ownedFinishes = [] }) {
         {finishes.map((f) => (
           <Pressable key={f} onPress={() => onChange(f)} style={[styles.finishChip, current === f && styles.finishChipActive]}>
             <Text style={[styles.finishText, current === f && styles.finishTextActive]}>
-              {finishLabel(prices, f)}{ownedFinishes.includes(f) ? ' •' : ''}
+              {extra.find((e) => e.finish === f)?.label || finishLabel(prices, f)}{ownedFinishes.includes(f) ? ' •' : ''}
             </Text>
           </Pressable>
         ))}
@@ -205,10 +209,15 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const { items, add, setQty, setPurchase } = useCollection();
   const { ask, chooser } = useFinishChoice();
-  const item =
-    items.find((i) => i.key === itemKey(tcgId, lang, setId ?? card.setId ?? null, card.id, finish)) ||
-    items.find((i) => i.tcg === tcgId && i.lang === lang && i.cardId === card.id && !i.grading && (i.finish ?? null) === finish && (!setId || !i.setId || i.setId === setId));
+  // Exemplaire de la version affichée, même enregistré quand les sites la nommaient autrement (voir currentFinish).
+  const copies = ownedVersions(card.prices, items.filter((i) => i.tcg === tcgId && i.lang === lang && i.cardId === card.id && !i.grading))
+    .filter((r) => (r.finish ?? null) === (finish ?? null));
+  const { item, missing } =
+    copies.find((r) => r.item.key === itemKey(tcgId, lang, setId ?? card.setId ?? null, card.id, finish)) ||
+    copies.find((r) => !setId || !r.item.setId || r.item.setId === setId) || copies[0] || {};
   const key = item?.key ?? itemKey(tcgId, lang, setId ?? card.setId ?? null, card.id, finish);
+  // Version plus cotée aujourd'hui : dernier prix connu de l'exemplaire.
+  const unit = unitPrice ?? (missing ? item.price : null);
   const otherLangs = items.filter((i) => i.tcg === tcgId && i.cardId === card.id && i.lang !== lang);
   // Prix d'achat enregistré en euros, saisi et affiché dans la devise choisie.
   const fmtPurchase = (v) => (v != null ? String(fromStoredEur(v)).replace('.', ',') : '');
@@ -232,7 +241,7 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
       <View style={styles.editorHead}>
         <Ionicons name="albums" size={18} color={colors.accent} />
         <Text style={styles.editorTitle}>{t('Ma collection')}</Text>
-        {finish ? <Text style={styles.langBadge} numberOfLines={1}>{finishLabel(card.prices, finish)}</Text> : null}
+        {finish ? <Text style={styles.langBadge} numberOfLines={1}>{(missing && item.finishName) || finishLabel(card.prices, finish)}</Text> : null}
         {onLangChange && langs.length > 1 ? (
           <Pressable
             hitSlop={8}
@@ -275,7 +284,7 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
           </View>
           <View style={styles.qtyRow}>
             <Text style={styles.editorLabel}>{t('Valeur de mes exemplaires')}</Text>
-            <Text style={styles.editorValue}>{unitPrice != null ? formatPrice(unitPrice * item.qty, 'EUR') : '—'}</Text>
+            <Text style={styles.editorValue}>{unit != null ? formatPrice(unit * item.qty, 'EUR') : '—'}</Text>
           </View>
           <View style={styles.qtyRow}>
             <Text style={styles.editorLabel}>{t('Prix d’achat (par carte)')}</Text>
@@ -293,9 +302,10 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
               <Text style={styles.editorLabel}>{CURRENCY_SYMBOLS[getDisplayCurrency()]}</Text>
             </View>
           </View>
-          {item.purchase != null && unitPrice != null ? (
-            <Text style={[styles.gain, { color: unitPrice >= item.purchase ? colors.success : colors.danger }]}>
-              {unitPrice >= item.purchase ? t('Plus-value') : t('Moins-value')} : {formatPrice((unitPrice - item.purchase) * item.qty, 'EUR')}
+          {missing ? <Text style={styles.editorHint}>{t('Aucun site ne vend cette version aujourd’hui : dernier prix connu.')}</Text> : null}
+          {item.purchase != null && unit != null ? (
+            <Text style={[styles.gain, { color: unit >= item.purchase ? colors.success : colors.danger }]}>
+              {unit >= item.purchase ? t('Plus-value') : t('Moins-value')} : {formatPrice((unit - item.purchase) * item.qty, 'EUR')}
             </Text>
           ) : null}
           <Text style={styles.editorHint}>{t('Ajoutée le {date}', { date: new Date(item.addedAt).toLocaleDateString(locale()) })}</Text>

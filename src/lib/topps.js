@@ -42,6 +42,17 @@ const SERIES_RE = new RegExp(`\\b(${SERIES.map(escape).join('|')})\\b`, 'i');
 const TEAM = /\b(FC|CF|AFC|SC|SSC|AC|AS|UNITED|CITY|REAL|ATLETICO|ATLÉTICO|SPORTING|OLYMPIQUE|BORUSSIA|BAYERN|INTER|JUVENTUS|BARCELONA|ARSENAL|CHELSEA|LIVERPOOL|SAINT-GERMAIN|SAINT GERMAIN|TOTTENHAM|PSG|YANKEES|DODGERS|RED SOX|METS|CUBS|GIANTS|ANGELS|BRAVES|ASTROS|LAKERS|CELTICS|WARRIORS|BULLS|KNICKS|HEAT|RED BULL|FERRARI|MERCEDES|MCLAREN|WILLIAMS|ALPINE|ASTON MARTIN)\b/i;
 // Mentions imprimées qui ne sont jamais le nom du joueur.
 const NOT_NAME = /\b(TOPPS|MARVEL|DISNEY|PIXAR|STAR WARS|LUCASFILM|WWE|BOWMAN|ATTAX|REFRACTOR|ROOKIE|AUTOGRAPH|CERTIFIED|RELIC|PATCH|CARD|SERIES|LEAGUE|UEFA|COMPANY|INC|LTD|EDITION|LIMITED|PARALLEL|INSERT|CHECKLIST|STATS?|TEAM|CLUB|BATS|THROWS|FUTURE STARS|INK (?:AND|&) PAINT|FACSIMILE|DEFENDER|MIDFIELDER|GOALKEEPER|FORWARD|STRIKER|WINGER|FULL[- ]?BACK|CENTRE[- ]BACK|CENTER[- ]BACK|PITCHER|CATCHER|OUTFIELDER|INFIELDER|SHORTSTOP|QUARTERBACK|LINEBACKER|RUNNING BACK|WIDE RECEIVER|TIGHT END|POINT GUARD|SHOOTING GUARD|POWER FORWARD|GOALTENDER)\b/i;
+// Nom possible : des lettres, et au plus un nombre à la fin qui n'est pas une année (« Spider-Man 2099 », « Doom 2099 »,
+// « Agent 13 » ; pas « June 2024 »).
+const NAME_LINE = /^[\p{L}'’.\- ]*\p{L}{3}[\p{L}'’.\- ]*(?: \d{2,4})?$/u;
+const isNameLine = (l) => { const n = Number(l.match(/ (\d{2,4})$/)?.[1] || 0); return NAME_LINE.test(l) && !(n >= 1900 && n < 2050); };
+// Personnages dont le nom ressemble à un numéro de carte (« X-23 », « BB-8 », « R2-D2 »), reconnus dans leur univers ou
+// quand ils sont écrits sur les deux faces (le numéro de la carte n'est qu'au dos).
+const CODE = /^(?=.*\d)[A-Z0-9]{1,5}-[A-Z0-9]{1,5}$/;
+const CODE_NAME = /^(X-23|BB-\d+E?|R\d-[A-Z]\d{1,2}|C-3PO|IG-\d{2}[A-Z]?|K-2SO|L3-37|D-O|BD-\d+|4-LOM|2-1B|M\.?O\.?D\.?O\.?K\.?|H\.?E\.?R\.?B\.?I\.?E\.?)$/;
+const CODE_WORLDS = new Set(['Marvel', 'Star Wars', 'Disney']);
+// Noms à trait d'union, jamais un numéro à lettres comme « CPA-LM » (« ANT-MAN », « SHE-HULK », « OBI-WAN »).
+const HYPHEN_NAME = /-(MAN|MEN|BOY|GIRL|HULK|CHI|WAN|GON|ADI|EL|RA|LO|POOL|LAD|LORD|WING)$/;
 // Ligne écrite sur une face (mots entiers, sans accents ni casse).
 const foldLine = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const onFace = (face, line) => new RegExp(`(^|[^\\p{L}])${escape(foldLine(line))}($|[^\\p{L}])`, 'u').test(foldLine(face));
@@ -52,13 +63,13 @@ const SERIAL_RUNS = new Set([1, 5, 10, 15, 20, 25, 35, 49, 50, 75, 99, 100, 125,
 // Texte en capitales → « Inter Miami CF » (sigles de club gardés en capitales).
 const ACRONYMS = /^(FC|CF|AFC|SC|SSC|AC|AS|PSG|RB|FK|SK|SV|VFB|VFL|TSG|OGC|RC|US|USA|NY|LA)$/;
 const titleCase = (s) => (s && s === s.toUpperCase()
-  ? s.split(/\s+/).map((w) => (ACRONYMS.test(w) ? w : w[0] + w.slice(1).toLowerCase())).join(' ')
+  ? s.split(/\s+/).map((w) => (ACRONYMS.test(w) ? w : w.split('-').map((x) => x.slice(0, 1) + x.slice(1).toLowerCase()).join('-'))).join(' ')
   : s);
 
 // Numéro imprimé seul au dos (en haut, souvent dans un coin : « 17 », « RC-12 », « BCA-LM ») : première ligne
 // qui n'est qu'un numéro, hors année et hors tableau de statistiques (lignes suivantes).
-const lonelyNumber = (back) => String(back || '').split('\n').map((l) => l.trim()).slice(0, 8)
-  .find((l) => /^(?:[A-Z]{1,5}-?)?\d{1,3}[A-Z]?$|^[A-Z]{2,5}-[A-Z]{1,4}$/.test(l) && !/^(19|20)\d\d$/.test(l)) || '';
+const lonelyNumber = (back, codeName) => String(back || '').split('\n').map((l) => l.trim()).slice(0, 8)
+  .find((l) => /^(?:[A-Z]{1,5}-?)?\d{1,3}[A-Z]?$|^[A-Z]{2,5}-[A-Z]{1,4}$/.test(l) && !/^(19|20)\d\d$/.test(l) && l !== codeName && !HYPHEN_NAME.test(l)) || '';
 
 // Lit les champs d'une carte Topps dans le texte du scan (recto, plus le dos s'il a été photographié).
 // Champs introuvables : vides (à saisir).
@@ -71,11 +82,18 @@ export function parseTopps(front, back = '') {
   const year = flat.match(/[©Ⓒ]\s?((?:19|20)\d{2})/)?.[1]
     || (season ? `${season[1]}-${season[2]}` : '')
     || flat.match(/\b((?:19[5-9]|20[0-4])\d)\b/)?.[1] || '';
+  const sport = SPORT_HINTS.find(([, re]) => re.test(flat))?.[0] || '';
+  const upper = (face) => String(face || '').split('\n').map((l) => l.trim().toUpperCase());
+  const [frontLines, backLines] = [upper(front), upper(back)];
+  const codeName = [...frontLines, ...backLines].find((l) => (CODE_NAME.test(l) && CODE_WORLDS.has(sport) && (frontLines.includes(l) || !back))
+    || (CODE.test(l) && frontLines.includes(l) && backLines.includes(l))) || '';
+  const shownCode = codeName.replace(/\./g, ''); // (« MODOK » au catalogue)
+  const printed = (re) => [...flat.matchAll(re)].map((m) => m[1]).find((x) => x !== codeName && !HYPHEN_NAME.test(x));
   // Numéro de la carte : « No. 123 », « #US123 », « CPA-AB » (autographes), au verso.
   const number = flat.match(/(?:\bNO\.?|#)\s?([A-Z]{0,5}-?\d{1,4}[A-Z]?)\b/i)?.[1]
-    || flat.match(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/)?.[1]
+    || printed(/\b([A-Z]{2,5}-[A-Z]{1,4})\b/g)
     // Numéro de série à lettres (« FS-9 », « RC-12 ») avant tout nombre seul (« 28 » peut être une statistique).
-    || flat.match(/\b([A-Z]{1,5}-\d{1,4}[A-Z]?)\b/)?.[1] || lonelyNumber(back);
+    || printed(/\b([A-Z]{1,5}-\d{1,4}[A-Z]?)\b/g) || lonelyNumber(back, codeName);
   // Numérotation « 12/99 » (tirage limité connu).
   const serialMatch = [...flat.matchAll(/\b(\d{1,4})\s?\/\s?(\d{1,4})\b/g)].find((m) => SERIAL_RUNS.has(Number(m[2])) && Number(m[1]) <= Number(m[2]));
   // Tirage seul (« Gold Refractor /50 » des annonces) : « /50 ».
@@ -85,24 +103,29 @@ export function parseTopps(front, back = '') {
   // préférence en deux mots ou plus (« Darth Vader »), sinon un seul assez long (« Spider-Man », « Pelé »).
   // Toutes les lignes des deux faces (par paquets : nameCandidates n'en garde que 4 à la fois).
   const lines = raw.split('\n');
-  const named = Array.from({ length: Math.ceil(lines.length / 4) }, (_, i) => nameCandidates(lines.slice(i * 4, i * 4 + 4))).flat()
-    .filter((l) => !NOT_NAME.test(l) && !TEAM.test(l) && !SERIES_RE.test(l) && /^[\p{L}'’.\- ]+$/u.test(l));
+  // (nameCandidates écarte les lignes à nombre : le mot seul lui est montré, la ligne entière est gardée)
+  const named = lines.map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => isNameLine(l) && !NOT_NAME.test(l) && !TEAM.test(l) && !SERIES_RE.test(l) && nameCandidates([l.replace(/ \d+$/, '')]).length);
   // Le nom imprimé sur les deux faces d'abord (recto et dos le portent ; le titre du film, la biographie ou une
   // mention ne sont que sur une face : au dos d'une carte Wendy, « PETER PAN » sous « WENDY » est le film).
   const both = front && back ? named.filter((l) => onFace(front, l) && onFace(back, l)) : [];
-  const name = both[0] || named.find((l) => l.trim().split(/\s+/).length >= 2) || named.find((l) => l.replace(/[^\p{L}]/gu, '').length >= 4) || '';
+  const name = codeName || both[0] || named.find((l) => l.trim().split(/\s+/).length >= 2) || named.find((l) => l.replace(/[^\p{L}]/gu, '').length >= 4) || '';
+  // Ligne coupée (« e noman ») : un mot d'une seule lettre au début, ou aucune majuscule — sans doute mal lue.
+  const cut = !/\p{Lu}/u.test(name) || /^\p{L} /u.test(name);
   const team = raw.split('\n').map((l) => l.trim()).find((l) => TEAM.test(l) && !NOT_NAME.test(l)) || '';
   const isTopps = /\b(TOPPS|BOWMAN|MATCH ATTAX|TURBO ATTAX)\b/i.test(flat);
   // Noms possibles, du plus probable au moins probable : chacun sera vérifié au catalogue avec les autres champs
   // (année, catégorie, numéro) et seul celui qui concorde est gardé (une ligne mal lue n'est jamais retenue).
   const names = [...new Set([name, ...both, ...named.filter((l) => l.trim().split(/\s+/).length >= 2), ...named]
-    .map((l) => titleCase(l.replace(/\s+/g, ' ').trim())).filter((l) => l.replace(/[^\p{L}]/gu, '').length >= 3))].slice(0, 6);
+    .map((l) => (l === codeName ? shownCode : titleCase(l.replace(/\s+/g, ' ').trim()))).filter((l) => (codeName && l === shownCode) || l.replace(/[^\p{L}]/gu, '').length >= 3))].slice(0, 6);
   return {
     isTopps,
     names,
-    name: titleCase(name.replace(/\s+/g, ' ').trim()),
+    // Nom sûr : imprimé sur les deux faces. Sinon il n'est gardé que s'il est au catalogue.
+    nameSure: !!codeName || (both.length > 0 && !cut),
+    name: shownCode || titleCase(name.replace(/\s+/g, ' ').trim()),
     team: titleCase(team),
-    sport: SPORT_HINTS.find(([, re]) => re.test(flat))?.[0] || '',
+    sport,
     series: series ? (/^(Topps|Bowman)/i.test(series) ? series : `Topps ${series}`) : (isTopps ? 'Topps' : ''),
     year,
     number,
@@ -134,10 +157,10 @@ export function parseToppsWeb(web, ocrText = '', backText = '') {
   const person = web.entities
     .map(([n]) => n)
     .find((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n) && !/\b(CARD|CARDS|TRADING|COLLECT|SPORTS?|FOOTBALL|BASEBALL|BASKETBALL|SOCCER|SCREENSHOT|POSTER)\b/i.test(n)
-      && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4
-      && (cardTitles.some((x) => fold(x).includes(fold(n))) || fold(bothSides).includes(fold(n).split(' ').pop())));
+      && isNameLine(n) && n.trim().split(/\s+/).length <= 4
+      && (cardTitles.some((x) => fold(x).includes(fold(n))) || fold(bothSides).includes(fold(n).replace(/ \d+$/, '').split(' ').pop())));
   // Pages de cette carte-là (qui citent le joueur) : numéro, année, série votés sur elles seules.
-  const last = person ? fold(person).split(' ').pop() : null;
+  const last = person ? fold(person).replace(/ \d+$/, '').split(' ').pop() : null;
   const sources = cardTitles.filter((x) => !last || fold(x).includes(last)).map((x) => parseTopps(x));
   const vote = (key, min = 1) => {
     const counts = new Map();
@@ -153,9 +176,10 @@ export function parseToppsWeb(web, ocrText = '', backText = '') {
   // Noms possibles : le joueur / personnage reconnu par Google d'abord, puis les lignes lues, puis les autres
   // personnes citées par Google (vérifiés ensuite au catalogue).
   const people = web.entities.map(([n]) => n).filter((n) => !NOT_NAME.test(n) && !TEAM.test(n) && !SERIES_RE.test(n)
-    && /^[\p{L}'’.\- ]+$/u.test(n) && n.trim().split(/\s+/).length <= 4).slice(0, 4);
+    && isNameLine(n) && n.trim().split(/\s+/).length <= 4).slice(0, 4);
   return {
     names: [...new Set([person, ...ocr.names, ...people].filter(Boolean))].slice(0, 8),
+    nameSure: !!person || ocr.nameSure,
     isTopps: ocr.isTopps || sources.some((x) => x.isTopps),
     name: ocr.name && person && fold(ocr.name).includes(last) ? ocr.name : person || ocr.name || vote('name', 2),
     team: vote('team') || web.entities.map(([n]) => n).find((n) => TEAM.test(n) && n.split(/\s+/).length <= 4) || ocr.team,

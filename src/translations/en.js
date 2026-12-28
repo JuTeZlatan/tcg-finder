@@ -735,4 +735,8 @@ export default {
   "TCGplayer seul": "TCGplayer only",
   "Promos ({0})": "Promos ({0})",
   "Promos de cette extension, numérotées dans leur propre série ({0}) : chacune y reste une carte à part.": "Promos of this set, numbered in their own series ({0}): each one stays a separate card there.",
+  'Aucun site ne vend cette version aujourd’hui : dernier prix connu.': 'No site sells this version today: last known price.',
+  'Boîtes {0} uniquement': '{0} boxes only',
+  'Pas encore cotée': 'No price yet',
+  'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Name not readable in the photo: choose your card below, or type its name.',
 };

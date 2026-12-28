@@ -11,6 +11,7 @@ import { decodeHistory } from '../lib/historyCodec';
 import { childSetsOf } from '../lib/relatedSets';
 import { iconKey } from '../lib/iconKey';
 import { compareText } from '../lib/compare';
+import { characterLinker, groupKey } from '../lib/characterLinks';
 
 const fileId = (id) => String(id).replace(/[^A-Za-z0-9._-]/g, '_');
 
@@ -112,9 +113,9 @@ export function createStaticTcg(meta) {
 // Onglet « personnages » d'un jeu collecté (One Piece, Lorcana, Riftbound, Dragon Ball) : calculé sur les cartes
 // intégrées. `of(card)` donne le personnage d'une carte (ou null) ; `keyLang` : langue des noms qui servent à
 // regrouper quand ceux de la langue choisie ne le permettent pas (Riftbound en chinois : noms anglais).
-// Clé de regroupement : sans accents, ponctuation ni espaces (« Monkey.D.Luffy » = « Monkey D. Luffy »).
-const groupKey = (name) => String(name).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  .replace(/[^a-z0-9぀-ヿ一-鿿]+/g, '');
+// Une carte peut aussi être rangée avec d'autres personnages que celui de son nom (src/lib/characterLinks.js) :
+// `officialOf(card)` : noms donnés par le jeu lui-même (étiquettes Riftbound, champ « Character » de Dragon Ball) ;
+// `links` : réglages de la recherche de noms dans les titres ; `titled(card)` : la carte est celle d'un vrai personnage.
 
 // Extensions qui regroupent des cartes sorties sur des années (promos, tournois, juges, jeu organisé).
 const UMBRELLA = /promo|judge|organized play|tournament cards/i;
@@ -163,7 +164,7 @@ async function loadAll(sets, lang, loadSet) {
 // `loadPublished([lang, fichier], calcul)` : liste des personnages et cartes de chacun, préparées chaque jour par la
 // collecte (pipeline/characters.mjs, avec ce même code) : un seul petit fichier à lire au lieu de toutes les
 // extensions. Fichier absent ou hors ligne : calcul sur l'appareil, comme avant.
-function characterMethods({ label, of, keyLang, resolveSuffix }, loadSets, loadSet, loadPublished) {
+function characterMethods({ label, of, keyLang, resolveSuffix, officialOf, links, titled = (c) => / - |, /.test(c.name) }, loadSets, loadSet, loadPublished) {
   // Toutes les cartes de toutes les extensions, avec leur personnage, de la plus récente à la plus ancienne.
   const allCards = memo(async (lang) => {
     const sets = [...(await loadSets(lang))].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -191,7 +192,7 @@ function characterMethods({ label, of, keyLang, resolveSuffix }, loadSets, loadS
         const type = typeOfCard(c) || (sibling ? typeOfCard(sibling) : '');
         const ref = keyById?.get(c.id);
         if (ref) {
-          out.push({ key: ref.key, group: ref.group, card: c, set: s, date: s.date || '', type });
+          out.push({ key: ref.key, group: ref.group, also: ref.also, card: c, set: s, date: s.date || '', type });
           continue;
         }
         const key = keyById ? null : of(c) || (sibling ? of({ ...c, details: sibling.details }) : null);
@@ -247,8 +248,52 @@ function characterMethods({ label, of, keyLang, resolveSuffix }, loadSets, loadS
         if (match) x.key = match;
       }
     }
+    await linkCharacters(out, lang, !!keyById);
     return out;
   });
+
+  // Autres personnages de chaque carte (x.also), en plus de celui sous lequel elle est rangée. Les titres et les
+  // étiquettes se lisent en anglais : dans une autre langue, ceux de la même carte anglaise.
+  async function linkCharacters(out, lang, done) {
+    if (done) return; // rangement de la langue de référence déjà repris, liens compris
+    const people = new Map();
+    for (const x of out) {
+      if (x.group) continue;
+      const id = groupKey(x.key);
+      if (!people.has(id)) people.set(id, { key: x.key, name: x.key, count: 0, titled: false });
+      const p = people.get(id);
+      p.count++;
+      p.titled ||= titled(x.card);
+    }
+    const english = lang === 'en' ? null : await allCards('en').catch(() => null);
+    // Personnage anglais → le même dans cette langue (celui de la plupart des cartes communes).
+    const enById = new Map((english || []).map((x) => [x.card.id, x]));
+    const local = new Map();
+    for (const x of out) {
+      const en = enById.get(x.card.id);
+      if (!en || en.group || x.group) continue;
+      const k = groupKey(en.key);
+      if (!local.has(k)) local.set(k, new Map());
+      local.get(k).set(x.key, (local.get(k).get(x.key) || 0) + 1);
+    }
+    const localKey = (key) => [...(local.get(groupKey(key)) || [])].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const link = characterLinker([...people.values()], links);
+    const official = new Map(); // titre → noms officiels (même carte rééditée, dont la fiche n'a pas l'étiquette)
+    for (const x of out) if (officialOf && officialOf(x.card).length) official.set(groupKey(withoutTag(x.card.name)), officialOf(x.card));
+    for (const x of out) {
+      const en = enById.get(x.card.id);
+      const own = groupKey(x.group ? '' : x.key);
+      const name = withoutTag(x.card.name);
+      const names = officialOf ? official.get(groupKey(name)) || [] : [];
+      const found = [
+        ...(en?.also || []).map(localKey),
+        // (titres d'une autre langue : seulement les cartes à deux personnages)
+        ...(x.group && english ? [] : link(x.group || resolveSuffix ? name : name.split(' - ')[0], { character: !x.group, official: names })),
+      ].filter(Boolean);
+      const also = [...new Map(found.map((k) => [groupKey(k), k])).entries()].filter(([k]) => k !== own).map(([, k]) => k);
+      if (also.length) x.also = also;
+    }
+  }
 
   const allCharacterCards = memo((lang) => computeCharacterCards(lang));
 
@@ -268,13 +313,16 @@ function characterMethods({ label, of, keyLang, resolveSuffix }, loadSets, loadS
 
   async function computeCharacters(lang) {
     const groups = new Map();
-    for (const { key, card, group } of await allCards(lang)) {
+    const all = await allCards(lang);
+    for (const { key, card, group } of all) {
       const id = charIdOf(key, group);
       if (!groups.has(id)) groups.set(id, { id, image: card.thumb || card.image, count: 0, spellings: new Map(), group: !!group });
       const g = groups.get(id);
       g.count++;
       g.spellings.set(key, (g.spellings.get(key) || 0) + 1);
     }
+    // (après toutes les cartes à leur nom : l'image d'un personnage est toujours l'une des siennes)
+    for (const { also } of all) for (const key of also || []) if (groups.has(groupKey(key))) groups.get(groupKey(key)).count++;
     // Nom affiché : l'orthographe la plus fréquente (« Monkey D. Luffy » plutôt que « Monkey.D.Luffy »).
     // Groupes de types (Événements, Lieux…) : après les personnages.
     return [...groups.values()]
@@ -285,14 +333,16 @@ function characterMethods({ label, of, keyLang, resolveSuffix }, loadSets, loadS
   // Cartes de chaque personnage (id → cartes, de la plus récente à la plus ancienne), en un seul passage.
   async function computeCharacterCards(lang) {
     const byChar = new Map();
-    for (const { key, group, card: c, set: s, date } of await allCards(lang)) {
-      const id = charIdOf(key, group);
-      if (!byChar.has(id)) byChar.set(id, []);
-      byChar.get(id).push({
+    for (const { key, group, also, card: c, set: s, date } of await allCards(lang)) {
+      const row = {
         id: c.id, name: c.name, number: c.number, image: c.thumb || c.image, setId: s.id,
         subtitle: [s.name, date].filter(Boolean).join(' · '),
         prices: c.prices, facets: facetsOf(c.details),
-      });
+      };
+      for (const id of [charIdOf(key, group), ...(also || []).map((k) => groupKey(k))]) {
+        if (!byChar.has(id)) byChar.set(id, []);
+        byChar.get(id).push(row);
+      }
     }
     return byChar;
   }

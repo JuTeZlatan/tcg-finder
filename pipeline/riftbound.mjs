@@ -62,6 +62,7 @@ function fromRiftcodex(c) {
     domain: k.domain?.length ? { label: 'domain', values: k.domain.map((d) => ({ label: d })) } : undefined,
     illustrator: c.media?.artist ? { label: 'illustrator', values: [{ label: c.media.artist }] } : undefined,
     text: c.text?.rich ? { label: '', richText: { body: c.text.rich } } : undefined,
+    tags: c.tags?.length ? { label: 'Tags', tags: c.tags } : undefined,
   };
 }
 
@@ -124,7 +125,12 @@ export async function build(outDir) {
       // La galerie Riot abrège parfois le nom (« Jinx ») : Riftcodex a le nom complet (« Jinx - Loose Cannon »).
       // Carte inconnue de Riftcodex (ex. signées d'une extension récente) : nom du produit TCGplayer associé.
       const tcgNames = new Map();
-      const fullName = (c) => rc.cards.get(c.id)?.name || tcgNames.get(c) || c.name;
+      // Riftcodex met parfois toutes les étiquettes devant (« Yordle, Kennen - Heart of the Tempest ») : le champion seul.
+      const fullName = (c) => {
+        const name = rc.cards.get(c.id)?.name || tcgNames.get(c) || c.name;
+        const [, first, rest] = name.match(/^([^-(]+), ([^,(]+ - .+)$/) || [];
+        return first && (rc.cards.get(c.id)?.tags || []).includes(first) ? rest : name;
+      };
       // Sans identifiant d'extension Cardmarket connu, on la retrouve par recouvrement des noms (au moins 50 %).
       const exps = cmExpansions.get(set.id) || [];
       const products = exps.length ? cm.products.filter((p) => exps.includes(p.idExpansion)) : cm.products;
@@ -214,6 +220,8 @@ export async function build(outDir) {
           const type = [k?.supertype, k?.type].filter(Boolean).join(' ') || fromTcg;
           if (type) details.push(['type', type]);
         }
+        // Étiquettes absentes de la galerie : celles de Riftcodex (champion d'un sort signature).
+        if (!details.some(([k]) => k === 'Tags') && ref?.tags?.length) details.push(['Tags', ref.tags.join(', ')]);
         const text = c.text?.richText?.body ?? c.effect?.richText?.body;
         return {
           id: c.id,

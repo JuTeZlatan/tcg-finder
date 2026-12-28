@@ -6,7 +6,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'rea
 import CardImage from '../../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg } from '../../../../api';
-import { useWishlist, checkWishlistPrices } from '../../../../lib/wishlist';
+import { useWishlist, checkWishlistPrices, mergeWishResults } from '../../../../lib/wishlist';
 import { ruleText, useAlerts } from '../../../../lib/priceAlerts';
 import { useSettings } from '../../../../lib/settings';
 import { formatPrice } from '../../../../lib/prices';
@@ -23,7 +23,7 @@ export default function WishlistScreen() {
   const refresh = async () => {
     setRefreshing(true);
     const next = await checkWishlistPrices(wishlist, { force: true }).catch(() => null);
-    if (next) update({ wishlist: next }, { fromSync: true });
+    if (next) update({ wishlist: mergeWishResults(wishlist, next) }, { fromSync: true });
     setRefreshing(false);
   };
 

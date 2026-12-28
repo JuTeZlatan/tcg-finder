@@ -5,8 +5,9 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTcg, dataLang } from '../api';
 import { averagePrice, getUsdToEur } from './prices';
+import { baseFinish, currentFinish, finishesOf } from './finishCore';
 import { readStore, writeStore } from './fileStore';
-import { isProvisional, provisionalMoves } from './provisionalIds';
+import { cardMoves } from './cardMoves';
 import { t } from './i18n';
 
 const STORAGE_KEY = 'collection.v1'; // ancien emplacement (AsyncStorage), repris une fois dans le fichier
@@ -39,7 +40,9 @@ export const gradingLabel = (g) => (g ? `${g.company} ${g.grade}` : null);
 const gradingSuffix = (g) => (g ? `|g:${g.company}-${g.grade}` : '');
 
 // Prix moyen (EUR) + infos d'extension d'une carte, depuis le même connecteur que la recherche.
-export async function fetchCardInfo(tcgId, cardId, setId, lang, finish) {
+// `finish`, `base` : version de l'exemplaire (voir currentFinish). `versionMissing` : plus aucun site ne la cote
+// aujourd'hui — le dernier prix connu est à garder, jamais remplacé par celui d'une autre version.
+export async function fetchCardInfo(tcgId, cardId, setId, lang, finish, base) {
   const tcg = getTcg(tcgId);
   const l = dataLang(tcg, lang);
   const [card, fx] = await Promise.all([(tcg.getCard.fresh || tcg.getCard)(cardId, setId || null, l), getUsdToEur()]); // prix à jour
@@ -53,7 +56,8 @@ export async function fetchCardInfo(tcgId, cardId, setId, lang, finish) {
   } catch {
     // liste des extensions indisponible : la complétion sera calculée plus tard
   }
-  const avg = averagePrice(card.prices, fx, { finish });
+  const version = currentFinish(card.prices, finish, base);
+  const avg = version.missing ? null : averagePrice(card.prices, fx, { finish: version.finish });
   return {
     name: card.name,
     image: card.image,
@@ -63,7 +67,21 @@ export async function fetchCardInfo(tcgId, cardId, setId, lang, finish) {
     setCount,
     price: avg ? Math.round(avg.value * 100) / 100 : null,
     divergent: !!avg?.divergent,
+    versionMissing: version.missing,
+    version: version.finish,
+    // Version de référence du jour ; `several` : la carte en a plusieurs, elle est donc sûre.
+    base: baseFinish(card.prices),
+    several: finishesOf(card.prices).length > 1,
   };
+}
+
+// Ce qui est enregistré avec l'exemplaire : prix (gardé tel quel si sa version n'est plus cotée) et nom de sa version
+// de référence (`base`), pour le reconnaître si les versions vendues changent.
+function itemPatch({ versionMissing, version, base, several, ...info }, item, { adding = false } = {}) {
+  const out = { ...info, priceAt: Date.now() };
+  if (versionMissing) for (const k of ['price', 'divergent']) delete out[k];
+  if (!item.finish && !item.base && base && (adding || several)) out.base = base;
+  return out;
 }
 
 const CollectionContext = createContext(null);
@@ -132,9 +150,12 @@ export function CollectionProvider({ children }) {
     if (isNew) {
       fetchCardInfo(tcgId, summary.id, setId ?? summary.setId, lang, summary.finish)
         // Exemplaire gradé : sa valeur est celle saisie ; le prix de la carte brute est gardé à côté (rawPrice).
-        .then((info) => patchItem(key, summary.grading
-          ? { ...info, price: summary.price ?? null, rawPrice: info.price, image: summary.image || info.image, priceAt: Date.now() }
-          : { ...info, image: summary.image || info.image, priceAt: Date.now() }))
+        .then((info) => {
+          const patch = itemPatch(info, summary, { adding: true });
+          patchItem(key, summary.grading
+            ? { ...patch, price: summary.price ?? null, rawPrice: info.price, image: summary.image || info.image }
+            : { ...patch, image: summary.image || info.image });
+        })
         .catch(() => {});
     }
     return key;
@@ -161,49 +182,64 @@ export function CollectionProvider({ children }) {
   const getState = useCallback(() => stateRef.current, []);
   const applySync = useCallback((fn) => update(fn), [update]);
 
-  // Cartes enregistrées sous un identifiant provisoire (reprises de TCGplayer) que la source officielle a ajoutées
-  // depuis : déplacées vers la carte officielle (au lancement, et quand la sauvegarde en ligne en ramène une).
-  // L'ancien exemplaire est marqué retiré (il disparaît aussi du compte en ligne). Carte officielle déjà possédée :
+  // Déplace des exemplaires vers une autre carte ou une autre version : [{ item, setId, cardId, finish }].
+  // L'ancien exemplaire est marqué retiré (il disparaît aussi du compte en ligne). Carte d'arrivée déjà possédée :
   // quantités additionnées, sauf si elle vient de ce même déplacement fait sur un autre téléphone (pas de double compte).
-  const provisionalKeys = useMemo(() => Object.values(state.items).filter(isProvisional).map((i) => i.key).sort().join(','), [state.items]);
-  useEffect(() => {
-    if (!loaded || !provisionalKeys) return;
-    let cancelled = false;
-    provisionalMoves(stateRef.current.items).then((moves) => {
-      if (cancelled || !moves.length) return;
-      const now = Date.now();
-      const keyOf = ({ item, setId, cardId }) => itemKey(item.tcg, item.lang, setId, cardId, item.finish) + gradingSuffix(item.grading);
-      // (mise à jour appliquée plus tard par React : cartes à compléter calculées ici)
-      const refresh = moves.filter((m) => !stateRef.current.items[keyOf(m)]).map((m) => ({ ...m.item, key: keyOf(m), setId: m.setId, cardId: m.cardId }));
-      update((prev) => {
-        const items = { ...prev.items };
-        const deleted = { ...prev.deleted };
-        for (const m of moves) {
-          const { item, setId, cardId } = m;
-          if (!items[item.key]) continue;
-          const key = keyOf(m);
-          const there = items[key];
-          const already = there?.migratedFrom?.includes(item.key);
-          items[key] = there
-            ? { ...there, qty: already ? Math.max(there.qty, item.qty) : there.qty + item.qty, migratedFrom: [...new Set([...(there.migratedFrom || []), item.key])], updatedAt: now }
-            : { ...item, key, setId, cardId, migratedFrom: [item.key], addedAt: item.addedAt || now, updatedAt: now };
-          delete items[item.key];
-          deleted[item.key] = now;
-          delete deleted[key];
-        }
-        return { ...prev, items, deleted };
-      });
-      // Nom, image et extension de la carte officielle (nom traduit, notamment).
-      for (const i of refresh) {
-        fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish)
-          .then((info) => patchItem(i.key, i.grading ? { ...info, price: i.price, rawPrice: info.price, priceAt: Date.now() } : { ...info, priceAt: Date.now() }))
-          .catch(() => {});
+  const applyMoves = useCallback((moves) => {
+    const now = Date.now();
+    const keyOf = ({ item, setId, cardId, finish }) => itemKey(item.tcg, item.lang, setId, cardId, finish) + gradingSuffix(item.grading);
+    const todo = moves.filter((m) => stateRef.current.items[m.item.key] && keyOf(m) !== m.item.key);
+    if (!todo.length) return;
+    // (mise à jour appliquée plus tard par React : cartes à compléter calculées ici)
+    const refresh = todo.filter((m) => !stateRef.current.items[keyOf(m)]).map((m) => ({ ...m.item, key: keyOf(m), setId: m.setId, cardId: m.cardId, finish: m.finish }));
+    update((prev) => {
+      const items = { ...prev.items };
+      const deleted = { ...prev.deleted };
+      for (const m of todo) {
+        const { setId, cardId, finish } = m;
+        const item = items[m.item.key];
+        if (!item) continue;
+        const key = keyOf(m);
+        const there = items[key];
+        const already = there?.migratedFrom?.includes(item.key);
+        // Nom de version : celui de l'ancienne ne vaut plus si l'exemplaire devient la version de référence.
+        const finishName = finish ? (finish === item.finish ? item.finishName : null) : gradingLabel(item.grading);
+        const { base, ...rest } = item;
+        items[key] = there
+          ? { ...there, qty: already ? Math.max(there.qty, item.qty) : there.qty + item.qty, purchase: there.purchase ?? item.purchase ?? null, migratedFrom: [...new Set([...(there.migratedFrom || []), item.key])], updatedAt: now }
+          : { ...rest, ...(cardId === item.cardId && base ? { base } : {}), key, setId, cardId, finish, finishName, migratedFrom: [...new Set([...(item.migratedFrom || []), item.key])], addedAt: item.addedAt || now, updatedAt: now };
+        delete items[item.key];
+        deleted[item.key] = now;
+        delete deleted[key];
       }
+      return { ...prev, items, deleted };
+    });
+    // Nom, image, extension et prix de la carte d'arrivée (nom traduit, notamment). Photo prise par l'utilisateur gardée.
+    for (const i of refresh) {
+      const photo = typeof i.image === 'string' && i.image.startsWith('file:') ? i.image : null;
+      fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish)
+        .then((info) => {
+          const patch = { ...itemPatch(info, i), image: photo || info.image || i.image };
+          patchItem(i.key, i.grading ? { ...patch, price: i.price, rawPrice: info.price } : patch);
+        })
+        .catch(() => {});
+    }
+  }, [update, patchItem]);
+
+  // Cartes dont l'identifiant ou la version a changé dans le catalogue (src/lib/cardMoves.js) : suivies au lancement,
+  // après chaque ajout, et quand la sauvegarde en ligne en ramène une. Un exemplaire n'est jamais retiré autrement
+  // que par l'utilisateur.
+  const itemKeys = useMemo(() => Object.keys(state.items).sort().join(','), [state.items]);
+  useEffect(() => {
+    if (!loaded || !itemKeys) return;
+    let cancelled = false;
+    cardMoves(stateRef.current.items).then((moves) => {
+      if (!cancelled) applyMoves(moves);
     }).catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [loaded, provisionalKeys, update, patchItem]);
+  }, [loaded, itemKeys, applyMoves]);
 
   // Carte Topps (ex-« Autres », sans catalogue) : toutes les informations sont saisies à la main (pré-remplies par le
   // scan), prix compris ; elle n'est jamais mise à jour automatiquement. Rangée par série (« 2023 Topps Chrome »).
@@ -248,16 +284,21 @@ export function CollectionProvider({ children }) {
     const items = Object.values(stateRef.current.items).filter((i) => i.tcg !== 'custom');
     if (!items.length) return;
     let done = 0;
+    const moves = [];
     setRefresh({ done, total: items.length });
     const queue = [...items];
     const worker = async () => {
       while (queue.length) {
         const it = queue.shift();
         try {
-          const info = await fetchCardInfo(it.tcg, it.cardId, it.setId, it.lang, it.finish);
+          const info = await fetchCardInfo(it.tcg, it.cardId, it.setId, it.lang, it.finish, it.base);
           // Langue sans version officielle (cartes affichées en anglais) : nom officiel anglais repris.
           const fallback = dataLang(getTcg(it.tcg), it.lang) !== it.lang ? { name: info.name, officialName: true } : {};
-          patchItem(it.key, { ...fallback, ...(it.grading ? { rawPrice: info.price } : { price: info.price, divergent: info.divergent }), priceAt: Date.now(), setCount: info.setCount ?? it.setCount, setName: it.setName || info.setName, rarity: it.rarity || info.rarity });
+          const patch = itemPatch(info, it);
+          const pricePatch = info.versionMissing ? {} : it.grading ? { rawPrice: info.price } : { price: info.price, divergent: info.divergent };
+          // La référence de la carte a changé (normale vendue après coup…) : l'exemplaire garde sa version d'origine.
+          if (!it.finish && it.base && info.version && !info.versionMissing) moves.push({ item: it, setId: it.setId, cardId: it.cardId, finish: info.version });
+          patchItem(it.key, { ...fallback, ...pricePatch, ...(patch.base ? { base: patch.base } : {}), priceAt: Date.now(), setCount: info.setCount ?? it.setCount, setName: it.setName || info.setName, rarity: it.rarity || info.rarity });
         } catch {
           // carte momentanément indisponible : on garde l'ancien prix
         }
@@ -266,9 +307,10 @@ export function CollectionProvider({ children }) {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    applyMoves(moves);
     update((prev) => ({ ...prev, pricesUpdatedAt: Date.now() }));
     setRefresh(null);
-  }, [patchItem, update]);
+  }, [patchItem, update, applyMoves]);
 
   // Prix vieux de plus d'un jour : mise à jour automatique dès le démarrage de l'appli (une fois par jour),
   // avec les données publiées chaque matin — pas besoin d'ouvrir « Ma collection » ni de bouton.

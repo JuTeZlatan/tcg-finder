@@ -11,7 +11,7 @@ import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from '../lib/settings';
 import { useCollection } from '../lib/collection';
-import { checkWishlistPrices } from '../lib/wishlist';
+import { checkWishlistPrices, mergeWishResults } from '../lib/wishlist';
 import { checkAlerts, checkCollection, mergeAlertResults, migrateWishlistTargets } from '../lib/priceAlerts';
 import { setPriceTask } from '../lib/backgroundTasks';
 
@@ -44,10 +44,7 @@ export default function Watchers() {
     let cancelled = false;
     checkWishlistPrices(settingsRef.current.wishlist).then((next) => {
       if (cancelled || !next) return;
-      // Ne garde que les cartes encore dans la liste (elle a pu changer pendant la vérification).
-      const current = settingsRef.current.wishlist || {};
-      const merged = Object.fromEntries(Object.entries(current).map(([k, w]) => [k, next[k] ? { ...w, ...pickPrice(next[k]) } : w]));
-      update({ wishlist: merged }, { fromSync: true }); // simple mise à jour des prix : ne compte pas comme une modification
+      update({ wishlist: mergeWishResults(settingsRef.current.wishlist, next) }, { fromSync: true }); // simple mise à jour des prix : ne compte pas comme une modification
     });
     return () => {
       cancelled = true;
@@ -103,4 +100,3 @@ export default function Watchers() {
   return null;
 }
 
-const pickPrice = ({ price, priceAt }) => ({ price, priceAt });

@@ -12,6 +12,7 @@ import { copyLang } from '../api';
 import { useGameLang } from '../lib/cardLang';
 import { useCollection } from '../lib/collection';
 import { useSettings } from '../lib/settings';
+import { copiesOfVersion } from '../lib/masterSet';
 import { wishKey } from '../lib/wishlist';
 import { averagePrice, formatPrice, getUsdToEur } from '../lib/prices';
 import { EMPTY_FILTERS, FACETS, PRICE_BANDS, activeCount, applyFilters, facetValues, rarityRanks, totalOf } from '../lib/cardFilters';
@@ -49,12 +50,12 @@ export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra, se
   const columns = width > 700 ? 5 : 3;
   const tileWidth = (width - PADDING * 2 - GAP * (columns - 1)) / columns;
 
-  // Exemplaires possédés par carte (et par version en master set), dans la langue où l'on collectionne.
+  // Exemplaires possédés de chaque carte, dans la langue où l'on collectionne.
   const ownedIndex = useMemo(() => {
     const m = new Map();
     for (const i of items) {
       if (i.tcg !== tcg.id || i.lang !== own) continue;
-      for (const k of [i.cardId, `${i.cardId}|${i.finish || ''}`]) m.set(k, (m.get(k) || 0) + i.qty);
+      m.set(i.cardId, [...(m.get(i.cardId) || []), i]);
     }
     return m;
   }, [items, tcg.id, own]);
@@ -63,7 +64,7 @@ export default function CardGrid({ tcg, lang, load, deps, setId, headerExtra, se
     card: c,
     facets: c.facets,
     price: fx.data && c.prices?.length ? averagePrice(c.prices, fx.data, { finish: c.finish ?? null })?.value ?? null : null,
-    owned: ownedIndex.get('label' in c ? `${c.id}|${c.finish || ''}` : c.id) || 0,
+    owned: ('label' in c ? copiesOfVersion(c, ownedIndex.get(c.id) || []) : ownedIndex.get(c.id) || []).reduce((n, i) => n + i.qty, 0),
     wished: !!wishlist?.[wishKey(tcg.id, own, c.id)],
   })), [cards.data, fx.data, ownedIndex, wishlist, tcg.id, own]);
   const ranks = useMemo(() => rarityRanks(rows), [rows]);

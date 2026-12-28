@@ -14,7 +14,7 @@ import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { catalogFields, halfWidth, printRun, versionHints } from '../../../../lib/pcMatch';
 import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
-import { parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
+import { matchParallels, parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
@@ -53,6 +53,8 @@ async function keepPhoto(uri) {
 
 // Chaque scan ouvre une fiche neuve : si une fiche d'un scan précédent est restée ouverte (non validée), elle est
 // remplacée par celle des nouvelles photos (clé du scan → fiche entièrement recréée).
+const numberOf = (p) => catalogFields(p).number || '';
+
 export default function CustomCardScreen() {
   const { scan } = useLocalSearchParams();
   return <CustomCardForm key={scan || 'fiche'} />;
@@ -107,6 +109,7 @@ function CustomCardForm() {
   // Scan Topps (séparé du scanner des jeux) : photo de la carte, texte lu dessus et, si le relais « à la Google Lens »
   // est configuré (réservé à Topps, payant à l'usage), recherche de la photo sur le web. Les champs encore vides sont
   // remplis (ce qui est déjà saisi est gardé). « Reconnaître la carte » refait la recherche sur la photo choisie.
+  const [unread, setUnread] = useState(false); // nom illisible sur la photo
   const [lens, setLens] = useState(null); // null | 'busy' | 'done' | 'none'
   // Au plus vite : le texte déjà lu par le scanner n'est pas relu ; la recherche au catalogue part tout de suite
   // avec ce texte, en même temps que la recherche de la photo sur le web ; elle n'est refaite que si le web apporte
@@ -137,10 +140,11 @@ function CustomCardForm() {
       for (const k of ['rookie', 'auto', 'relic']) next[k] = f[k] || found[k];
       return next;
     };
-    const first = fill(form, parseToppsWeb(null, ocrText, params.back || ''));
-    const ocrNames = parseToppsWeb(null, ocrText, params.back || '').names || [];
+    const read = parseToppsWeb(null, ocrText, params.back || '');
+    const first = fill(form, read);
+    const ocrNames = read.names || [];
     step(15, t('Recherche de la photo sur le web…'));
-    const early = priceEnabled && (first.name?.trim() || ocrNames.length) && !form.pc ? searchPrice(first, ocrNames) : null;
+    const early = priceEnabled && (first.name?.trim() || ocrNames.length || numKeyOf(first.number)) && !form.pc ? searchPrice(first, ocrNames, read.nameSure) : null;
     const web = await webAsk;
     webTitles.current = web ? [...web.bestGuess, ...web.titles] : [];
     const found = parseToppsWeb(web, ocrText, params.back || '');
@@ -150,13 +154,20 @@ function CustomCardForm() {
     setLens(any ? 'done' : 'none');
     step(40, t('Vérification au catalogue des cotes…'));
     const next = fill(first, found);
-    if (!priceEnabled || !next.name?.trim() || form.pc) return;
-    const ranking = early ? await early : null;
+    if (!priceEnabled || !(next.name?.trim() || numKeyOf(next.number)) || form.pc) return;
+    let ranking = early ? await early : null;
     const changed = next.name !== first.name || next.number !== first.number;
-    if (!early || (!ranking?.card && changed)) await searchPrice(next, found.names || []);
+    if (!early || (!ranking?.card && changed)) ranking = await searchPrice(next, found.names || [], found.nameSure);
     // Carte déjà identifiée avant la réponse du web, version pas encore choisie : les pages trouvées qui citent le
     // même tirage (« Orange /25 ») désignent peut-être la version.
     else if (ranking?.card && !ranking.auto && !formRef.current.pc) showVersions(ranking.card, { parallel: formRef.current.parallel || next.parallel, serial: formRef.current.serial || next.serial }, null);
+    // Nom lu sur une seule face et inconnu du catalogue (« e noman ») : texte mal lu, jamais laissé sur la fiche comme
+    // s'il était juste — les cartes de ce numéro sont proposées, sinon le nom est à écrire.
+    if (ranking && !ranking.named && !found.nameSure && !form.name.trim() && !params.name) {
+      const wrong = new Set([first.name, next.name, ...(found.names || [])]);
+      setForm((f) => (wrong.has(f.name) ? { ...f, name: '' } : f));
+      setUnread(true);
+    }
   };
   // Cote PriceCharting (option payante, par le relais) : les cartes trouvées pour la fiche sont proposées, chacune à
   // part (parallèles, numérotées, recrues… jamais confondues) ; la carte choisie est gardée avec ses cotes, et une
@@ -177,7 +188,11 @@ function CustomCardForm() {
   // à ce nombre (02/25 → les /25) ; une seule → choisie d'office ; plusieurs → seules elles sont montrées d'abord.
   const showVersions = async (versions, f, base) => {
     const found = printRun(f.serial) ? await printRunSet({ set: versions[0].set, sport: f.sport }, versions.map((p) => p.name.match(/\[(.*?)\]/)?.[1] || '').filter(Boolean)).catch(() => null) : null;
+    const nameOf = (p) => p.name.match(/\[(.*?)\]/)?.[1] || '';
+    // Parallèles tirés à ce nombre que le catalogue des cotes n'a pas : proposés aussi (sans cote).
+    const { others, boxOf } = found ? matchParallels(found, printRun(f.serial), numberOf(versions[0]), versions.map(nameOf)) : { others: [], boxOf: () => '' };
     const hint = versionHints(versions, {
+      others: others.length,
       ...pickFields(f),
       titles: webTitles.current,
       remembered: rememberedVersion(versions[0].set, f.serial),
@@ -188,7 +203,7 @@ function CustomCardForm() {
       return;
     }
     const likely = hint.likely && hint.likely.length < versions.length ? hint.likely.length : 0;
-    const extra = { likely, runSource: likely ? found.u : null, allVersions: false };
+    const extra = { likely, runSource: likely ? found.u : null, allVersions: false, others: likely ? others : [], boxes: likely ? Object.fromEntries(versions.map((p) => [p.id, boxOf(nameOf(p))])) : {} };
     if (base) setPcState({ ...base, card: hint.ordered, ...extra });
     else setPcState((st) => (st?.card && !st.all ? { ...st, card: hint.ordered, ...extra } : st));
   };
@@ -233,7 +248,7 @@ function CustomCardForm() {
   // names : autres noms possibles lus sur la carte (scan) — chacun est vérifié au catalogue avec l'année, la
   // catégorie et le numéro ; le premier qui concorde est gardé (une ligne mal lue n'est jamais retenue).
   // Au plus vite : recherches une à une, de la plus précise à la plus large, arrêt dès que la carte est identifiée.
-  const searchPrice = async (f0 = form, names = []) => {
+  const searchPrice = async (f0 = form, names = [], nameSure = false) => {
     setPcState('busy');
     setCheck('busy');
     let f = f0;
@@ -244,6 +259,7 @@ function CustomCardForm() {
         form: f0,
         names,
         text: [params.text || '', params.back || ''].join('\n'),
+        nameSure,
         lookup: (q, sites) => {
           step(0);
           return lookupPrice(q, null, sites);
@@ -545,13 +561,13 @@ function CustomCardForm() {
           <View style={styles.pcBox}>
             <View style={styles.pcHead}>
               <Text style={styles.pcTitle}>{t('Cote PriceCharting')}</Text>
-              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc, form.pc.auto, true) : searchPrice())} disabled={pcState === 'busy' || !form.name.trim()}>
+              <Pressable style={styles.pcBtn} onPress={() => (form.pc ? choosePc(form.pc, form.pc.auto, true) : searchPrice())} disabled={pcState === 'busy' || !(form.name.trim() || numKeyOf(form.number))}>
                 {pcState === 'busy' ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="trending-up" size={16} color={colors.accent} />}
                 <Text style={styles.photoBtnText}>{form.pc ? t('Actualiser') : t('Chercher la cote')}</Text>
               </Pressable>
             </View>
             {pcState === 'busy' ? <Text style={styles.hint}>{t('Recherche de la carte dans le catalogue des cotes : série, année, numéro puis versions…')}</Text> : null}
-            {!form.name.trim() ? <Text style={styles.hint}>{t('Renseigne au moins le nom de la carte pour chercher sa cote.')}</Text> : null}
+            {unread && !form.name.trim() ? <Text style={styles.hint}>{t('Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.')}</Text> : !form.name.trim() && !numKeyOf(form.number) ? <Text style={styles.hint}>{t('Renseigne au moins le nom de la carte pour chercher sa cote.')}</Text> : null}
             {pcState === 'none' ? <Text style={styles.hint}>{t('Aucune carte trouvée sur PriceCharting : vérifie l’année, la série et le numéro.')}</Text> : null}
             {pcState === 'error' ? <Text style={styles.hint}>{t('Cote indisponible pour le moment (réseau ou service).')}</Text> : null}
             {pcState?.ranked ? (
@@ -599,8 +615,26 @@ function CustomCardForm() {
                         <View style={{ flex: 1 }}>
                           <Text style={styles.pcName}>{p.name.match(/\[(.*?)\]/)?.[1] || t('Base (sans parallèle)')}</Text>
                           {p.set !== pcState.card[0].set ? <Text style={styles.hint}>{p.set}</Text> : null}
+                          {pcState.boxes?.[p.id] ? <Text style={styles.hint}>{t('Boîtes {0} uniquement', { 0: pcState.boxes[p.id] })}</Text> : null}
                         </View>
                         {p.prices.ungraded != null ? <Text style={styles.pcValue}>{formatPrice(p.prices.ungraded, 'USD')}</Text> : <Ionicons name="chevron-forward" size={16} color={colors.muted} />}
+                      </Pressable>
+                    ))}
+                    {(pcState.others || []).map((o) => (
+                      <Pressable
+                        key={o.name}
+                        style={styles.pcItem}
+                        onPress={() => {
+                          rememberVersion(pcState.card[0].set, form.serial, o.name);
+                          set('parallel')(o.name);
+                          setPcState(null);
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pcName}>{o.name}</Text>
+                          {o.box ? <Text style={styles.hint}>{t('Boîtes {0} uniquement', { 0: o.box })}</Text> : null}
+                        </View>
+                        <Text style={styles.hint}>{t('Pas encore cotée')}</Text>
                       </Pressable>
                     ))}
                     {pcState.likely && !pcState.allVersions ? (

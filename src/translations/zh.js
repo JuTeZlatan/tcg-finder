@@ -735,4 +735,8 @@ export default {
   "TCGplayer seul": "仅 TCGplayer",
   "Promos ({0})": "特典卡（{0}）",
   "Promos de cette extension, numérotées dans leur propre série ({0}) : chacune y reste une carte à part.": "本扩展包的特典卡，编号在其所属系列中（{0}）：每张仍是该系列中的独立卡牌。",
+  'Aucun site ne vend cette version aujourd’hui : dernier prix connu.': '目前没有网站出售此版本：显示最近一次已知价格。',
+  'Boîtes {0} uniquement': '仅限 {0} 盒装',
+  'Pas encore cotée': '暂无价格',
+  'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': '照片中的名称无法识别：请在下方选择你的卡牌，或输入名称。',
 };

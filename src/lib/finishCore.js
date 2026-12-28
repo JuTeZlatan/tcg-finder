@@ -63,6 +63,46 @@ export function finishesOf(prices) {
 const DEFAULTS = ['normal', 'unlimited', 'unlimitedHolo'];
 export const defaultFinish = (finishes) => DEFAULTS.find((f) => finishes.includes(f)) || finishes[0];
 
+// Nom de la version de référence du jour (celle d'un exemplaire enregistré sans version), quand les sites la nomment.
+export function baseFinish(prices) {
+  const finishes = finishesOf(prices);
+  if (finishes.length > 1) return defaultFinish(finishes);
+  const main = mainSources(prices).filter((p) => (p.items || []).some(isPhysical));
+  const names = new Set(main.flatMap((p) => [...finishesOfSource(p)]));
+  return main.length && main.every(named) && names.size === 1 ? [...names][0] : null;
+}
+
+// Version d'un exemplaire possédé (`finish`, sinon `base` : version de référence au moment de l'ajout), telle que les
+// sites la vendent aujourd'hui. Les versions changent : cote absente un jour, produit devenu une carte à part, version
+// normale vendue après coup… Un exemplaire ne doit jamais prendre pour autant la version (ni le prix) d'un autre.
+// → { finish : clé enregistrée aujourd'hui (null = référence), missing : plus aucune cote pour cette version }.
+const FOILS = ['foil', 'holofoil', 'cold foil'];
+export function currentFinish(prices, finish, base = null) {
+  const wanted = finish || base || null;
+  if (!wanted) return { finish: null, missing: false };
+  const main = mainSources(prices).filter((p) => (p.items || []).some(isPhysical));
+  const finishes = finishesOf(prices);
+  if (!main.length && !finishes.length) return { finish: finish || null, missing: true };
+  const several = finishes.length > 1;
+  const list = several ? finishes : [...new Set(main.flatMap((p) => [...finishesOfSource(p)]))];
+  const only = (l) => (l.length === 1 ? l[0] : null);
+  const hit = list.includes(wanted) ? wanted
+    : /^v\d+/.test(wanted) ? list.find((f) => f.split('-')[0] === wanted.split('-')[0]) // tirage ajouté ou retiré du même produit
+      : FOILS.includes(wanted) ? only(list.filter((f) => FOILS.includes(f))) : null;
+  if (hit) return { finish: several && hit !== defaultFinish(finishes) ? hit : null, missing: false };
+  // Sites qui ne nomment pas la version : c'est la carte elle-même.
+  if (!finish && !several && !main.some(named)) return { finish: null, missing: false };
+  return { finish: wanted, missing: true };
+}
+
+// Exemplaires d'une même carte (`items`) → [{ item, finish, missing }]. Référence jamais notée (cartes ajoutées avant),
+// et sa version cotée est aussi possédée à part : l'exemplaire sans version est l'autre, la normale.
+export function ownedVersions(prices, items) {
+  const rows = items.map((item) => ({ item, ...currentFinish(prices, item.finish, item.base) }));
+  const explicit = rows.some((r) => r.item.finish && r.item.finish !== 'normal' && r.finish === null);
+  return explicit ? rows.map((r) => (!r.item.finish && r.finish === null ? { ...r, finish: 'normal', missing: true } : r)) : rows;
+}
+
 // Version à enregistrer : rien pour la version de référence (identique aux cartes déjà en collection).
 export const storedFinish = (prices, finish) => {
   const finishes = finishesOf(prices);
@@ -83,8 +123,8 @@ export function isThinPrice(prices, finish) {
     for (const p of mainSources(prices)) {
       for (const i of itemsOf(p, f)) {
         if (!SALES.has(i.label)) continue;
-        weight += i.label === 'market' || i.label === 'price' ? 2 : 1;
-        values.push(i.currency === 'USD' ? i.value * 0.9 : i.value);
+        if (i.value != null) weight += i.label === 'market' || i.label === 'price' ? 2 : 1;
+        if (i.value != null) values.push(i.currency === 'USD' ? i.value * 0.9 : i.value);
       }
     }
     return { weight, value: values.length ? median(values) : null };
@@ -101,7 +141,8 @@ const PREF = ['market', 'trend', 'avg', 'price', 'avg30', 'avg7', 'low', 'lowest
 export function pricesForFinish(prices, finish) {
   const finishes = finishesOf(prices);
   const main = mainSources(prices);
-  if (finishes.length < 2) return main;
+  // Version que plus aucun site ne vend : aucun prix, jamais celui d'une autre version.
+  if (finishes.length < 2) return finish && currentFinish(prices, finish).missing ? [] : main;
   const version = versionItems(prices).find((i) => i.variant === finish);
   if (version) {
     const block = prices.find((p) => p.versions);
@@ -124,8 +165,8 @@ export function pricesForFinish(prices, finish) {
       const items = itemsOf(p, finish);
       // Prix de marché s'il existe, sinon médiane des statistiques de ventes (une tendance isolée peut être aberrante),
       // sinon le premier prix disponible (ex. 1re édition sans vente récente : l'annonce la moins chère).
-      const market = items.find((i) => i.label === 'market' || i.label === 'price');
-      const sales = items.filter((i) => SALES.has(i.label));
+      const market = items.find((i) => (i.label === 'market' || i.label === 'price') && i.value != null);
+      const sales = items.filter((i) => SALES.has(i.label) && i.value != null);
       const value = market?.value ?? (sales.length ? median(sales.map((i) => i.value)) : null);
       const pick = value != null ? { value, currency: (market || sales[0]).currency }
         : PREF.map((l) => items.find((i) => i.label === l)).find(Boolean) || items[0];

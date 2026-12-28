@@ -17,6 +17,7 @@
 import { useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from './settings';
+import { cardMoves } from './cardMoves';
 import { fetchCardInfo, loadCollection } from './collection';
 import { formatPrice, setDisplayCurrency, setPreferredSource } from './prices';
 import { notifyNow } from './notifications';
@@ -120,14 +121,18 @@ const cardKey = (a) => [a.tcg, a.lang, a.cardId, a.setId ?? '', a.finish ?? ''].
 // Vérifie les alertes ; renvoie les alertes mises à jour (null si rien à faire). `force` : sans attendre 6 h.
 // Une carte suivie par plusieurs alertes n'est chargée qu'une fois.
 export async function checkAlerts(alerts, { force = false } = {}) {
-  const due = Object.values(alerts || {}).filter((a) => !a.paused && (force || !a.priceAt || Date.now() - a.priceAt > CHECK_EVERY));
+  let due = Object.values(alerts || {}).filter((a) => !a.paused && (force || !a.priceAt || Date.now() - a.priceAt > CHECK_EVERY));
   if (!due.length) return null;
+  // Carte ou version dont l'identifiant a changé : l'alerte la suit.
+  const moved = new Map((await cardMoves(due)).map(({ item, ...to }) => [item.id, to]));
+  due = due.map((a) => (moved.has(a.id) ? { ...a, ...moved.get(a.id) } : a));
   const prices = new Map();
   for (const a of due) {
     const k = cardKey(a);
     if (prices.has(k)) continue;
     try {
-      prices.set(k, (await fetchCardInfo(a.tcg, a.cardId, a.setId, a.lang, a.finish)).price);
+      const info = await fetchCardInfo(a.tcg, a.cardId, a.setId, a.lang, a.finish);
+      prices.set(k, info.versionMissing ? undefined : info.price); // version plus cotée : pas de fausse alerte
     } catch {
       prices.set(k, undefined); // carte momentanément indisponible : nouvel essai à la prochaine vérification
     }
@@ -179,7 +184,7 @@ export function useAlerts() {
 
 // Ne réécrit que les alertes encore présentes (une alerte supprimée pendant la vérification ne revient pas) ;
 // les champs de réglage (seuil, pause) restent ceux de l'utilisateur.
-const RESULT_FIELDS = ['price', 'priceAt', 'triggered', 'notifiedPrice', 'notifiedAt', 'basePrice'];
+const RESULT_FIELDS = ['price', 'priceAt', 'triggered', 'notifiedPrice', 'notifiedAt', 'basePrice', 'setId', 'cardId', 'finish'];
 export function mergeAlertResults(current, checked) {
   return Object.fromEntries(Object.entries(current || {}).map(([id, a]) => {
     const c = checked?.[id];
@@ -292,7 +297,7 @@ export async function checkAlertsInBackground() {
     const fresh = new Map();
     for (const i of watched) {
       try {
-        const info = await fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish);
+        const info = await fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish, i.base);
         if (info.price != null) fresh.set(i.key, info.price);
       } catch {
         // carte momentanément indisponible

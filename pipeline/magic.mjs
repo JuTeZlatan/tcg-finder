@@ -1,7 +1,8 @@
 // Magic : planeswalkers (onglet « Planeswalkers » de l'appli) — Jace, Chandra, Liliana… d'après Scryfall.
 // Pour chacun : illustration de l'impression la plus récente (icône) et nombre d'impressions.
-// Sortie : pipeline/out/magic/planeswalkers.json = [[nom, illustration, nombre], …]
-import { getJSON, sleep, writeJSON } from './lib.mjs';
+// Sortie : pipeline/out/magic/planeswalkers.json = [[nom, illustration, nombre, autres cartes à son nom], …]
+import { planeswalkerNameQuery } from '../src/lib/characterLinks.js';
+import { getJSON, previousJSON, sleep, writeJSON } from './lib.mjs';
 
 const SCRYFALL = 'https://api.scryfall.com';
 
@@ -16,9 +17,22 @@ export async function build(outDir) {
     const first = res?.data?.[0];
     if (!first) continue;
     const art = first.image_uris?.art_crop ?? first.card_faces?.[0]?.image_uris?.art_crop;
-    out.push([type, art || null, res.total_cards]);
+    const others = await getJSON(`${SCRYFALL}/cards/search?q=${encodeURIComponent(`${planeswalkerNameQuery(type)} -(t:planeswalker t:"${type}") game:paper`)}&unique=prints`, { allowMissing: true }).catch(() => null);
+    await sleep(110);
+    out.push([type, art || null, res.total_cards, others?.total_cards || 0]);
   }
   out.sort((a, b) => a[0].localeCompare(b[0]));
   await writeJSON(`${outDir}/magic/planeswalkers.json`, out);
+  // Cartes fusionnées par Scryfall (ancien identifiant → nouveau) : suivies dans les collections (src/lib/cardMoves.js).
+  const moves = (await previousJSON('magic/moves.json')) || {};
+  let page = `${SCRYFALL}/migrations`;
+  while (page) {
+    const res = await getJSON(page, { allowMissing: true }).catch(() => null);
+    for (const m of res?.data || []) if (m.migration_strategy === 'merge' && m.new_scryfall_id) moves[m.old_scryfall_id] = [null, m.new_scryfall_id];
+    page = res?.has_more ? res.next_page : null;
+    await sleep(110);
+  }
+  await writeJSON(`${outDir}/magic/moves.json`, moves);
+  console.log(`  magic : ${Object.keys(moves).length} cartes fusionnées par Scryfall suivies`);
   console.log(`  magic : ${out.length} planeswalkers`);
 }

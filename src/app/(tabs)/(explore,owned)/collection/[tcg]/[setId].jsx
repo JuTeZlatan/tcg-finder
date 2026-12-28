@@ -12,7 +12,7 @@ import { LangBadge, ProgressBar } from '../../../../../components/collection';
 import { finishName } from '../../../../../lib/finishes';
 import { Loading } from '../../../../../components/Status';
 import { openItem } from '../../../../../lib/openItem';
-import { versionKey } from '../../../../../lib/masterSet';
+import { copiesOfVersion } from '../../../../../lib/masterSet';
 import { useSettings } from '../../../../../lib/settings';
 import { plural, t } from '../../../../../lib/i18n';
 import { compareNumber } from '../../../../../lib/compare';
@@ -28,6 +28,12 @@ const MODES = [
   ['cards', 'Cartes'],
   ['master', 'Master set'],
 ];
+
+// Vignette d'un exemplaire possédé (nom, image et prix enregistrés avec lui).
+const ownedCard = (i) => ({
+  id: i.cardId, key: i.key, name: i.name, number: i.number, image: i.image, qty: i.qty, price: i.price,
+  lang: i.lang, finish: i.finish || i.base || null, label: i.finishName || (i.finish ? finishName(i.finish) : null),
+});
 
 export default function CollectionSetScreen() {
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
@@ -66,13 +72,13 @@ export default function CollectionSetScreen() {
   const distinct = ownedById.size;
   const cards = useMemo(() => {
     // Possédées : un exemplaire par langue et par version (une carte anglaise et la même en japonais sont distinctes).
-    const ownedCards = mine.map((i) => ({
-      id: i.cardId, key: i.key, name: i.name, number: i.number, image: i.image, qty: i.qty, price: i.price,
-      lang: i.lang, finish: i.finish, label: i.finishName || (i.finish ? finishName(i.finish) : null),
-    }));
+    const ownedCards = mine.map(ownedCard);
     if (filter === 'owned' || !fullList.length) return ownedCards.sort((a, b) => compareNumber(a.number, b.number));
     const all = fullList.map((c) => ({ ...c, qty: ownedById.get(c.id)?.qty || 0, price: ownedById.get(c.id)?.price }));
-    return filter === 'missing' ? all.filter((c) => !c.qty) : all;
+    if (filter === 'missing') return all.filter((c) => !c.qty);
+    // Carte possédée absente du catalogue du jour : toujours affichée, à la suite.
+    const listed = new Set(fullList.map((c) => c.id));
+    return [...all, ...ownedCards.filter((c) => !listed.has(c.id))];
   }, [filter, fullList, ownedById, mine]);
 
   // Master set : toutes les versions de l'extension, chacune possédée ou non.
@@ -80,19 +86,18 @@ export default function CollectionSetScreen() {
     () => (master ? tcg.getVersions(setId, lang).catch(() => []) : Promise.resolve(null)),
     [tcgId, setId, lang, master],
   );
-  const ownedByVersion = useMemo(() => {
-    const m = new Map();
-    for (const i of mine) {
-      const k = versionKey(i.cardId, i.finish);
-      const prev = m.get(k);
-      m.set(k, { qty: (prev?.qty || 0) + i.qty, price: i.price ?? prev?.price, item: prev?.item || i });
-    }
-    return m;
-  }, [mine]);
-  const versionList = useMemo(() => (versions.data || []).map((v) => {
-    const own = ownedByVersion.get(versionKey(v.id, v.finish));
-    return { ...v, key: own?.item.key, lang: own?.item.lang, qty: own?.qty || 0, price: own?.price };
-  }), [versions.data, ownedByVersion]);
+  const versionList = useMemo(() => {
+    if (!versions.data) return [];
+    const byCard = mine.reduce((m, i) => m.set(i.cardId, [...(m.get(i.cardId) || []), i]), new Map());
+    const placed = new Set();
+    const list = versions.data.map((v) => {
+      const own = copiesOfVersion(v, byCard.get(v.id) || []);
+      for (const i of own) placed.add(i.key);
+      return { ...v, key: own[0]?.key, lang: own[0]?.lang, qty: own.reduce((n, i) => n + i.qty, 0), price: own.find((i) => i.price != null)?.price };
+    });
+    // Exemplaire d'une version que plus aucun site ne vend : toujours affiché, à la suite.
+    return [...list, ...mine.filter((i) => !placed.has(i.key)).map(ownedCard)];
+  }, [versions.data, mine]);
   const masterOwned = versionList.filter((v) => v.qty).length;
   const shown = master
     ? (filter === 'owned' ? versionList.filter((v) => v.qty) : filter === 'missing' ? versionList.filter((v) => !v.qty) : versionList)

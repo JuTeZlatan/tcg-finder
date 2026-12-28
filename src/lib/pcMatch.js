@@ -59,6 +59,19 @@ export function nameInText(name, text) {
   return want.length > 0 && want.every((w) => have.has(w));
 }
 
+// Ressemblance de deux écritures (0 à 1), sans espaces ni ponctuation : lettres dans le même ordre.
+function closeness(a, b) {
+  const [x, y] = [a, b].map((s) => fold(s).replace(/[^a-z0-9]/g, ''));
+  if (x.length < 4 || y.length < 4) return 0;
+  let row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return 1 - row[y.length] / Math.max(x.length, y.length);
+}
+
 // Le numéro lu désigne-t-il une seule personne au catalogue (même année, catégorie et série) ? → son nom exact.
 // text (texte lu au scan) : plusieurs personnes portent ce numéro (« FS-9 » : Wendy chez Disney, Kid Venom chez
 // Marvel) → celle dont le nom est écrit sur la carte, si elle est seule dans ce cas.
@@ -66,21 +79,25 @@ export function numberOwner(products, form, text = '') {
   const wantNum = numKey(form.number);
   if (!wantNum) return '';
   const series = words(form.series).filter((w) => !SET_NOISE.has(w) && !/^(19|20)\d{2}$/.test(w) && w !== 'topps');
-  const owners = new Set();
-  const named = new Map();
-  let name = '';
+  const rows = [];
   for (const p of products) {
     if (!sameCardFamily(p, form)) continue;
     const x = parseProduct(p);
     if (numKey(x.number) !== wantNum) continue;
     if (series.length && !series.some((w) => x.setWords.includes(w))) continue;
-    owners.add(fold(x.player));
-    named.set(fold(x.player), x.player);
-    name = x.player;
+    rows.push(x);
   }
-  if (owners.size === 1) return name;
-  const written = [...named.values()].filter((n) => nameInText(n, text));
-  return written.length === 1 ? written[0] : '';
+  // Même année que la fiche d'abord (l'année d'à côté : saisons à cheval, seulement si rien d'autre).
+  const year = String(form.year || '').match(/(19|20)\d{2}/)?.[0] || '';
+  const exact = rows.filter((x) => year && x.year === year);
+  const named = new Map((exact.length ? exact : rows).map((x) => [fold(x.player), x.player]));
+  if (named.size === 1) return [...named.values()][0];
+  const all = [...named.values()];
+  const written = all.filter((n) => nameInText(n, text));
+  if (written.length) return written.length === 1 ? written[0] : '';
+  // Nom mal lu : celui dont une ligne du texte est nettement la plus proche (« SPIOER-MAN 2O99 » → Spider-Man 2099).
+  const near = all.map((n) => [n, Math.max(0, ...String(text).split('\n').map((l) => closeness(n, l)))]).sort((x, y) => y[1] - x[1]);
+  return near.length && near[0][1] >= 0.6 && near[0][1] - (near[1]?.[1] || 0) >= 0.2 ? near[0][0] : '';
 }
 // Numéro à lettres (FS-9, RC-12) : lu sans ambiguïté, contrairement à un nombre seul (souvent une autre donnée).
 export const codeNumber = (n) => /[a-z]/i.test(String(n || '')) && /\d/.test(String(n || ''));
@@ -255,8 +272,9 @@ export const halfWidth = (s) => String(s ?? '').replace(/[\uFF03\uFF0D\uFF0E\uFF
 export const printRun = (serial) => halfWidth(serial).match(/\/\s*0*(\d{1,4})\b/)?.[1] || '';
 // runsOf(nom de version) : tirages possibles de la version d'après la liste des parallèles de la série
 // (src/lib/printRunTable.js), null si elle n'y est pas. likely : versions tirées au nombre de la carte (02/25 → /25),
-// en tête de la liste ; une seule → choisie d'office.
-export function versionHints(versions, { parallel = '', serial = '', titles = [], remembered = '', runsOf = null } = {}) {
+// en tête de la liste ; une seule → choisie d'office, sauf si la série a d'autres parallèles à ce tirage que le
+// catalogue des cotes n'a pas (`others`) : la carte peut être l'un d'eux.
+export function versionHints(versions, { parallel = '', serial = '', titles = [], remembered = '', runsOf = null, others = 0 } = {}) {
   const key = (s) => words(s).join(' ');
   const nameOf = (p) => parseProduct(p).parallel;
   const named = (want) => (want ? versions.filter((p) => key(nameOf(p)) === key(want)) : []);
@@ -276,14 +294,18 @@ export function versionHints(versions, { parallel = '', serial = '', titles = []
   const likelySet = new Set(versions.filter((p) => runs.get(p)?.has(Number(run))));
   const likely = likelySet.size ? versions.filter((p) => likelySet.has(p)) : null;
   const fits = (p) => !likely || likelySet.has(p);
-  const read = named(parallel).filter(fits);
+  // Version lue sur la carte : même nom, sinon seule version (à ce tirage) à porter son mot propre (« X-FRACTOR » au dos →
+  // Green X-Fractor). « Refractor » seul est imprimé sur presque toutes : il ne départage rien.
+  const own = key(parallel).replace(/\brefractors?\b/g, '').trim();
+  const exact = named(parallel).filter(fits);
+  const read = exact.length || !own || !likely ? exact : likely.filter((p) => ` ${key(nameOf(p))} `.includes(` ${own} `));
   let pick = read.length === 1 ? read[0] : null;
   if (!pick) {
     const [first, second] = [...votes].sort((a, b) => b[1] - a[1]);
     const voted = first && first[1] >= 2 && (!second || first[1] > second[1]) ? named(first[0]).filter(fits) : [];
     if (voted.length === 1) pick = voted[0];
   }
-  if (!pick && likely?.length === 1) pick = likely[0];
+  if (!pick && likely?.length === 1 && !others) pick = likely[0];
   const rank = (p) => {
     const n = nameOf(p);
     if (pick && p === pick) return 1000;

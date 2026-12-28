@@ -119,7 +119,7 @@ function summary(c, setName, lang, maps) {
   };
 }
 
-// Archétypes collectés : [nom, id de la carte phare, nombre de cartes].
+// Archétypes collectés : [nom, id de la carte phare, nombre de cartes, autres cartes qui portent ce nom].
 const archetypeList = memo(async () => {
   try {
     return await loadData(`yugioh/archetypes.json`, () => loadBundledFile('yugioh-archetypes'));
@@ -287,15 +287,20 @@ const adapter = {
   // Onglet « Archétypes » : icône = illustration de la carte phare de l'archétype.
   charactersLabel: 'Archétypes',
   getCharacters: memo(async () =>
-    (await archetypeList()).map(([name, cardId, count]) => ({
-      id: name, name, count, image: `https://images.ygoprodeck.com/images/cards_cropped/${cardId}.jpg`,
+    (await archetypeList()).map(([name, cardId, count, others]) => ({
+      id: name, name, count: count + (others?.length || 0), image: `https://images.ygoprodeck.com/images/cards_cropped/${cardId}.jpg`,
     }))),
   // Chaque impression (code, rareté) des cartes de l'archétype, de la plus récente à la plus ancienne.
   getCharacterCards: memo(async (archetype, lang) => {
-    const [res, sets] = await Promise.all([
+    // Cartes que YGOPRODeck range dans un autre archétype mais qui portent aussi ce nom, par paquets (adresse trop longue sinon).
+    const others = (await archetypeList()).find(([name]) => name === archetype)?.[3] || [];
+    const packs = Array.from({ length: Math.ceil(others.length / 80) }, (_, i) => others.slice(i * 80, i * 80 + 80));
+    const [own, sets, ...more] = await Promise.all([
       queryCards(`archetype=${encodeURIComponent(archetype)}`, lang),
       adapter.getSets(lang),
+      ...packs.map((ids) => queryCards(`id=${ids.join(',')}`, lang)),
     ]);
+    const res = [own, ...more].flat();
     const dateOf = new Map(sets.map((s) => [s.name, s.date]));
     return res
       .flatMap((c) => {

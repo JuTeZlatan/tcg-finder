@@ -17,7 +17,7 @@ import PriceAlerts from '../../../../../components/PriceAlerts';
 import GradedSection from '../../../../../components/GradedSection';
 import CardViewer3D from '../../../../../components/CardViewer3D';
 import { useCollection } from '../../../../../lib/collection';
-import { defaultFinish, finishLabel, finishesOf, storedFinish } from '../../../../../lib/finishes';
+import { baseFinish, currentFinish, defaultFinish, finishLabel, finishName, finishesOf, ownedVersions } from '../../../../../lib/finishes';
 import { Ionicons } from '@expo/vector-icons';
 import { marketLinks } from '../../../../../lib/marketLinks';
 import { locale, t } from '../../../../../lib/i18n';
@@ -42,9 +42,13 @@ export default function CardScreen() {
   const set = sets.data?.find((s) => String(s.id) === String(setId || c?.setId));
   // Version choisie (foil, reverse…) : le prix moyen et l'ajout à la collection portent sur elle.
   const [finish, setFinish] = useState(finishParam || null);
-  const chosen = c ? storedFinish(c.prices, finish) : null;
   const { items } = useCollection();
-  const ownedFinishes = c ? items.filter((i) => i.tcg === tcg.id && i.cardId === cardId).map((i) => i.finish || defaultFinish(finishesOf(c.prices))) : [];
+  // Versions possédées de cette carte ; celles que plus aucun site ne vend restent proposées et affichées.
+  const owned = c ? ownedVersions(c.prices, items.filter((i) => i.tcg === tcg.id && i.cardId === cardId)) : [];
+  const orphans = [...new Map(owned.filter((o) => o.missing && o.finish).map((o) => [o.finish, { finish: o.finish, label: (!o.item.grading && o.item.finishName) || finishName(o.finish) }])).values()];
+  const asked = c ? currentFinish(c.prices, finish) : null;
+  const chosen = !asked ? null : !asked.missing || orphans.some((o) => o.finish === asked.finish) ? asked.finish : null;
+  const ownedFinishes = c ? owned.map((o) => o.finish || defaultFinish(finishesOf(c.prices)) || baseFinish(c.prices) || 'normal') : [];
   // Site(s) de prix choisi(s) dans le menu : prix moyen et blocs affichés en dépendent.
   const { priceSource } = useSettings().settings;
   const avg = c && fx.data ? averagePrice(c.prices, fx.data, { recent: isRecentSet(set?.date), finish: chosen, source: priceSource }) : null;
@@ -76,7 +80,7 @@ export default function CardScreen() {
                 <Text style={styles.name} numberOfLines={4}>{c.name}</Text>
                 {c.subtitle ? <Text style={styles.mutedLeft} numberOfLines={2}>{c.subtitle}</Text> : null}
                 <View style={styles.avgBox}>
-                  <Text style={styles.avgLabel} numberOfLines={2}>{priceTitle}{chosen ? ` · ${finishLabel(c.prices, chosen)}` : ''}</Text>
+                  <Text style={styles.avgLabel} numberOfLines={2}>{priceTitle}{chosen ? ` · ${orphans.find((o) => o.finish === chosen)?.label || finishLabel(c.prices, chosen)}` : ''}</Text>
                   {avg ? (
                     <>
                       <Text style={styles.avgValue} adjustsFontSizeToFit numberOfLines={1}>{formatPrice(avg.value, 'EUR')}</Text>
@@ -99,7 +103,7 @@ export default function CardScreen() {
               <Text style={styles.muted}>{t('Extension sortie il y a moins de 40 jours : les prix bougent encore beaucoup.')}</Text>
             ) : null}
 
-            <FinishPicker prices={c.prices} value={finish} onChange={setFinish} ownedFinishes={ownedFinishes} />
+            <FinishPicker prices={c.prices} value={chosen} onChange={setFinish} ownedFinishes={ownedFinishes} extra={orphans} />
 
             {/* Carte en grand, en 3D (inclinaison au doigt et au téléphone, reflet et effet holographique de la version). */}
             {zoom ? (

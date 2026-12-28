@@ -6,6 +6,6 @@ export function openItem(item) {
   if (item.tcg === 'custom') {
     router.push({ pathname: '/collection/custom', params: { key: item.key } });
   } else {
-    router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: item.tcg, cardId: item.cardId, setId: item.setId ?? '', finish: item.finish ?? '', lang: item.lang ?? '' } });
+    router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: item.tcg, cardId: item.cardId, setId: item.setId ?? '', finish: item.finish || item.base || '', lang: item.lang ?? '' } });
   }
 }

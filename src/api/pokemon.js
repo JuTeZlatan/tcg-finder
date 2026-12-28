@@ -1,6 +1,7 @@
 // Pokémon via TCGdex (https://tcgdex.dev) : données FR/EN et prix Cardmarket.
 // Les prix TCGplayer (que TCGdex ne fournit plus pour la plupart des extensions) viennent du script de collecte
 // (pipeline/pokemon.mjs), intégrés à l'appli ou publiés chaque jour.
+import { asianItemOf } from '../lib/characterLinks';
 import { cachedJSON, fetchWithTimeout, getJSON, memo, num, clean } from './http';
 import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
@@ -250,7 +251,8 @@ const CATEGORY_NAMES = {
 
 // Cartes d'une espèce que TCGdex n'a pas encore rattachées à leur n° de Pokédex (souvent la dernière extension) :
 // recherche par nom (« Raikou » trouve « Raikou-ex », « Raikou de … »), puis fiche complète pour s'assurer que c'est
-// bien un Pokémon sans n° (ou de ce n°) : « Mew » ne ramène pas « Mewtwo », une carte Dresseur n'entre pas.
+// bien un Pokémon sans n° (ou de ce n°) : « Mew » ne ramène pas « Mewtwo ». Une carte Dresseur n'entre que si elle est
+// au nom de l'espèce.
 async function withoutDexId(dexId, lang, already) {
   const row = (await speciesList()).find((r) => String(r[0]) === String(dexId));
   const name = row?.[SPECIES_LANG[lang] ?? 2] || row?.[2];
@@ -260,14 +262,24 @@ async function withoutDexId(dexId, lang, already) {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const whole = new RegExp(`(^|[^A-Za-zÀ-ÿ])${esc}($|[^A-Za-zà-ÿ])`, 'i');
   const candidates = list.filter((c) => !already.has(c.id) && whole.test(c.name || ''));
+  // Objets et Outils à son nom (« Lien Spirituel Dracaufeu », « Poupée Ronflex ») : reconnus au nom anglais de la carte.
+  const items = new Set();
+  if (lang !== 'ja' && lang !== 'zh' && row[2]) {
+    const inEnglish = new RegExp(`(^|[^A-Za-zÀ-ÿ])${row[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-zà-ÿ])`, 'i');
+    const trainers = await getJSON(`${base('en')}/cards?category=${CATEGORY_NAMES.trainer.en}&name=${encodeURIComponent(row[2])}`, { allowMissing: true }).catch(() => null);
+    for (const c of trainers || []) if (inEnglish.test(c.name || '')) items.add(c.id);
+    const listed = new Set(candidates.map((c) => c.id));
+    for (const id of items) if (!already.has(id) && !listed.has(id)) candidates.push({ id });
+  }
   const out = [];
   for (let i = 0; i < candidates.length; i += 8) {
     const full = await Promise.all(candidates.slice(i, i + 8).map((c) =>
       getJSON(`${base(lang, c.id)}/cards/${encodeURIComponent(c.id)}`, { allowMissing: true }).catch(() => null)));
     full.forEach((f, k) => {
-      if (!f || f.category === CATEGORY_NAMES.trainer[lang] || f.category === CATEGORY_NAMES.energy[lang]) return;
+      if (!f || f.category === CATEGORY_NAMES.energy[lang]) return;
+      if (f.category === CATEGORY_NAMES.trainer[lang] && !items.has(f.id) && !((lang === 'ja' || lang === 'zh') && asianItemOf(f.name, name, lang))) return;
       if (f.dexId?.length && !f.dexId.map(String).includes(String(dexId))) return;
-      out.push(candidates[i + k]);
+      out.push(candidates[i + k].name ? candidates[i + k] : { id: f.id, localId: f.localId, name: f.name, image: f.image });
     });
   }
   return out;
