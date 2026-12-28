@@ -301,11 +301,10 @@ export default function ScanScreen() {
     }
     openTopps(front, { uri, text });
   };
-  // Fiche ouverte avec le recto (photo de la fiche, cherchée sur le web) et le texte des deux faces.
+  // Fiche ouverte avec le recto (photo de la fiche, cherchée sur le web), le dos et le texte des deux faces.
   const openTopps = (front, back = null) => {
     setToppsFront(null);
-    if (back?.uri) discard(back.uri);
-    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: front.uri, text: front.text, back: back?.text || '', recognize: '1', from: 'scan', scan: String(Date.now()) } });
+    router.push({ pathname: '/(tabs)/(owned)/collection/custom', params: { photo: front.uri, text: front.text, back: back?.text || '', backPhoto: back?.uri || '', recognize: '1', from: 'scan', scan: String(Date.now()) } });
   };
 
   // Mode une carte : au toucher du déclencheur, photos successives jusqu'à un résultat sûr, puis résultat détaillé.

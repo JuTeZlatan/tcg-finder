@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTcg, dataLang } from '../api';
 import { averagePrice, getUsdToEur, loadRates } from './prices';
-import { refreshQuotes, savedQuote } from './pcRefresh';
+import { gradePatch, refreshQuotes, savedQuote } from './pcRefresh';
 import { lookupPrices, priceEnabled } from './webLens';
 import { baseFinish, currentFinish, finishesOf } from './finishCore';
 import { readStore, writeStore } from './fileStore';
@@ -272,6 +272,7 @@ export function CollectionProvider({ children }) {
           category: fields.category, series: fields.series, year: fields.year, notes: fields.notes,
           sport: fields.sport, team: fields.team, parallel: fields.parallel, serial: fields.serial,
           rookie: !!fields.rookie, auto: !!fields.auto, relic: !!fields.relic,
+          back: fields.back || null, // photo du dos
           // Cote PriceCharting choisie (carte trouvée, cotes en dollars, date, grade suivi)
           pc,
         },
@@ -282,6 +283,14 @@ export function CollectionProvider({ children }) {
       return { ...prev, items: { ...prev.items, [key]: item } };
     });
     return key;
+  }, [update]);
+
+  // Carte Hobby : cote (grade) choisie sur sa fiche, suivie ensuite chaque jour.
+  const setGrade = useCallback((key, grade) => {
+    update((prev) => {
+      const patch = prev.items[key] && gradePatch(prev.items[key], grade);
+      return patch ? { ...prev, items: { ...prev.items, [key]: { ...prev.items[key], ...patch } } } : prev;
+    });
   }, [update]);
 
   const remove = useCallback((key) => setQty(key, 0), [setQty]);
@@ -380,8 +389,8 @@ export function CollectionProvider({ children }) {
   // Carte Hobby sans catégorie ni série : « Sans série » (gardé tel quel) affiché dans la langue de l'appli.
   const items = useMemo(() => Object.values(state.items).map((i) => (i.tcg === 'custom' && i.setName === 'Sans série' ? { ...i, setName: t('Sans série') } : i)), [state.items]);
   const value = useMemo(
-    () => ({ loaded, items, state, history: state.history, pricesUpdatedAt: state.pricesUpdatedAt, refresh, add, setQty, setPurchase, setPrice, saveCustom, remove, refreshPrices, getState, applySync }),
-    [loaded, items, state, refresh, add, setQty, setPurchase, setPrice, saveCustom, remove, refreshPrices, getState, applySync],
+    () => ({ loaded, items, state, history: state.history, pricesUpdatedAt: state.pricesUpdatedAt, refresh, add, setQty, setPurchase, setPrice, saveCustom, setGrade, remove, refreshPrices, getState, applySync }),
+    [loaded, items, state, refresh, add, setQty, setPurchase, setPrice, saveCustom, setGrade, remove, refreshPrices, getState, applySync],
   );
   // stateRef n’est lu que dans les actions (add, refreshPrices), jamais pendant le rendu.
   // eslint-disable-next-line react-hooks/refs

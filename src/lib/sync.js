@@ -25,6 +25,8 @@ const RETRY_DELAY = 30000; // nouvel essai après un échec (réseau…)
 const SYNCED_SETTINGS = ['pseudo', 'avatar', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
 const PRICE_FIELDS = ['price', 'priceAt', 'divergent'];
 
+const BACK_WIDTH = 400; // dos d'une carte Hobby : plus petit que le recto (place partagée entre tous les comptes)
+
 const docId = (key) => encodeURIComponent(key);
 const isLocalFile = (uri) => typeof uri === 'string' && uri.startsWith('file:');
 const fileName = (uri) => uri.split('/').pop();
@@ -41,6 +43,10 @@ function payloadOf(item) {
     out.photo = fileName(item.image);
     delete out.image;
   }
+  if (isLocalFile(item.custom?.back)) {
+    out.photoBack = fileName(item.custom.back);
+    out.custom = { ...out.custom, back: null };
+  }
   return JSON.parse(JSON.stringify(out)); // Firestore refuse les `undefined`
 }
 
@@ -52,8 +58,8 @@ function profilePayload(settings) {
 }
 
 // Photo réduite (500 px de large, JPEG) : tient largement dans un document Firestore (1 Mo maximum).
-async function photoBase64(uri) {
-  const ref = await ImageManipulator.manipulate(uri).resize({ width: 500 }).renderAsync();
+async function photoBase64(uri, width = 500) {
+  const ref = await ImageManipulator.manipulate(uri).resize({ width }).renderAsync();
   const res = await ref.saveAsync({ compress: 0.6, format: SaveFormat.JPEG, base64: true });
   return res.base64;
 }
@@ -168,6 +174,7 @@ export function SyncProvider({ children }) {
         nextItems[id] = json;
       }
       if (isLocalFile(item.image)) writes.push(['photo', item.image]);
+      if (isLocalFile(item.custom?.back)) writes.push(['photo', item.custom.back, BACK_WIDTH]);
     }
     for (const [key, at] of Object.entries(s.deleted || {})) {
       const id = docId(key);
@@ -182,9 +189,9 @@ export function SyncProvider({ children }) {
 
     // Photos : envoyées une seule fois chacune (le nom du fichier change quand la photo change).
     const photos = writes.filter(([w, uri]) => w === 'photo' && !sent.current.photos.has(fileName(uri)));
-    for (const [, uri] of photos) {
+    for (const [, uri, width] of photos) {
       try {
-        const data = await photoBase64(uri);
+        const data = await photoBase64(uri, width);
         await setDoc(doc(db, 'users', uid, 'photos', docId(fileName(uri))), { data });
       } catch {
         // photo illisible : la carte est quand même sauvegardée
@@ -219,7 +226,7 @@ export function SyncProvider({ children }) {
   // avatar et photos (les préférences de l'appli restent : devise, son, langue…).
   const eraseLocal = useCallback(async () => {
     for (const item of Object.values(getState().items)) {
-      if (isLocalFile(item.image)) try { new File(item.image).delete(); } catch { /* déjà absente */ }
+      for (const uri of [item.image, item.custom?.back]) if (isLocalFile(uri)) try { new File(uri).delete(); } catch { /* déjà absente */ }
     }
     if (settingsRef.current.avatar?.type === 'photo') try { new File(settingsRef.current.avatar.uri).delete(); } catch { /* déjà absente */ }
     applySync(() => ({ items: {}, history: [], pricesUpdatedAt: null, deleted: {} }));
@@ -363,6 +370,7 @@ export function SyncProvider({ children }) {
       // Photos des cartes reçues : téléchargées avant d'afficher les cartes.
       for (const r of incoming) {
         if (r.photo) r.image = (await restorePhoto(uid, r.photo, 'cards').catch(() => null)) || null;
+        if (r.photoBack) r.custom = { ...r.custom, back: (await restorePhoto(uid, r.photoBack, 'cards').catch(() => null)) || null };
       }
       if (incoming.length) {
         applySync((prev) => {
@@ -373,7 +381,7 @@ export function SyncProvider({ children }) {
               delete items[r.key];
               deleted[r.key] = r.updatedAt;
             } else {
-              const { photo, ...rest } = r;
+              const { photo, photoBack, ...rest } = r;
               const old = items[r.key];
               // prix du catalogue gardés s'ils sont déjà connus, sinon recalculés plus bas
               items[r.key] = { ...rest, price: rest.price ?? old?.price ?? null, priceAt: old?.priceAt ?? null, ...(old?.quote ? { quote: old.quote } : {}) };

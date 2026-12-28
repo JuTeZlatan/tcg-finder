@@ -160,6 +160,11 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
       if (/rare art|secret|special|shinobi|full art/.test(`${r} ${v} ${tr}`)) return 'textured';
       if (/holo/.test(`${v} ${tr}`) || foilVersion) return 'foil';
       return 'none';
+    case 'custom':
+      // Cartes Hobby : finition du parallèle (« Gold Refractor », « X-Fractor », « Purple Shimmer »…).
+      if (/gold|superfractor/.test(tr)) return 'gold';
+      if (/fractor|prizm|shimmer|wave|foil|holo|sapphire|lava|mojo|speckle|etch|chrome|pulsar|rainbow|geometric|neon/.test(tr)) return 'foil';
+      return 'none';
     default:
       return foilVersion ? 'foil' : 'none';
   }
@@ -341,6 +346,11 @@ export default function CardViewer3D({ visible, onClose, image, tcgId, prices, r
               cachePolicy={typeof backSource === 'number' ? 'memory' : 'disk'}
               onError={() => setBackFailed(true)}
             />
+          ) : tcgId === 'custom' ? (
+            <View style={[StyleSheet.absoluteFill, styles.noBack]}>
+              <Ionicons name="camera-outline" size={34} color={colors.muted} />
+              <Text style={[styles.hint, { textAlign: 'center' }]}>{t('Dos de la carte non photographié')}</Text>
+            </View>
           ) : null}
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             {spot('glare', glare, -1.2, 1.1, 0, 0, 'glare-back')}
@@ -412,6 +422,7 @@ const styles = StyleSheet.create({
   // Deux faces dos à dos ; celle qui est tournée vers l'écran est choisie d'après l'orientation (showBack).
   side: { position: 'absolute', left: 0, top: 0 },
   fill: { width: '100%', height: '100%' },
+  noBack: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24, backgroundColor: colors.surface },
   hint: { color: colors.muted, fontSize: 13 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, maxWidth: 560 },
   versionRow: { flexGrow: 0, alignSelf: 'stretch' },

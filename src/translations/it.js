@@ -741,4 +741,11 @@ export default {
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Nome illeggibile nella foto: scegli la tua carta qui sotto o scrivi il suo nome.',
   'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': 'Questo prezzo segue la quotazione ✓ e si aggiorna da solo una volta al giorno.',
   'Prix saisi à la main : il n’est jamais modifié automatiquement.': 'Prezzo inserito a mano: non viene mai modificato automaticamente.',
+  'Prix estimé': 'Prezzo stimato',
+  'Modifier la fiche': 'Modifica la scheda',
+  'Particularités': 'Particolarità',
+  'Dos de la carte non photographié': 'Retro della carta non fotografato',
+  'Cette carte n’est plus dans ta collection.': 'Questa carta non è più nella tua collezione.',
+  'Recto': 'Fronte',
+  'Verso': 'Retro',
 };

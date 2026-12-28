@@ -76,13 +76,21 @@ export function marketQuery(tcgId, card, lang) {
   return [searchName(card.name), numberOf(tcgId, card, lang)].filter(Boolean).join(' ');
 }
 
-export function marketLinks(tcgId, card, lang) {
-  const q = encodeURIComponent(marketQuery(tcgId, card, lang));
+const linksOf = (text) => {
+  const q = encodeURIComponent(text);
   return [
     { key: 'ebay', label: t('Annonces eBay'), icon: 'pricetag-outline', url: ebayUrl(q) },
     { key: 'ebay-sold', label: t('Ventes réussies eBay'), icon: 'checkmark-done-outline', url: ebayUrl(q, true) },
     { key: 'vinted', label: t('Annonces Vinted'), icon: 'storefront-outline', url: vintedUrl(q) },
   ];
+};
+export const marketLinks = (tcgId, card, lang) => linksOf(marketQuery(tcgId, card, lang));
+
+// Carte Hobby (Topps…) : année, série, nom, parallèle, tirage (« /99 ») et numéro.
+export function hobbyLinks(item) {
+  const c = item.custom || {};
+  const run = String(c.serial || '').split('/')[1]?.trim();
+  return linksOf([c.year, c.series, item.name, c.parallel, run && `/${run}`, item.number && `#${item.number}`].filter(Boolean).join(' '));
 }
 
 // Exemplaire gradé (« PSA 9 », « PCA 8.5 ») : ventes réussies eBay et annonces Vinted pour estimer sa cote

@@ -128,6 +128,8 @@ export default function AlertsScreen() {
           </View>
         ) : list.map((a) => {
           const distance = distanceOf(a);
+          // Carte Hobby : sa photo est celle de la collection (sur ce téléphone).
+          const image = a.image || items.find((i) => i.tcg === a.tcg && i.cardId === a.cardId)?.image;
           return (
             <Pressable
               key={a.id}
@@ -135,8 +137,8 @@ export default function AlertsScreen() {
               onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: a.tcg, cardId: a.cardId, setId: a.setId || '', lang: a.lang, finish: a.finish || '' } })}
             >
               <View style={styles.thumb}>
-                {a.image ? <CardImage source={a.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
-                <LangBadge lang={a.lang} />
+                {image ? <CardImage source={image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}
+                {a.tcg !== 'custom' ? <LangBadge lang={a.lang} /> : null}
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.name} numberOfLines={2}>{a.name}</Text>

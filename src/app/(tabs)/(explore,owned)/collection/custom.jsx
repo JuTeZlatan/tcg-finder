@@ -14,12 +14,11 @@ import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { catalogFields, halfWidth, printRun, versionHints } from '../../../../lib/pcMatch';
 import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
-import { livePc, PC_GRADES } from '../../../../lib/pcRefresh';
+import { livePc, PC_GRADES, pcUrl } from '../../../../lib/pcRefresh';
 import { matchParallels, parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
 import { canUse } from '../../../../lib/premium';
-import { ebayUrl, vintedUrl } from '../../../../lib/marketLinks';
 import { readCard } from '../../../../lib/scanImage';
 
 // Cote PriceCharting : réservée aux cartes Topps (et plus tard aux abonnés).
@@ -32,22 +31,12 @@ const toNumber = (s) => {
 };
 const toText = (v) => (v == null ? '' : String(fromStoredEur(v)).replace('.', ','));
 
-// Recherches eBay (annonces, ventes réussies) et Vinted pour estimer le prix.
-const marketSearches = (text) => {
-  const q = encodeURIComponent(text);
-  return [
-    { label: t('Ventes réussies eBay'), url: ebayUrl(q, true) },
-    { label: t('Annonces eBay'), url: ebayUrl(q) },
-    { label: t('Annonces Vinted'), url: vintedUrl(q) },
-  ];
-};
-
 // La photo est copiée dans l'espace de l'appli (le cache peut être vidé par le système).
-async function keepPhoto(uri) {
+async function keepPhoto(uri, suffix = '') {
   if (!uri || uri.includes('/cards/')) return uri;
   const dir = new Directory(Paths.document, 'cards');
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-  const dest = new File(dir, `card-${Date.now()}.jpg`);
+  const dest = new File(dir, `card-${Date.now()}${suffix}.jpg`);
   await new File(uri).copy(dest, { overwrite: true });
   return dest.uri;
 }
@@ -96,6 +85,7 @@ function CustomCardForm() {
     purchase: toText(existing?.purchase),
     notes: c.notes ?? '',
     image: existing?.image ?? params.photo ?? null,
+    back: c.back ?? (params.backPhoto || null),
     pc: livePc(existing),
   });
   // Clavier chinois ou japonais : chiffres et signes en pleine largeur (« 3／25 », « FS－9 », « ２０２６ ») ramenés aux
@@ -381,6 +371,8 @@ function CustomCardForm() {
     recognize({ uri: params.photo }, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Face montrée dans le cadre, et remplacée par la photo prise ou choisie.
+  const [side, setSide] = useState('image'); // 'image' (recto) | 'back' (verso)
   const pickPhoto = async (camera) => {
     if (camera) {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -389,7 +381,7 @@ function CustomCardForm() {
     const res = camera
       ? await ImagePicker.launchCameraAsync({ quality: 0.8, allowsEditing: true, aspect: [63, 88] })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.8, allowsEditing: true, aspect: [63, 88] });
-    if (!res.canceled) set('image')(res.assets[0].uri);
+    if (!res.canceled) set(side)(res.assets[0].uri);
   };
 
   const save = async () => {
@@ -398,6 +390,7 @@ function CustomCardForm() {
       return;
     }
     const image = await keepPhoto(form.image).catch(() => form.image);
+    const back = await keepPhoto(form.back, '-back').catch(() => form.back);
     saveCustom({
       name: form.name.trim(),
       category: form.category,
@@ -417,6 +410,7 @@ function CustomCardForm() {
       notes: form.notes.trim(),
       pc: form.pc,
       image,
+      back,
     }, existing?.key);
     if (fromScan) leave(true); else router.back();
   };
@@ -429,7 +423,7 @@ function CustomCardForm() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: existing ? t('Carte Topps') : t('Ajouter une carte Topps') }} />
+      <Stack.Screen options={{ title: existing ? t('Modifier la fiche') : t('Ajouter une carte Topps') }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {!existing ? (
           <Pressable style={styles.save} onPress={scanCard} disabled={lens === 'busy'}>
@@ -438,8 +432,17 @@ function CustomCardForm() {
           </Pressable>
         ) : null}
         <View style={styles.photoRow}>
-          <View style={styles.photo}>
-            {form.image ? <Image source={form.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : <Ionicons name="image-outline" size={40} color={colors.muted} />}
+          <View style={{ gap: 6 }}>
+            <View style={styles.photo}>
+              {form[side] ? <Image source={form[side]} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : <Ionicons name="image-outline" size={40} color={colors.muted} />}
+            </View>
+            <View style={styles.sides}>
+              {[['image', t('Recto')], ['back', t('Verso')]].map(([k, label]) => (
+                <Pressable key={k} style={[styles.side, side === k && styles.chipOn]} onPress={() => setSide(k)} accessibilityRole="button" accessibilityState={{ selected: side === k }}>
+                  <Text style={[styles.sideText, side === k && styles.chipTextOn]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
           <View style={{ flex: 1, gap: 8 }}>
             <Pressable style={styles.photoBtn} onPress={() => pickPhoto(true)}>
@@ -696,7 +699,7 @@ function CustomCardForm() {
                 <Text style={styles.hint}>{form.pc.grade ? t('Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.') : t('Prix saisi à la main : il n’est jamais modifié automatiquement.')}</Text>
                 {/* Mention demandée par PriceCharting : source et lien vers la page de la carte (cartes de sport : site
                     jumeau SportsCardsPro, identifiants « s:… »). */}
-                <Pressable style={styles.pcCredit} onPress={() => Linking.openURL(String(form.pc.id).startsWith('s:') ? `https://www.sportscardspro.com/game/${String(form.pc.id).slice(2)}` : `https://www.pricecharting.com/game/${form.pc.id}`)}>
+                <Pressable style={styles.pcCredit} onPress={() => Linking.openURL(pcUrl(form.pc.id))}>
                   <Ionicons name="open-outline" size={14} color={colors.accent} />
                   <Text style={styles.pcCreditText}>{String(form.pc.id).startsWith('s:') ? t('Cotes : SportsCardsPro (PriceCharting)') : t('Cotes : PriceCharting')}</Text>
                 </Pressable>
@@ -728,16 +731,9 @@ function CustomCardForm() {
           <Text style={styles.saveText}>{existing ? t('Enregistrer') : t('Ajouter à ma collection')}</Text>
         </Pressable>
         {existing ? (
-          <>
-            {marketSearches([form.year, form.series, form.name, form.parallel, form.serial && `/${form.serial.split('/')[1]}`, form.number && `#${form.number}`].filter(Boolean).join(' ')).map((m) => (
-              <Pressable key={m.label} style={styles.secondary} onPress={() => Linking.openURL(m.url)}>
-                <Text style={styles.secondaryText}>{m.label} ↗</Text>
-              </Pressable>
-            ))}
-            <Pressable style={styles.delete} onPress={del}>
-              <Text style={styles.deleteText}>{t('Retirer de ma collection')}</Text>
-            </Pressable>
-          </>
+          <Pressable style={styles.delete} onPress={del}>
+            <Text style={styles.deleteText}>{t('Retirer de ma collection')}</Text>
+          </Pressable>
         ) : null}
       </ScrollView>
       {progress ? (
@@ -781,6 +777,9 @@ const styles = StyleSheet.create({
   page: { padding: 16, gap: 14 },
   photoRow: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   photo: { width: 110, aspectRatio: 63 / 88, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  sides: { flexDirection: 'row', gap: 6, width: 110 },
+  side: { flex: 1, alignItems: 'center', paddingVertical: 6, paddingHorizontal: 4, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  sideText: { color: colors.text, fontWeight: '600', fontSize: 12 },
   photoBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface, borderRadius: radius, padding: 12 },
   photoBtnText: { color: colors.text, fontWeight: '600' },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 17 },

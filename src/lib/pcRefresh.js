@@ -3,8 +3,8 @@
 // commune et les redemande lui-même ; un téléphone n'envoie qu'une demande groupée, sans attendre PriceCharting.
 //   item.custom.pc : la carte choisie { id, name, set, prices, at, auto, grade, eur } — grade suivi (« ungraded »,
 //     « psa10 »… ; nul : prix saisi à la main, jamais modifié) et prix à l'enregistrement. Copié dans le compte en ligne.
-//   item.quote : la cote du jour { id, grade, prices, at, past: [[jour, prix en euros]] } — reste sur le téléphone
-//     (sinon chaque carte serait renvoyée chaque jour dans le compte).
+//   item.quote : la cote du jour { id, grade, prices, at, past: [[jour, prix en euros]], kept } — reste sur le téléphone
+//     (sinon chaque carte serait renvoyée chaque jour dans le compte). kept : passé des grades suivis auparavant.
 // Sans React (testable dans Node) : src/lib/collection.js fournit la lecture et l'écriture des cartes.
 import { convert } from './prices';
 
@@ -12,6 +12,9 @@ const DAY = 24 * 3600 * 1000;
 const PAST = 60; // jours gardés, pour les variations de prix
 const CLOSE = 0.02; // écart dû au taux de change du jour de l'enregistrement
 export const PC_GRADES = [['ungraded', 'Sans grade'], ['grade7', 'Grade 7'], ['grade8', 'Grade 8'], ['grade9', 'Grade 9'], ['grade95', 'Grade 9.5'], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']];
+// Site de la cote : cartes de sport chez SportsCardsPro (site jumeau, identifiants « s:… »), les autres chez PriceCharting.
+export const pcSite = (id) => (String(id).startsWith('s:') ? 'SportsCardsPro' : 'PriceCharting');
+export const pcUrl = (id) => (String(id).startsWith('s:') ? `https://www.sportscardspro.com/game/${String(id).slice(2)}` : `https://www.pricecharting.com/game/${id}`);
 const toEur = (usd) => { const v = usd == null ? null : convert(usd, 'USD', 'EUR'); return v == null ? null : Math.round(v * 100) / 100; };
 const dayOf = (at) => new Date(at).toISOString().slice(0, 10);
 
@@ -41,20 +44,34 @@ export function livePc(item) {
   return { ...pc, grade: gradeOf(item), ...(q && q.at > (pc.at || 0) ? { prices: q.prices, at: q.at } : {}) };
 }
 
-// Cote ajoutée au passé de la carte (un prix par jour).
-function quoteWith(prev, { id, grade, prices, at, price }, start = []) {
-  const past = (prev ? prev.past : start).filter(([d]) => d !== dayOf(at));
-  if (price != null) past.push([dayOf(at), price]);
-  return { id: String(id), grade, prices, at, past: past.sort(([a], [b]) => a.localeCompare(b)).slice(-PAST) };
+// Prix ajouté à un passé (un prix par jour).
+function withDay(past, at, price) {
+  const out = past.filter(([d]) => d !== dayOf(at));
+  if (price != null) out.push([dayOf(at), price]);
+  return out.sort(([a], [b]) => a.localeCompare(b)).slice(-PAST);
+}
+function quoteWith(past, kept, { id, grade, prices, at, price }) {
+  const others = Object.entries(kept || {}).filter(([g]) => g !== grade).map(([g, p]) => [g, withDay(p, at, toEur(prices?.[g]))]);
+  return { id: String(id), grade, prices, at, past: withDay(past, at, price), ...(others.length ? { kept: Object.fromEntries(others) } : {}) };
 }
 
-// Carte enregistrée depuis sa fiche : `pc` complété du prix enregistré, passé gardé si c'est la même version et le même grade.
+// Carte enregistrée depuis sa fiche : `pc` complété du prix enregistré. Même version : le passé de chaque grade suivi est
+// gardé (changer de grade puis revenir ne vide pas la courbe) ; autre version : il repart de zéro.
 export function savedQuote(old, pc, price) {
   if (!pc) return { pc: null, quote: null };
   if (!pc.grade) return { pc: { ...pc, grade: null, eur: null }, quote: null };
   const prev = quoteOf(old);
-  const same = prev && prev.id === String(pc.id) && prev.grade === pc.grade ? prev : null;
-  return { pc: { ...pc, eur: price ?? null }, quote: quoteWith(same, { id: pc.id, grade: pc.grade, prices: pc.prices, at: pc.at || Date.now(), price }) };
+  const kept = prev && prev.id === String(pc.id) ? { ...prev.kept, [prev.grade]: prev.past } : {};
+  return { pc: { ...pc, eur: price ?? null }, quote: quoteWith(kept[pc.grade] || [], kept, { id: pc.id, grade: pc.grade, prices: pc.prices, at: pc.at || Date.now(), price }) };
+}
+
+// Cote touchée sur la fiche : elle devient le prix suivi. Champs à modifier, ou null (déjà suivie, ou sans prix).
+export function gradePatch(item, grade) {
+  const pc = livePc(item);
+  const price = toEur(pc?.prices?.[grade]);
+  if (price == null || grade === pc.grade) return null;
+  const saved = savedQuote(item, { ...pc, grade }, price);
+  return { price, custom: { ...item.custom, pc: saved.pc }, quote: saved.quote, updatedAt: Date.now() };
 }
 
 // Cartes dont la cote a plus d'un jour.
@@ -74,7 +91,7 @@ export function quotePatch(item, id, quote) {
   return {
     // Grade absent de la cote du jour (aucune vente récente) : l'ancien prix est gardé.
     ...(price != null ? { price } : {}),
-    quote: quoteWith(prev, { id, grade, prices: quote.prices, at: quote.at, price }, start),
+    quote: quoteWith(prev ? prev.past : start, prev?.kept, { id, grade, prices: quote.prices, at: quote.at, price }),
     // Cartes d'avant ce suivi : grade reconnu et prix enregistré notés une fois pour toutes.
     ...(pc.grade === undefined ? { custom: { ...item.custom, pc: { ...pc, grade, eur: item.price ?? null } } } : {}),
   };

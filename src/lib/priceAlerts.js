@@ -19,7 +19,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from './settings';
 import { cardMoves } from './cardMoves';
 import { fetchCardInfo, loadCollection } from './collection';
-import { formatPrice, setDisplayCurrency, setPreferredSource } from './prices';
+import { formatPrice, loadRates, setDisplayCurrency, setPreferredSource } from './prices';
+import { dueItems, quotePatch } from './pcRefresh';
+import { lookupPrices } from './webLens';
 import { notifyNow } from './notifications';
 import { getTcg } from '../api';
 import { locale, t } from './i18n';
@@ -118,6 +120,17 @@ async function send(message, data) {
 // ---------- Alertes par carte ----------
 const cardKey = (a) => [a.tcg, a.lang, a.cardId, a.setId ?? '', a.finish ?? ''].join('|');
 
+// Cartes Hobby (Topps…) : prix de la collection ; cotes de plus d'un jour redemandées en une fois au relais.
+async function hobbyPrices(alerts) {
+  const ids = new Set(alerts.filter((a) => a.tcg === 'custom').map((a) => a.cardId));
+  if (!ids.size) return new Map();
+  await loadRates();
+  const items = Object.values((await loadCollection().catch(() => null))?.items || {}).filter((i) => i.tcg === 'custom' && ids.has(i.cardId));
+  const late = [...new Set(dueItems(items).map((i) => String(i.custom.pc.id)))];
+  const quotes = (late.length && (await lookupPrices(late))) || {};
+  return new Map(items.map((i) => [i.cardId, quotePatch(i, i.custom?.pc?.id, quotes[String(i.custom?.pc?.id)])?.price ?? i.price]));
+}
+
 // Vérifie les alertes ; renvoie les alertes mises à jour (null si rien à faire). `force` : sans attendre 6 h.
 // Une carte suivie par plusieurs alertes n'est chargée qu'une fois.
 export async function checkAlerts(alerts, { force = false } = {}) {
@@ -127,9 +140,14 @@ export async function checkAlerts(alerts, { force = false } = {}) {
   const moved = new Map((await cardMoves(due)).map(({ item, ...to }) => [item.id, to]));
   due = due.map((a) => (moved.has(a.id) ? { ...a, ...moved.get(a.id) } : a));
   const prices = new Map();
+  const hobby = await hobbyPrices(due);
   for (const a of due) {
     const k = cardKey(a);
     if (prices.has(k)) continue;
+    if (a.tcg === 'custom') {
+      prices.set(k, hobby.get(a.cardId)); // carte retirée de la collection : pas de prix, pas d'alerte
+      continue;
+    }
     try {
       const info = await fetchCardInfo(a.tcg, a.cardId, a.setId, a.lang, a.finish);
       prices.set(k, info.versionMissing ? undefined : info.price); // version plus cotée : pas de fausse alerte

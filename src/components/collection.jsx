@@ -201,13 +201,90 @@ function LangChooser({ langs, value, onPick, onClose }) {
   );
 }
 
+// Cadre « Ma collection » d'une fiche (badges : version et langue de l'exemplaire).
+export function CollectionBox({ badges = null, children }) {
+  return (
+    <View style={styles.editor}>
+      <View style={styles.editorHead}>
+        <Ionicons name="albums" size={18} color={colors.accent} />
+        <Text style={styles.editorTitle}>{t('Ma collection')}</Text>
+        {badges}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+// Exemplaires possédés : quantité, valeur, prix d'achat, plus-value et date d'ajout (cartes des jeux et cartes Hobby).
+// `unit` : prix actuel à l'unité (€) ; `missing` : version que plus aucun site ne vend ; `onRemove` : dernier exemplaire
+// retiré (demande de confirmation), sinon retiré tout de suite.
+export function OwnedCopies({ item, unit, missing = false, onRemove }) {
+  const { setQty, setPurchase } = useCollection();
+  // Prix d'achat enregistré en euros, saisi et affiché dans la devise choisie.
+  const fmtPurchase = (v) => (v != null ? String(fromStoredEur(v)).replace('.', ',') : '');
+  const [purchase, setPurchaseText] = useState(fmtPurchase(item.purchase));
+  // Prix d'achat modifié ailleurs (autre écran) : on resynchronise le champ.
+  const [syncedPurchase, setSyncedPurchase] = useState(item.purchase);
+  if (item.purchase !== syncedPurchase) {
+    setSyncedPurchase(item.purchase);
+    setPurchaseText(fmtPurchase(item.purchase));
+  }
+  const savePurchase = () => {
+    const v = parseFloat(purchase.replace(',', '.'));
+    setPurchase(item.key, Number.isFinite(v) && v >= 0 ? toStoredEur(v) : null);
+  };
+  return (
+    <>
+      <View style={styles.qtyRow}>
+        <Text style={styles.editorLabel}>{t('Quantité')}</Text>
+        <View style={styles.stepper}>
+          <Pressable style={styles.stepBtn} onPress={() => (item.qty === 1 && onRemove ? onRemove() : setQty(item.key, item.qty - 1))} hitSlop={6}>
+            <Ionicons name={item.qty === 1 ? 'trash-outline' : 'remove'} size={18} color={colors.text} />
+          </Pressable>
+          <Text style={styles.qty}>{item.qty}</Text>
+          <Pressable style={styles.stepBtn} onPress={() => setQty(item.key, item.qty + 1)} hitSlop={6}>
+            <Ionicons name="add" size={18} color={colors.text} />
+          </Pressable>
+        </View>
+      </View>
+      <View style={styles.qtyRow}>
+        <Text style={styles.editorLabel}>{t('Valeur de mes exemplaires')}</Text>
+        <Text style={styles.editorValue}>{unit != null ? formatPrice(unit * item.qty, 'EUR') : '—'}</Text>
+      </View>
+      <View style={styles.qtyRow}>
+        <Text style={styles.editorLabel}>{t('Prix d’achat (par carte)')}</Text>
+        <View style={styles.purchaseBox}>
+          <TextInput
+            style={styles.purchaseInput}
+            value={purchase}
+            onChangeText={setPurchaseText}
+            onEndEditing={savePurchase}
+            onSubmitEditing={savePurchase}
+            keyboardType="decimal-pad"
+            placeholder="—"
+            placeholderTextColor={colors.muted}
+          />
+          <Text style={styles.editorLabel}>{CURRENCY_SYMBOLS[getDisplayCurrency()]}</Text>
+        </View>
+      </View>
+      {missing ? <Text style={styles.editorHint}>{t('Aucun site ne vend cette version aujourd’hui : dernier prix connu.')}</Text> : null}
+      {item.purchase != null && unit != null ? (
+        <Text style={[styles.gain, { color: unit >= item.purchase ? colors.success : colors.danger }]}>
+          {unit >= item.purchase ? t('Plus-value') : t('Moins-value')} : {formatPrice((unit - item.purchase) * item.qty, 'EUR')}
+        </Text>
+      ) : null}
+      <Text style={styles.editorHint}>{t('Ajoutée le {date}', { date: new Date(item.addedAt).toLocaleDateString(locale()) })}</Text>
+    </>
+  );
+}
+
 // Bloc « Ma collection » de la fiche d'une carte (`finish` : version choisie, null = version de référence).
 // À l'ajout, la version est demandée ; `onFinishChosen` reporte le choix sur la fiche.
 // `langs` / `onLangChange` : le badge de langue se touche pour choisir la langue de l'exemplaire.
 export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish = null, onFinishChosen, langs = [], onLangChange }) {
   const [pickLang, setPickLang] = useState(false);
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
-  const { items, add, setQty, setPurchase } = useCollection();
+  const { items, add } = useCollection();
   const { ask, chooser } = useFinishChoice();
   // Exemplaire de la version affichée, même enregistré quand les sites la nommaient autrement (voir currentFinish).
   const copies = ownedVersions(card.prices, items.filter((i) => i.tcg === tcgId && i.lang === lang && i.cardId === card.id && !i.grading))
@@ -215,32 +292,14 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
   const { item, missing } =
     copies.find((r) => r.item.key === itemKey(tcgId, lang, setId ?? card.setId ?? null, card.id, finish)) ||
     copies.find((r) => !setId || !r.item.setId || r.item.setId === setId) || copies[0] || {};
-  const key = item?.key ?? itemKey(tcgId, lang, setId ?? card.setId ?? null, card.id, finish);
   // Version plus cotée aujourd'hui : dernier prix connu de l'exemplaire.
   const unit = unitPrice ?? (missing ? item.price : null);
   const otherLangs = items.filter((i) => i.tcg === tcgId && i.cardId === card.id && i.lang !== lang);
-  // Prix d'achat enregistré en euros, saisi et affiché dans la devise choisie.
-  const fmtPurchase = (v) => (v != null ? String(fromStoredEur(v)).replace('.', ',') : '');
-  const [purchase, setPurchaseText] = useState(fmtPurchase(item?.purchase));
-  // Prix d'achat modifié ailleurs (autre écran) : on resynchronise le champ.
-  const [syncedPurchase, setSyncedPurchase] = useState(item?.purchase);
-  if (item?.purchase !== syncedPurchase) {
-    setSyncedPurchase(item?.purchase);
-    setPurchaseText(fmtPurchase(item?.purchase));
-  }
 
   const summary = { id: card.id, name: card.name, number: card.number, image: card.image, setName: card.setName, price: unitPrice, finish };
-  const savePurchase = () => {
-    const v = parseFloat(purchase.replace(',', '.'));
-    setPurchase(key, Number.isFinite(v) && v >= 0 ? toStoredEur(v) : null);
-  };
 
-  return (
-    <View style={styles.editor}>
-      {chooser}
-      <View style={styles.editorHead}>
-        <Ionicons name="albums" size={18} color={colors.accent} />
-        <Text style={styles.editorTitle}>{t('Ma collection')}</Text>
+  const badges = (
+      <>
         {finish ? <Text style={styles.langBadge} numberOfLines={1}>{(missing && item.finishName) || finishLabel(card.prices, finish)}</Text> : null}
         {onLangChange && langs.length > 1 ? (
           <Pressable
@@ -255,7 +314,11 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
         ) : (
           <Text style={styles.langBadge}>{lang.toUpperCase()}</Text>
         )}
-      </View>
+      </>
+  );
+  return (
+    <CollectionBox badges={badges}>
+      {chooser}
       {pickLang ? <LangChooser langs={langs} value={lang} onPick={onLangChange} onClose={() => setPickLang(false)} /> : null}
       {!item ? (
         <Pressable
@@ -269,54 +332,14 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
           <Text style={styles.addButtonText}>{t('Ajouter à ma collection')}</Text>
         </Pressable>
       ) : (
-        <>
-          <View style={styles.qtyRow}>
-            <Text style={styles.editorLabel}>{t('Quantité')}</Text>
-            <View style={styles.stepper}>
-              <Pressable style={styles.stepBtn} onPress={() => setQty(key, item.qty - 1)} hitSlop={6}>
-                <Ionicons name={item.qty === 1 ? 'trash-outline' : 'remove'} size={18} color={colors.text} />
-              </Pressable>
-              <Text style={styles.qty}>{item.qty}</Text>
-              <Pressable style={styles.stepBtn} onPress={() => setQty(key, item.qty + 1)} hitSlop={6}>
-                <Ionicons name="add" size={18} color={colors.text} />
-              </Pressable>
-            </View>
-          </View>
-          <View style={styles.qtyRow}>
-            <Text style={styles.editorLabel}>{t('Valeur de mes exemplaires')}</Text>
-            <Text style={styles.editorValue}>{unit != null ? formatPrice(unit * item.qty, 'EUR') : '—'}</Text>
-          </View>
-          <View style={styles.qtyRow}>
-            <Text style={styles.editorLabel}>{t('Prix d’achat (par carte)')}</Text>
-            <View style={styles.purchaseBox}>
-              <TextInput
-                style={styles.purchaseInput}
-                value={purchase}
-                onChangeText={setPurchaseText}
-                onEndEditing={savePurchase}
-                onSubmitEditing={savePurchase}
-                keyboardType="decimal-pad"
-                placeholder="—"
-                placeholderTextColor={colors.muted}
-              />
-              <Text style={styles.editorLabel}>{CURRENCY_SYMBOLS[getDisplayCurrency()]}</Text>
-            </View>
-          </View>
-          {missing ? <Text style={styles.editorHint}>{t('Aucun site ne vend cette version aujourd’hui : dernier prix connu.')}</Text> : null}
-          {item.purchase != null && unit != null ? (
-            <Text style={[styles.gain, { color: unit >= item.purchase ? colors.success : colors.danger }]}>
-              {unit >= item.purchase ? t('Plus-value') : t('Moins-value')} : {formatPrice((unit - item.purchase) * item.qty, 'EUR')}
-            </Text>
-          ) : null}
-          <Text style={styles.editorHint}>{t('Ajoutée le {date}', { date: new Date(item.addedAt).toLocaleDateString(locale()) })}</Text>
-        </>
+        <OwnedCopies key={item.key} item={item} unit={unit} missing={missing} />
       )}
       {otherLangs.length ? (
         <Text style={styles.editorHint}>
           {t('Tu as aussi : {list}.', { list: otherLangs.map((i) => `${i.qty} × ${i.lang.toUpperCase()}`).join(', ') })}
         </Text>
       ) : null}
-    </View>
+    </CollectionBox>
   );
 }
 

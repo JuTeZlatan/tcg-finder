@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { getTcg, dataLang, copyLang } from '../../../../../api';
 import { useAsync } from '../../../../../lib/useAsync';
@@ -8,7 +8,7 @@ import { CARD_LANGS, useGameLang } from '../../../../../lib/cardLang';
 import { averagePrice, formatPrice, getUsdToEur, isRecentSet, isShownSource, sourceKeys, sourceLabel as sitesLabel } from '../../../../../lib/prices';
 import { useSettings } from '../../../../../lib/settings';
 import { fieldLabel, fieldValue, priceLabel, sourceLabel } from '../../../../../lib/labels';
-import { colors, radius } from '../../../../../lib/theme';
+import { colors } from '../../../../../lib/theme';
 import { Loading, ErrorView } from '../../../../../components/Status';
 import { CollectionEditor, FinishPicker } from '../../../../../components/collection';
 import PriceHistory from '../../../../../components/PriceHistory';
@@ -16,13 +16,22 @@ import WishButton from '../../../../../components/WishButton';
 import PriceAlerts from '../../../../../components/PriceAlerts';
 import GradedSection from '../../../../../components/GradedSection';
 import CardViewer3D from '../../../../../components/CardViewer3D';
+import HobbyCard from '../../../../../components/HobbyCard';
+import { cardPage as styles } from '../../../../../components/cardPageStyles';
 import { useCollection } from '../../../../../lib/collection';
 import { baseFinish, currentFinish, defaultFinish, finishLabel, finishName, finishesOf, ownedVersions } from '../../../../../lib/finishes';
 import { Ionicons } from '@expo/vector-icons';
 import { marketLinks } from '../../../../../lib/marketLinks';
 import { locale, t } from '../../../../../lib/i18n';
 
+// Cartes Hobby (Topps…) : pas de catalogue, leur fiche vient de la collection — même adresse que les autres cartes
+// (collection, alertes, notifications).
 export default function CardScreen() {
+  const { tcg } = useLocalSearchParams();
+  return tcg === 'custom' ? <HobbyCard /> : <CatalogCard />;
+}
+
+function CatalogCard() {
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const { tcg: tcgId, cardId, setId, finish: finishParam, lang: langParam } = useLocalSearchParams();
   const tcg = getTcg(tcgId);
@@ -206,40 +215,3 @@ export default function CardScreen() {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 12, alignItems: 'stretch' },
-  hero: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
-  heroInfo: { flex: 1, gap: 6 },
-  image: { aspectRatio: 63 / 88, borderRadius: 8 },
-  zoomHint: { position: 'absolute', right: 6, bottom: 6, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 999, padding: 5 },
-  zoomPage: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  zoomImage: { width: '100%', height: '85%' },
-  name: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  avgSources: { color: colors.muted, fontSize: 12, textAlign: 'center' },
-  muted: { color: colors.muted, fontSize: 13, textAlign: 'center' },
-  avgBox: { backgroundColor: colors.surfaceAlt, borderRadius: radius, padding: 12, alignItems: 'center', gap: 2, borderWidth: 1, borderColor: colors.accent, marginTop: 4 },
-  avgLabel: { color: colors.muted, fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' },
-  avgValue: { color: colors.accent, fontSize: 28, fontWeight: '800' },
-  warning: { color: colors.accent, fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 18 },
-  section: { color: colors.text, fontSize: 18, fontWeight: '700', marginTop: 8 },
-  block: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 6 },
-  blockTitle: { color: colors.text, fontWeight: '700', fontSize: 15 },
-  priceRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  priceLabel: { color: colors.muted, flex: 1 },
-  priceValue: { color: colors.text, fontWeight: '700' },
-  detailRow: { flexDirection: 'row', gap: 12, paddingVertical: 2 },
-  versionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
-  versionImage: { width: 36, height: 50, borderRadius: 3 },
-  versionLabel: { color: colors.text, flex: 1, fontSize: 13 },
-  mutedLeft: { color: colors.muted, fontSize: 12, marginTop: 4 },
-  detailKey: { color: colors.muted, width: 130 },
-  detailValue: { color: colors.text, flex: 1 },
-  marketRow: { gap: 8 },
-  marketBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius, paddingVertical: 12, paddingHorizontal: 14 },
-  marketText: { color: colors.text, fontWeight: '600' },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: { borderColor: colors.border, borderWidth: 1, borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14 },
-  linkText: { color: colors.accent, fontWeight: '600' },
-  footer: { color: colors.muted, fontSize: 12, marginTop: 8, marginBottom: 24 },
-});

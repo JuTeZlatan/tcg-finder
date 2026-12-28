@@ -741,4 +741,11 @@ export default {
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Name not readable in the photo: choose your card below, or type its name.',
   'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': 'This price follows the value marked ✓ and updates by itself once a day.',
   'Prix saisi à la main : il n’est jamais modifié automatiquement.': 'Price entered by hand: it is never changed automatically.',
+  'Prix estimé': 'Estimated price',
+  'Modifier la fiche': 'Edit card details',
+  'Particularités': 'Features',
+  'Dos de la carte non photographié': 'No photo of the back of the card',
+  'Cette carte n’est plus dans ta collection.': 'This card is no longer in your collection.',
+  'Recto': 'Front',
+  'Verso': 'Back',
 };

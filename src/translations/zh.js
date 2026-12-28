@@ -741,4 +741,11 @@ export default {
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': '照片中的名称无法识别：请在下方选择你的卡牌，或输入名称。',
   'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': '此价格跟随标有 ✓ 的行情，每天自动更新一次。',
   'Prix saisi à la main : il n’est jamais modifié automatiquement.': '手动输入的价格：不会被自动修改。',
+  'Prix estimé': '估计价格',
+  'Modifier la fiche': '编辑卡牌资料',
+  'Particularités': '特点',
+  'Dos de la carte non photographié': '未拍摄卡牌背面',
+  'Cette carte n’est plus dans ta collection.': '这张卡牌已不在你的收藏中。',
+  'Recto': '正面',
+  'Verso': '背面',
 };
