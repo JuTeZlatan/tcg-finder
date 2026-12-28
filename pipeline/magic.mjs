@@ -9,17 +9,22 @@ const SCRYFALL = 'https://api.scryfall.com';
 export async function build(outDir) {
   console.log('Magic (planeswalkers)…');
   const types = (await getJSON(`${SCRYFALL}/catalog/planeswalker-types`)).data;
+  // Recherche Scryfall : 2 par seconde au plus, sinon l'accès est coupé 30 s. En panne : la ligne de la veille est gardée.
+  const search = async (q, extra = '') => {
+    await sleep(550);
+    return getJSON(`${SCRYFALL}/cards/search?q=${encodeURIComponent(q)}&unique=prints${extra}`).catch(() => undefined);
+  };
+  const before = new Map(((await previousJSON('magic/planeswalkers.json')) || []).map((row) => [row[0], row]));
   const out = [];
   for (const type of types) {
-    const q = encodeURIComponent(`t:planeswalker t:"${type}" game:paper`);
-    const res = await getJSON(`${SCRYFALL}/cards/search?q=${q}&unique=prints&order=released&dir=desc`, { allowMissing: true }).catch(() => null);
-    await sleep(110); // Scryfall demande environ 10 requêtes/s au plus
+    const res = await search(`t:planeswalker t:"${type}" game:paper`, '&order=released&dir=desc');
+    if (res === null) continue; // aucun planeswalker de ce type en carte papier
+    const others = await search(`${planeswalkerNameQuery(type)} -(t:planeswalker t:"${type}") game:paper`);
+    const old = before.get(type);
     const first = res?.data?.[0];
-    if (!first) continue;
-    const art = first.image_uris?.art_crop ?? first.card_faces?.[0]?.image_uris?.art_crop;
-    const others = await getJSON(`${SCRYFALL}/cards/search?q=${encodeURIComponent(`${planeswalkerNameQuery(type)} -(t:planeswalker t:"${type}") game:paper`)}&unique=prints`, { allowMissing: true }).catch(() => null);
-    await sleep(110);
-    out.push([type, art || null, res.total_cards, others?.total_cards || 0]);
+    if (!first && !old) continue;
+    const art = first ? first.image_uris?.art_crop ?? first.card_faces?.[0]?.image_uris?.art_crop ?? null : old[1];
+    out.push([type, art, res?.total_cards ?? old[2], others === undefined ? old?.[3] || 0 : others?.total_cards || 0]);
   }
   out.sort((a, b) => a[0].localeCompare(b[0]));
   await writeJSON(`${outDir}/magic/planeswalkers.json`, out);

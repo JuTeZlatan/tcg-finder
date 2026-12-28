@@ -64,12 +64,27 @@ export async function fetchWithTimeout(url, options = {}, timeout = TIMEOUT) {
   }
 }
 
+// Scryfall : 2 recherches par seconde au plus, sinon l'accès est coupé 30 s (https://scryfall.com/docs/api/rate-limits).
+// Chaque recherche attend son tour, quel que soit l'écran qui la demande.
+const PACED = /^https:\/\/api\.scryfall\.com\/cards\/(search|named|random|collection)/;
+let nextSlot = 0;
+async function myTurn(url) {
+  if (!PACED.test(url)) return;
+  const at = Math.max(Date.now(), nextSlot);
+  nextSlot = at + 520;
+  if (at > Date.now()) await sleep(at - Date.now());
+}
+
 async function download(url, allowMissing) {
+  await myTurn(url);
   let res = await fetchWithTimeout(url, { headers: HEADERS });
   // « Trop de requêtes » (429) ou panne passagère du serveur : deux nouveaux essais, après une courte attente.
   for (const wait of [800, 2000]) {
     if (res.status !== 429 && res.status < 500) break;
-    await sleep(wait);
+    // Durée demandée par le serveur (« Retry-After », en secondes), si elle est donnée.
+    const asked = res.status === 429 ? Math.min(30, Number(res.headers?.get?.('retry-after')) || 0) * 1000 : 0;
+    await sleep(Math.max(wait, asked));
+    await myTurn(url);
     res = await fetchWithTimeout(url, { headers: HEADERS });
   }
   if (allowMissing && (res.status === 404 || res.status === 400)) return null;

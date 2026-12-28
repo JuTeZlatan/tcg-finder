@@ -30,7 +30,8 @@ export async function attempts(url, retries, once) {
         downStreak.set(host, (downStreak.get(host) || 0) + 1);
         throw new Error(`${url} : ${e.message}`);
       }
-      await backoff(attempt);
+      // « Trop de requêtes » : la durée demandée par le serveur, si elle est plus longue.
+      await Promise.all([backoff(attempt), sleep(Math.min(60, e.retryAfter || 0) * 1000)]);
     }
   }
 }
@@ -38,7 +39,7 @@ export async function attempts(url, retries, once) {
 async function fetchOnce(url, accept) {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept } });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { retryAfter: Number(res.headers.get('retry-after')) || 0 });
   return res;
 }
 

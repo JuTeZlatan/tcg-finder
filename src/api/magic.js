@@ -3,7 +3,7 @@
 // la fiche récupère en plus l'impression française (nom, texte, image) quand elle existe.
 import { planeswalkerNameQuery } from '../lib/characterLinks';
 import { versionsOfCard } from '../lib/masterSet';
-import { getJSON, memo, num, clean, sleep } from './http';
+import { getJSON, memo, num, clean } from './http';
 import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
 
@@ -37,7 +37,6 @@ async function fetchAllPages(url, maxPages = 20) {
   const out = [];
   let next = url;
   for (let i = 0; next && i < maxPages; i++) {
-    if (i > 0) await sleep(100); // Scryfall demande environ 10 requêtes/s max
     const page = await getJSON(next, { allowMissing: true });
     if (!page) break;
     out.push(...page.data);
