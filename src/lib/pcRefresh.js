@@ -85,11 +85,13 @@ export function quotePatch(item, id, quote) {
 // `apply(fn)` : fn(carte) → champs à modifier ou null.
 export async function refreshQuotes({ items, ask, apply, now = Date.now() }) {
   const due = dueItems(items, now);
-  if (!due.length) return { due: 0, received: 0 };
-  const quotes = await ask([...new Set(due.map((i) => String(i.custom.pc.id)))]);
-  if (!quotes) return { due: due.length, received: 0, error: true };
+  if (!due.length) return { missing: 0 };
+  const ids = [...new Set(due.map((i) => String(i.custom.pc.id)))];
+  const quotes = await ask(ids);
+  if (!quotes) return { missing: ids.length, error: true };
   apply((item) => (item.tcg === 'custom' ? quotePatch(item, item.custom?.pc?.id, quotes[String(item.custom?.pc?.id)]) : null));
-  return { due: due.length, received: Object.keys(quotes).length };
+  // missing : cartes que le relais ne connaissait pas encore (il les demande dans les minutes qui suivent).
+  return { missing: ids.filter((id) => !quotes[id]).length };
 }
 
 // Ce qui part dans le compte en ligne : le prix enregistré avec la carte, pas la cote du jour.

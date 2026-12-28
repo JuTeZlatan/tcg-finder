@@ -758,13 +758,16 @@ export async function build(outDir) {
   const ja = matchSets(jaSets, jaCatalog, { compareNames: false, speciesOf });
   console.log(`  pokemon ja : ${ja.rejected.length} liens écartés (autre Pokémon) : ${ja.rejected.slice(0, 12).join(' ; ')}`);
   await writeJSON(`${outDir}/pokemon/tcgplayer-ja.json`, ja.out);
+  // Toutes les cartes, même sans aucun prix TCGplayer : l'appli affiche alors leur seul prix Cardmarket, sa courbe aussi.
+  const intlIds = new Set([...Object.keys(intl.out), ...setIds.keys()]);
+  const jaIds = new Set([...Object.keys(ja.out), ...jaSets.flatMap((s) => s.cards.map((c) => c.id))].filter((id) => ja.out[id] || !intlIds.has(id)));
   const linked = await tcgdexCardmarket(outDir, [
-    ...Object.keys(intl.out).filter((id) => !cmOut[id]).map((id) => [id, 'en']),
-    ...Object.keys(ja.out).map((id) => [id, 'ja']),
+    ...[...intlIds].filter((id) => !cmOut[id]).map((id) => [id, 'en']),
+    ...[...jaIds].map((id) => [id, 'ja']),
   ], cm);
-  const only = (cards) => Object.fromEntries(Object.entries(linked).filter(([id]) => cards[id]));
-  await writeHistory(outDir, 'intl', intl.out, { ...only(intl.out), ...cmOut }, versions.out);
-  await writeHistory(outDir, 'ja', ja.out, only(ja.out));
+  const only = (ids) => Object.fromEntries(Object.entries(linked).filter(([id]) => ids.has(id)));
+  await writeHistory(outDir, 'intl', intl.out, { ...only(intlIds), ...cmOut }, versions.out);
+  await writeHistory(outDir, 'ja', ja.out, only(jaIds));
   const promos = { intl: promoLinks(intl, intlCatalog), ja: promoLinks(ja, jaCatalog) };
   await writeJSON(`${outDir}/pokemon/promos.json`, promos);
   const count = (m) => Object.values(m).reduce((n, l) => n + l.length, 0);

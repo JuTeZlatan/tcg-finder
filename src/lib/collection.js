@@ -89,6 +89,8 @@ function itemPatch({ versionMissing, version, base, several, ...info }, item, { 
 
 const CollectionContext = createContext(null);
 
+const HOBBY_RETRIES = [2 * 60000, 5 * 60000];
+
 export function CollectionProvider({ children }) {
   const [state, setState] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
@@ -344,6 +346,9 @@ export function CollectionProvider({ children }) {
   // Cartes Hobby : cotes de plus d'un jour demandées en une fois au relais, en arrière-plan (src/lib/pcRefresh.js).
   // Cotes que le relais n'a pas encore : au plus une nouvelle demande toutes les 3 heures (ou une carte ajoutée).
   const hobbyAsked = useRef({ at: 0, count: -1, busy: false });
+  const hobbyTries = useRef(0);
+  const hobbyTimer = useRef(null);
+  useEffect(() => () => clearTimeout(hobbyTimer.current), []);
   const hobbyCount = useMemo(() => Object.values(state.items).filter((i) => i.tcg === 'custom').length, [state.items]);
   useEffect(() => {
     const last = hobbyAsked.current;
@@ -362,8 +367,12 @@ export function CollectionProvider({ children }) {
           })),
         })),
       }))
-      // Réseau ou relais en panne : nouvel essai dès le prochain retour dans l'appli.
-      .then((r) => { if (r.error) hobbyAsked.current.at = 0; })
+      .then((r) => {
+        if (r.error) hobbyAsked.current.at = 0; // réseau ou relais en panne : nouvel essai au prochain retour dans l'appli
+        // Cartes que le relais découvre : redemandées après 2 puis 5 minutes (une fois chacune par ouverture de l'appli).
+        const delay = r.missing && !r.error && HOBBY_RETRIES[hobbyTries.current++];
+        if (delay) hobbyTimer.current = setTimeout(() => { hobbyAsked.current.at = 0; setWake((n) => n + 1); }, delay);
+      })
       .catch(() => { hobbyAsked.current.at = 0; })
       .finally(() => { hobbyAsked.current.busy = false; });
   }, [loaded, wake, hobbyCount, update]);
