@@ -739,4 +739,6 @@ export default {
   'Boîtes {0} uniquement': '仅限 {0} 盒装',
   'Pas encore cotée': '暂无价格',
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': '照片中的名称无法识别：请在下方选择你的卡牌，或输入名称。',
+  'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': '此价格跟随标有 ✓ 的行情，每天自动更新一次。',
+  'Prix saisi à la main : il n’est jamais modifié automatiquement.': '手动输入的价格：不会被自动修改。',
 };

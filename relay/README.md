@@ -33,9 +33,26 @@ Le même Worker donne la cote PriceCharting d'une carte Topps (sans grade, grade
 2. Cloudflare → le Worker → Modifier le code : recoller `lens-worker.js` (version avec PriceCharting), déployer.
 3. Paramètres → Variables et secrets : secret **PRICECHARTING_TOKEN** = le jeton ; déployer.
 
-Réponses gardées 24 h en cache par le Worker (l'API est limitée à une requête par seconde ; cotes mises à jour une fois
-par jour). Licence : les données de l'API sont réservées à un usage interne ; les montrer aux utilisateurs d'une appli
-publiée demande une licence commerciale et un accord écrit de PriceCharting (à demander avant la sortie sur le store).
+Recherches gardées 24 h en cache par le Worker (l'API est limitée à une requête par seconde, pour toute l'appli).
+Licence (réponse de PriceCharting du 11/12/2026) : affichage dans l'appli permis avec l'abonnement Legendary, avec un lien
+vers la page de la carte, tant que l'appli rapporte moins de 1 000 $ par mois ; au-delà, accord commercial.
+
+## Base commune des cotes (prix des cartes Hobby mis à jour chaque jour)
+
+Beaucoup d'utilisateurs, une seule requête par seconde : les cotes sont donc gardées dans une base commune (Cloudflare D1).
+Chaque téléphone demande en une fois les cotes de toutes ses cartes, lues dans la base sans appeler PriceCharting ; le
+Worker redemande lui-même chaque carte suivie une fois par jour, une seule fois pour tout le monde (20 par minute au plus,
+soit 28 800 cartes différentes par jour ; au-delà, chacune est mise à jour un peu moins souvent). La base règle aussi la
+file d'attente commune à toutes les copies du Worker ; les scans passent avant les mises à jour.
+1. Cloudflare → Stockage et bases de données → **D1** → Créer une base nommée `tcg-cotes` (rien à y mettre : les tables
+   sont créées toutes seules).
+2. Le Worker → Paramètres → **Liaisons** → Ajouter → Base de données D1 : nom de variable **DB**, base `tcg-cotes`.
+3. Le Worker → Modifier le code : recoller `lens-worker.js`, déployer.
+4. Le Worker → Paramètres → **Déclencheurs** → Cron → Ajouter : `* * * * *` (chaque minute).
+Sans la base, le Worker marche comme avant ; les prix des cartes Hobby ne se mettent simplement pas à jour tout seuls.
+Limites gratuites par jour : 100 000 requêtes, 5 millions de lignes lues (2 par carte demandée), 100 000 écrites (2 par
+cote mise à jour). Plus de 28 800 cartes suivies : passer aux fichiers CSV de PriceCharting (un fichier par jour, compris
+dans l'abonnement Legendary), à importer dans la même table `quotes`.
 
 ## Mesure des lenteurs
 

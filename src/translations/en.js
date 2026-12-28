@@ -739,4 +739,6 @@ export default {
   'Boîtes {0} uniquement': '{0} boxes only',
   'Pas encore cotée': 'No price yet',
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Name not readable in the photo: choose your card below, or type its name.',
+  'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': 'This price follows the value marked ✓ and updates by itself once a day.',
+  'Prix saisi à la main : il n’est jamais modifié automatiquement.': 'Price entered by hand: it is never changed automatically.',
 };

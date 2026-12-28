@@ -10,6 +10,7 @@ import { useSettings } from '../lib/settings';
 import { changeOver, historyValues } from '../lib/priceHistory';
 import { formatPrice, getUsdToEur } from '../lib/prices';
 import { openItem } from '../lib/openItem';
+import { quoteOf } from '../lib/pcRefresh';
 import { locale, t } from '../lib/i18n';
 import { colors, radius } from '../lib/theme';
 
@@ -31,6 +32,11 @@ async function ownedHistories(items, source) {
     }));
   return rows.filter(Boolean);
 }
+
+// Cartes Hobby : cotes relevées chaque jour sur le téléphone (src/lib/pcRefresh.js).
+const hobbyHistories = (items) => items
+  .filter((i) => i.tcg === 'custom' && quoteOf(i)?.past.length > 1)
+  .map((i) => ({ item: i, values: i.quote.past.map(([date, value]) => ({ date, value, sites: 'pc' })) }));
 
 // Variations sur `days` jours : ensemble (quantités comprises) et cartes qui ont le plus bougé.
 function changes(rows, days) {
@@ -61,7 +67,7 @@ export default function Movers({ items }) {
   const [days, setDays] = useState(7);
   const keys = items.map((i) => `${i.key}:${i.qty}`).join(','); // recalcul seulement quand les cartes possédées changent
   const res = useAsync(() => ownedHistories(items, settings.priceSource), [keys, settings.priceSource]);
-  const rows = res.data || [];
+  const rows = [...(res.data || []), ...hobbyHistories(items)];
   if (!rows.length) return null;
   const { total, up, down } = changes(rows, days);
   const row = (r) => (

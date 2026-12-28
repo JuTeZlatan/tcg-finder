@@ -739,4 +739,6 @@ export default {
   'Boîtes {0} uniquement': 'Solo nelle confezioni {0}',
   'Pas encore cotée': 'Ancora senza prezzo',
   'Nom illisible sur la photo : choisis ta carte ci-dessous, ou écris son nom.': 'Nome illeggibile nella foto: scegli la tua carta qui sotto o scrivi il suo nome.',
+  'Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.': 'Questo prezzo segue la quotazione ✓ e si aggiorna da solo una volta al giorno.',
+  'Prix saisi à la main : il n’est jamais modifié automatiquement.': 'Prezzo inserito a mano: non viene mai modificato automaticamente.',
 };

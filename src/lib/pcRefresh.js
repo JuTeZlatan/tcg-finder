@@ -1,0 +1,101 @@
+// Prix des cartes Hobby (Topps…) mis à jour une fois par jour avec leur cote PriceCharting / SportsCardsPro.
+// Pensé pour beaucoup d'utilisateurs : le relais (relay/lens-worker.js) garde les cotes de tout le monde dans une base
+// commune et les redemande lui-même ; un téléphone n'envoie qu'une demande groupée, sans attendre PriceCharting.
+//   item.custom.pc : la carte choisie { id, name, set, prices, at, auto, grade, eur } — grade suivi (« ungraded »,
+//     « psa10 »… ; nul : prix saisi à la main, jamais modifié) et prix à l'enregistrement. Copié dans le compte en ligne.
+//   item.quote : la cote du jour { id, grade, prices, at, past: [[jour, prix en euros]] } — reste sur le téléphone
+//     (sinon chaque carte serait renvoyée chaque jour dans le compte).
+// Sans React (testable dans Node) : src/lib/collection.js fournit la lecture et l'écriture des cartes.
+import { convert } from './prices';
+
+const DAY = 24 * 3600 * 1000;
+const PAST = 60; // jours gardés, pour les variations de prix
+const CLOSE = 0.02; // écart dû au taux de change du jour de l'enregistrement
+export const PC_GRADES = [['ungraded', 'Sans grade'], ['grade7', 'Grade 7'], ['grade8', 'Grade 8'], ['grade9', 'Grade 9'], ['grade95', 'Grade 9.5'], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']];
+const toEur = (usd) => { const v = usd == null ? null : convert(usd, 'USD', 'EUR'); return v == null ? null : Math.round(v * 100) / 100; };
+const dayOf = (at) => new Date(at).toISOString().slice(0, 10);
+
+// Cote suivie par une carte. Cartes enregistrées avant ce suivi (sans `pc.grade`) : celle qui correspond à leur prix.
+export function gradeOf(item) {
+  const pc = item?.custom?.pc;
+  if (!pc?.id) return null;
+  if (pc.grade !== undefined) return pc.grade;
+  if (item.price == null) return pc.prices?.ungraded == null ? 'ungraded' : null;
+  const gaps = PC_GRADES.map(([k]) => [k, toEur(pc.prices?.[k])]).filter(([, v]) => v)
+    .map(([k, v]) => [k, Math.abs(v - item.price) / v]).filter(([, gap]) => gap <= CLOSE);
+  return gaps.find(([k]) => k === 'ungraded')?.[0] ?? gaps.sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
+}
+
+// Cote du jour d'une carte, seulement si elle est bien celle de la version et du grade choisis.
+export function quoteOf(item) {
+  const q = item?.quote;
+  const pc = item?.custom?.pc;
+  return q && pc && String(q.id) === String(pc.id) && q.grade === gradeOf(item) ? q : null;
+}
+
+// Fiche ouverte : la carte choisie, avec ses cotes du jour.
+export function livePc(item) {
+  const pc = item?.custom?.pc;
+  if (!pc) return null;
+  const q = quoteOf(item);
+  return { ...pc, grade: gradeOf(item), ...(q && q.at > (pc.at || 0) ? { prices: q.prices, at: q.at } : {}) };
+}
+
+// Cote ajoutée au passé de la carte (un prix par jour).
+function quoteWith(prev, { id, grade, prices, at, price }, start = []) {
+  const past = (prev ? prev.past : start).filter(([d]) => d !== dayOf(at));
+  if (price != null) past.push([dayOf(at), price]);
+  return { id: String(id), grade, prices, at, past: past.sort(([a], [b]) => a.localeCompare(b)).slice(-PAST) };
+}
+
+// Carte enregistrée depuis sa fiche : `pc` complété du prix enregistré, passé gardé si c'est la même version et le même grade.
+export function savedQuote(old, pc, price) {
+  if (!pc) return { pc: null, quote: null };
+  if (!pc.grade) return { pc: { ...pc, grade: null, eur: null }, quote: null };
+  const prev = quoteOf(old);
+  const same = prev && prev.id === String(pc.id) && prev.grade === pc.grade ? prev : null;
+  return { pc: { ...pc, eur: price ?? null }, quote: quoteWith(same, { id: pc.id, grade: pc.grade, prices: pc.prices, at: pc.at || Date.now(), price }) };
+}
+
+// Cartes dont la cote a plus d'un jour.
+export const dueItems = (items, now = Date.now()) => items
+  .filter((i) => i.tcg === 'custom' && gradeOf(i) && now - Math.max(i.custom.pc.at || 0, quoteOf(i)?.at || 0) >= DAY);
+
+// Nouvelle cote reçue pour une carte ({ prices, at }) → champs à modifier, ou null s'il n'y a rien à changer (carte
+// retirée, autre version choisie ou prix saisi pendant la demande, cote pas plus récente que celle affichée).
+export function quotePatch(item, id, quote) {
+  const pc = item?.custom?.pc;
+  const grade = gradeOf(item);
+  if (!grade || !quote?.prices || String(pc.id) !== String(id)) return null;
+  const prev = quoteOf(item);
+  if (quote.at <= Math.max(pc.at || 0, prev?.at || 0)) return null;
+  const price = toEur(quote.prices[grade]);
+  const start = item.price != null && pc.at ? [[dayOf(pc.at), item.price]] : [];
+  return {
+    // Grade absent de la cote du jour (aucune vente récente) : l'ancien prix est gardé.
+    ...(price != null ? { price } : {}),
+    quote: quoteWith(prev, { id, grade, prices: quote.prices, at: quote.at, price }, start),
+    // Cartes d'avant ce suivi : grade reconnu et prix enregistré notés une fois pour toutes.
+    ...(pc.grade === undefined ? { custom: { ...item.custom, pc: { ...pc, grade, eur: item.price ?? null } } } : {}),
+  };
+}
+
+// Une seule demande pour toutes les cartes à mettre à jour, un seul enregistrement. Relais en panne ou cote pas encore
+// connue : l'ancien prix est gardé, nouvel essai à la prochaine ouverture. `ask(ids)` → { id: { prices, at } } ou null ;
+// `apply(fn)` : fn(carte) → champs à modifier ou null.
+export async function refreshQuotes({ items, ask, apply, now = Date.now() }) {
+  const due = dueItems(items, now);
+  if (!due.length) return { due: 0, received: 0 };
+  const quotes = await ask([...new Set(due.map((i) => String(i.custom.pc.id)))]);
+  if (!quotes) return { due: due.length, received: 0, error: true };
+  apply((item) => (item.tcg === 'custom' ? quotePatch(item, item.custom?.pc?.id, quotes[String(item.custom?.pc?.id)]) : null));
+  return { due: due.length, received: Object.keys(quotes).length };
+}
+
+// Ce qui part dans le compte en ligne : le prix enregistré avec la carte, pas la cote du jour.
+export function syncedCustom(item) {
+  const { quote, ...out } = item;
+  const pc = item.custom?.pc;
+  if (pc?.grade && pc.eur != null) out.price = pc.eur;
+  return out;
+}

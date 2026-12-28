@@ -2,9 +2,12 @@
 // Chaque carte garde sa langue, son extension et son dernier prix connu : la collection s'affiche sans réseau,
 // et « Mettre à jour les prix » rafraîchit les valeurs depuis les mêmes sources que la recherche.
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTcg, dataLang } from '../api';
-import { averagePrice, getUsdToEur } from './prices';
+import { averagePrice, getUsdToEur, loadRates } from './prices';
+import { refreshQuotes, savedQuote } from './pcRefresh';
+import { lookupPrices, priceEnabled } from './webLens';
 import { baseFinish, currentFinish, finishesOf } from './finishCore';
 import { readStore, writeStore } from './fileStore';
 import { cardMoves } from './cardMoves';
@@ -242,13 +245,14 @@ export function CollectionProvider({ children }) {
   }, [loaded, itemKeys, applyMoves]);
 
   // Carte Topps (ex-« Autres », sans catalogue) : toutes les informations sont saisies à la main (pré-remplies par le
-  // scan), prix compris ; elle n'est jamais mise à jour automatiquement. Rangée par série (« 2023 Topps Chrome »).
+  // scan) ; son prix suit la cote PriceCharting choisie, ou reste celui saisi à la main. Rangée par série (« 2023 Topps Chrome »).
   // (`category` : cartes « Autres » enregistrées avant sa suppression du formulaire.)
   const saveCustom = useCallback((fields, existingKey) => {
     const key = existingKey || `custom|en|${fields.series || ''}|c${Date.now()}`;
     const series = [fields.category, [fields.year, fields.series].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sans série';
     update((prev) => {
       const old = prev.items[key];
+      const { pc, quote } = savedQuote(old, fields.pc ?? old?.custom?.pc ?? null, fields.price ?? null);
       const item = {
         ...(old || { key, tcg: 'custom', lang: 'en', cardId: key.split('|').pop(), addedAt: Date.now(), purchase: null }),
         name: fields.name,
@@ -266,9 +270,10 @@ export function CollectionProvider({ children }) {
           category: fields.category, series: fields.series, year: fields.year, notes: fields.notes,
           sport: fields.sport, team: fields.team, parallel: fields.parallel, serial: fields.serial,
           rookie: !!fields.rookie, auto: !!fields.auto, relic: !!fields.relic,
-          // Cote PriceCharting choisie (carte trouvée, cotes en dollars, date)
-          pc: fields.pc ?? old?.custom?.pc ?? null,
+          // Cote PriceCharting choisie (carte trouvée, cotes en dollars, date, grade suivi)
+          pc,
         },
+        quote,
         priceAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -280,7 +285,7 @@ export function CollectionProvider({ children }) {
   const remove = useCallback((key) => setQty(key, 0), [setQty]);
 
   const refreshPrices = useCallback(async () => {
-    // Les cartes personnelles gardent leur prix saisi à la main.
+    // (cartes Hobby : à part, voir refreshQuotes plus bas)
     const items = Object.values(stateRef.current.items).filter((i) => i.tcg !== 'custom');
     if (!items.length) return;
     let done = 0;
@@ -314,17 +319,54 @@ export function CollectionProvider({ children }) {
 
   // Prix vieux de plus d'un jour : mise à jour automatique dès le démarrage de l'appli (une fois par jour),
   // avec les données publiées chaque matin — pas besoin d'ouvrir « Ma collection » ni de bouton.
-  const autoRefreshed = useRef(false);
+  // `wake` : retour dans l'appli restée ouverte en arrière-plan (parfois plusieurs jours) — même contrôle.
+  const [wake, setWake] = useState(0);
   useEffect(() => {
-    if (!loaded || autoRefreshed.current) return;
-    autoRefreshed.current = true;
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') setWake((n) => n + 1); });
+    return () => sub.remove();
+  }, []);
+  const checked = useRef(-1);
+  const refreshing = useRef(false);
+  useEffect(() => {
+    if (!loaded || checked.current === wake || refreshing.current) return;
+    const first = checked.current < 0;
+    checked.current = wake;
     const stale = !state.pricesUpdatedAt || Date.now() - state.pricesUpdatedAt > 24 * 3600 * 1000;
     // Cartes dont la langue n'a plus de version (traduction maison retirée) : nom officiel à reprendre tout de suite.
-    const renamed = Object.values(state.items).some((i) => i.tcg !== 'custom' && getTcg(i.tcg) && dataLang(getTcg(i.tcg), i.lang) !== i.lang && !i.officialName);
+    const renamed = first && Object.values(state.items).some((i) => i.tcg !== 'custom' && getTcg(i.tcg) && dataLang(getTcg(i.tcg), i.lang) !== i.lang && !i.officialName);
     // Cartes jamais chiffrées (reçues du compte en ligne, qui ne garde pas les prix) : calculées tout de suite.
-    const unpriced = Object.values(state.items).some((i) => i.tcg !== 'custom' && !i.priceAt);
-    if (Object.keys(state.items).length && (stale || renamed || unpriced)) refreshPrices();
-  }, [loaded, state.items, state.pricesUpdatedAt, refreshPrices]);
+    const unpriced = first && Object.values(state.items).some((i) => i.tcg !== 'custom' && !i.priceAt);
+    if (!Object.keys(state.items).length || !(stale || renamed || unpriced)) return;
+    refreshing.current = true;
+    refreshPrices().finally(() => { refreshing.current = false; });
+  }, [loaded, wake, state.items, state.pricesUpdatedAt, refreshPrices]);
+
+  // Cartes Hobby : cotes de plus d'un jour demandées en une fois au relais, en arrière-plan (src/lib/pcRefresh.js).
+  // Cotes que le relais n'a pas encore : au plus une nouvelle demande toutes les 3 heures (ou une carte ajoutée).
+  const hobbyAsked = useRef({ at: 0, count: -1, busy: false });
+  const hobbyCount = useMemo(() => Object.values(state.items).filter((i) => i.tcg === 'custom').length, [state.items]);
+  useEffect(() => {
+    const last = hobbyAsked.current;
+    if (!loaded || !priceEnabled || !hobbyCount || last.busy) return;
+    if (last.count === hobbyCount && Date.now() - last.at < 3 * 3600 * 1000) return;
+    hobbyAsked.current = { at: Date.now(), count: hobbyCount, busy: true };
+    loadRates()
+      .then(() => refreshQuotes({
+        items: Object.values(stateRef.current.items),
+        ask: lookupPrices,
+        apply: (fn) => update((prev) => ({
+          ...prev,
+          items: Object.fromEntries(Object.entries(prev.items).map(([key, i]) => {
+            const patch = fn(i);
+            return [key, patch ? { ...i, ...patch } : i];
+          })),
+        })),
+      }))
+      // Réseau ou relais en panne : nouvel essai dès le prochain retour dans l'appli.
+      .then((r) => { if (r.error) hobbyAsked.current.at = 0; })
+      .catch(() => { hobbyAsked.current.at = 0; })
+      .finally(() => { hobbyAsked.current.busy = false; });
+  }, [loaded, wake, hobbyCount, update]);
 
   // Carte Hobby sans catégorie ni série : « Sans série » (gardé tel quel) affiché dans la langue de l'appli.
   const items = useMemo(() => Object.values(state.items).map((i) => (i.tcg === 'custom' && i.setName === 'Sans série' ? { ...i, setName: t('Sans série') } : i)), [state.items]);

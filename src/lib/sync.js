@@ -16,6 +16,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
 import { confirmIdentity, db, deleteAuthAccount, isVerified, onUser } from './firebase';
 import { useCollection } from './collection';
+import { syncedCustom } from './pcRefresh';
 import { useSettings } from './settings';
 import { plural, t } from './i18n';
 
@@ -32,7 +33,8 @@ const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' &&
 
 // Ce qui part en ligne pour une carte : sans les prix du catalogue ni le chemin local de la photo.
 function payloadOf(item) {
-  const out = { ...item };
+  // Carte Hobby : le prix enregistré avec elle, pas sa cote du jour (elle serait renvoyée chaque jour).
+  const out = item.tcg === 'custom' ? syncedCustom(item) : { ...item };
   // (valeur saisie à la main des cartes « Autres » et des exemplaires gradés : gardée)
   if (item.tcg !== 'custom' && !item.grading) for (const f of PRICE_FIELDS) delete out[f];
   if (isLocalFile(item.image)) {
@@ -374,7 +376,7 @@ export function SyncProvider({ children }) {
               const { photo, ...rest } = r;
               const old = items[r.key];
               // prix du catalogue gardés s'ils sont déjà connus, sinon recalculés plus bas
-              items[r.key] = { ...rest, price: rest.price ?? old?.price ?? null, priceAt: old?.priceAt ?? null };
+              items[r.key] = { ...rest, price: rest.price ?? old?.price ?? null, priceAt: old?.priceAt ?? null, ...(old?.quote ? { quote: old.quote } : {}) };
               delete deleted[r.key];
             }
           }

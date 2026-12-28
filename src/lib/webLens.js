@@ -55,6 +55,33 @@ export function lookupPrice(query, id = null, sites = null) {
   promise.then((r) => { if (r.error) priceMemo.delete(key); });
   return promise;
 }
+// Cotes du jour de plusieurs cartes en une fois (mise à jour quotidienne de la collection) : lues dans la base commune du
+// relais, sans attendre PriceCharting. → { id: { prices, at } } ; cote pas encore connue : absente, le relais la demande
+// pour plus tard ; null si le relais ne répond pas (rien n'est modifié).
+const BATCH = 500;
+export async function lookupPrices(ids) {
+  if (!LENS_URL) return null;
+  const all = {};
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const res = await fetch(LENS_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ priceIds: ids.slice(i, i + BATCH) }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) return i ? all : null;
+      Object.assign(all, (await res.json()).quotes);
+    } catch {
+      return i ? all : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return all;
+}
 async function askPrice(query, id, sites) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();

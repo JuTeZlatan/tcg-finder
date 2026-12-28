@@ -14,6 +14,7 @@ import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
 import { catalogFields, halfWidth, printRun, versionHints } from '../../../../lib/pcMatch';
 import { rememberedVersion, rememberVersion } from '../../../../lib/printRuns';
+import { livePc, PC_GRADES } from '../../../../lib/pcRefresh';
 import { matchParallels, parallelsWithRun, printRunSet, runsOfVersion } from '../../../../lib/printRunTable';
 import { identifyCard, numKeyOf } from '../../../../lib/pcSearch';
 import { lensEnabled, lookupPrice, lookupWeb, priceEnabled as priceService } from '../../../../lib/webLens';
@@ -95,7 +96,7 @@ function CustomCardForm() {
     purchase: toText(existing?.purchase),
     notes: c.notes ?? '',
     image: existing?.image ?? params.photo ?? null,
-    pc: c.pc ?? null,
+    pc: livePc(existing),
   });
   // Clavier chinois ou japonais : chiffres et signes en pleine largeur (« 3／25 », « FS－9 », « ２０２６ ») ramenés aux
   // caractères ordinaires dans les champs lus par l'appli (tirage, numéro, année, série, parallèle, prix).
@@ -320,6 +321,15 @@ function CustomCardForm() {
     const v = convert(usd, 'USD', getDisplayCurrency());
     if (v != null) set('price')(String(Math.round(v * 100) / 100));
   };
+  // Cote touchée : elle devient le prix, suivi ensuite chaque jour ; prix tapé à la main : il n'est plus jamais modifié.
+  const chooseGrade = (grade) => {
+    applyPcPrice(form.pc.prices[grade]);
+    setForm((f) => ({ ...f, pc: { ...f.pc, grade } }));
+  };
+  const typePrice = (v) => {
+    set('price')(v);
+    setForm((f) => (f.pc?.grade ? { ...f, pc: { ...f.pc, grade: null } } : f));
+  };
   // Carte choisie : ses cotes viennent de la recherche (mêmes cotes du jour, aucun appel de plus) ; « Actualiser »
   // (refresh) les redemande. auto : choisie d'office par la recherche (signalé sur la fiche, « Ce n'est pas ma carte »).
   const choosePc = async (p, auto = false, refresh = false) => {
@@ -332,7 +342,9 @@ function CustomCardForm() {
       setPcState('error');
       return;
     }
-    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: stamp(), auto });
+    // « Actualiser » garde le grade suivi (ou le prix saisi à la main) ; carte choisie : cote sans grade.
+    const grade = refresh ? form.pc?.grade ?? null : 'ungraded';
+    set('pc')({ id: full.id, name: full.name || p.name, set: full.set || p.set, prices: full.prices, at: full.at || stamp(), auto, grade });
     // Version choisie à la main pour une carte numérotée : rangée en tête la prochaine fois (même série, même tirage).
     if (!auto) rememberVersion(full.set || p.set, formRef.current.serial, (full.name || p.name).match(/\[(.*?)\]/)?.[1] || '');
     fillFromCatalog({ ...full, name: full.name || p.name, set: full.set || p.set });
@@ -341,7 +353,7 @@ function CustomCardForm() {
     // Version choisie → champ « Parallèle » de la fiche (vide pour la base).
     set('parallel')(full.name.match(/\[(.*?)\]/)?.[1] || '');
     setPcState(null);
-    if (full.prices.ungraded != null) applyPcPrice(full.prices.ungraded);
+    if (grade && full.prices[grade] != null) applyPcPrice(full.prices[grade]);
   };
 
   // Scan Topps : c'est l'onglet « Hobby » du scanner (même caméra que les jeux) ; la fiche s'ouvre ensuite.
@@ -553,7 +565,7 @@ function CustomCardForm() {
         </View>
 
         <View style={styles.row2}>
-          <Field label={t('Prix estimé ({0}, à l\'unité)', { 0: CURRENCY_SYMBOLS[getDisplayCurrency()] })} value={form.price} onChangeText={set('price')} keyboardType="decimal-pad" placeholder="—" style={{ flex: 1 }} />
+          <Field label={t('Prix estimé ({0}, à l\'unité)', { 0: CURRENCY_SYMBOLS[getDisplayCurrency()] })} value={form.price} onChangeText={typePrice} keyboardType="decimal-pad" placeholder="—" style={{ flex: 1 }} />
           <Field label={t('Prix d\'achat ({0})', { 0: CURRENCY_SYMBOLS[getDisplayCurrency()] })} value={form.purchase} onChangeText={set('purchase')} keyboardType="decimal-pad" placeholder="—" style={{ flex: 1 }} />
         </View>
 
@@ -672,15 +684,16 @@ function CustomCardForm() {
                 <Text style={styles.pcName}>{form.pc.name}</Text>
                 {form.pc.auto ? <Text style={styles.readHint}>{t('Carte trouvée d’après la fiche : vérifie qu’il s’agit bien de la tienne.')}</Text> : null}
                 <Text style={styles.hint}>{form.pc.set} · {t('cote du {0}', { 0: new Date(form.pc.at).toLocaleDateString(locale()) })}</Text>
-                {[['ungraded', t('Sans grade')], ['grade7', t('Grade 7')], ['grade8', t('Grade 8')], ['grade9', t('Grade 9')], ['grade95', t('Grade 9.5')], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']]
+                {PC_GRADES
                   .filter(([k]) => form.pc.prices?.[k] != null)
                   .map(([k, label]) => (
-                    <Pressable key={k} style={styles.pcRow} onPress={() => applyPcPrice(form.pc.prices[k])}>
-                      <Text style={styles.chipText}>{label}</Text>
+                    <Pressable key={k} style={styles.pcRow} onPress={() => chooseGrade(k)} accessibilityState={{ selected: form.pc.grade === k }}>
+                      <Text style={[styles.chipText, form.pc.grade === k && { color: colors.accent }]}>{t(label)}{form.pc.grade === k ? ' ✓' : ''}</Text>
                       <Text style={styles.pcValue}>{formatPrice(form.pc.prices[k], 'USD')}</Text>
                     </Pressable>
                   ))}
                 <Text style={styles.hint}>{t('Touche une cote pour en faire le prix estimé.')}</Text>
+                <Text style={styles.hint}>{form.pc.grade ? t('Ce prix suit la cote ✓ et se met à jour tout seul une fois par jour.') : t('Prix saisi à la main : il n’est jamais modifié automatiquement.')}</Text>
                 {/* Mention demandée par PriceCharting : source et lien vers la page de la carte (cartes de sport : site
                     jumeau SportsCardsPro, identifiants « s:… »). */}
                 <Pressable style={styles.pcCredit} onPress={() => Linking.openURL(String(form.pc.id).startsWith('s:') ? `https://www.sportscardspro.com/game/${String(form.pc.id).slice(2)}` : `https://www.pricecharting.com/game/${form.pc.id}`)}>
