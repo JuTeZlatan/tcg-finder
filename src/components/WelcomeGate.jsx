@@ -4,8 +4,9 @@
 // connexion Google en un geste, e-mail, ou sans compte. Toujours sombre, quel que soit le thème.
 // Posé par-dessus l'appli (src/app/_layout.jsx) : l'appli se charge derrière et apparaît dès la connexion.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
+import { useKeyboardOpen } from '../lib/useKeyboardOpen';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -131,6 +132,7 @@ function Welcome({ onGuest }) {
     });
     return () => sub.remove();
   }, [legal, guestAsk, mode]);
+  const typing = useKeyboardOpen() && !!mode; // clavier ouvert : tout le formulaire tient au-dessus
   const [rise] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(rise, { toValue: 1, duration: 700, delay: 350, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
@@ -151,13 +153,13 @@ function Welcome({ onGuest }) {
 
   return (
     <>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false}>
         {/* Voile noir qui suit la hauteur du texte (plus long dans certaines langues) : toujours lisible sur les cartes. */}
-        <View style={[styles.page, { paddingTop: insets.top + 90, paddingBottom: insets.bottom + 18 }]}>
+        <View style={[styles.page, { paddingTop: insets.top + (typing ? 20 : 90), paddingBottom: (typing ? 0 : insets.bottom) + 18 }]}>
         <Animated.View style={[styles.copy, lift]}>
           <Text style={styles.brand}>TCG Finder</Text>
-          <Text style={styles.headline}>{t('Toutes tes cartes. Leur vraie valeur.')}</Text>
+          {typing ? null : <Text style={styles.headline}>{t('Toutes tes cartes. Leur vraie valeur.')}</Text>}
           {!mode ? (
             <>
               <Text style={styles.sub}>{t('Scanne, estime et suis ta collection : Pokémon, Magic, One Piece, Lorcana et bien d’autres.')}</Text>

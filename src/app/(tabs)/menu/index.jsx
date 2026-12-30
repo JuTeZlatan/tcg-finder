@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../../components/Text';
 import { LightStatusBar } from '../../../components/AppHeader';
 import { Ambient } from '../../../components/CardArt';
+import KeyboardSpace from '../../../components/KeyboardSpace';
 import AccountSection, { DataActions } from '../../../components/AccountSection';
 import Avatar from '../../../components/Avatar';
 import { Group, Row, Segmented, Sheet } from '../../../components/ui';
@@ -57,6 +58,7 @@ export default function ProfileScreen() {
   };
 
   return (
+    <KeyboardSpace>
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={32}>
       {scrolled ? null : <LightStatusBar />}
       <Ambient source={best?.image || SHOWCASE.pokemon.image} width={width} height={insets.top + 296} fade={0.26} />
@@ -120,6 +122,7 @@ export default function ProfileScreen() {
         </Group>
       </Sheet>
     </ScrollView>
+    </KeyboardSpace>
   );
 }
 

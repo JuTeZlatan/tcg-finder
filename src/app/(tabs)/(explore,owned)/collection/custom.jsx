@@ -5,6 +5,8 @@ import { router, Stack, useLocalSearchParams, useNavigation, usePreventRemove } 
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
+import KeyboardSpace from '../../../../components/KeyboardSpace';
+import { Loading } from '../../../../components/Status';
 import { Image } from '../../../../components/RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -48,7 +50,10 @@ async function keepPhoto(uri, suffix = '') {
 const numberOf = (p) => catalogFields(p).number || '';
 
 export default function CustomCardScreen() {
-  const { scan } = useLocalSearchParams();
+  const { scan, key } = useLocalSearchParams();
+  const { loaded } = useCollection();
+  // Appli ouverte directement sur une fiche : attendre la collection, sinon le formulaire serait vide.
+  if (key && !loaded) return <Loading text={t('Chargement de la carte…')} />;
   return <CustomCardForm key={scan || 'fiche'} />;
 }
 
@@ -431,6 +436,7 @@ function CustomCardForm() {
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: existing ? t('Modifier la fiche') : t('Ajouter une carte Topps') }} />
+      <KeyboardSpace>
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {!existing ? (
           <Pressable style={styles.save} onPress={scanCard} disabled={lens === 'busy'}>
@@ -736,6 +742,7 @@ function CustomCardForm() {
         <Button icon="checkmark" label={existing ? t('Enregistrer') : t('Ajouter à ma collection')} onPress={save} />
         {existing ? <Button kind="danger" label={t('Retirer de ma collection')} onPress={del} /> : null}
       </ScrollView>
+      </KeyboardSpace>
       {progress ? (
         <View style={styles.progressPage}>
           <ActivityIndicator size="large" color={colors.accent} />

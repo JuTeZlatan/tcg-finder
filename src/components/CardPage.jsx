@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppHeader, { LightStatusBar, goBack } from './AppHeader';
 import CardImage from './CardImage';
 import CardStage from './CardStage';
+import KeyboardSpace from './KeyboardSpace';
 import CardViewer3D from './CardViewer3D';
 import { Text } from './Text';
 import { RoundButton } from './ui';
@@ -35,11 +36,13 @@ export default function CardPage({ card, waiting, finish, title, price, buttons 
   const actions = buttons.map((b) => <RoundButton key={b.icon + b.label} glass={over} icon={b.icon} label={b.label} onPress={b.onPress} badge={b.badge} />);
   return (
     <View style={styles.page}>
+      <KeyboardSpace>
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled">
         {card ? <CardStage {...card} finish={finish} width={width} height={full} top={insets.top + 2} visible={!scrolled && !zoom} onOpen={() => setZoom(true)} />
           : <View style={tall ? [styles.blank, { height: full }] : { height: insets.top + 62 }} />}
         <View style={[styles.sheet, tall && styles.over]}>{children}</View>
       </ScrollView>
+      </KeyboardSpace>
       <View pointerEvents="box-none" style={styles.top}>
         {over ? (
           <View pointerEvents="box-none" style={[styles.bar, { paddingTop: insets.top + 8 }]}>
