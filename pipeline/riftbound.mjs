@@ -95,7 +95,9 @@ export async function build(outDir) {
   const cmExpansions = new Map(rc.sets.map((s) => [s.set_id, [].concat(s.cardmarket_id || []).map(Number)]));
 
   for (const [lang, url] of Object.entries(GALLERY)) {
-    const all = await galleryCards(url);
+    // (la galerie chinoise donne deux fois la même carte sous le même identifiant : OGN-166a)
+    const seen = new Set();
+    const all = (await galleryCards(url)).filter((c) => !seen.has(c.id) && seen.add(c.id));
     const bySet = new Map();
     for (const c of all) {
       const id = c.set?.value?.id;
