@@ -1,14 +1,14 @@
 // « Ma collection » : variations des prix des cartes possédées sur le jour, la semaine ou le mois (au choix) —
 // variation de l'ensemble (prix seulement : une carte ajoutée ou retirée ne compte pas) et plus fortes hausses et
 // baisses (d'après l'historique des prix collecté chaque jour, src/lib/movers.js).
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from './Text';
 import CardImage from './CardImage';
 import { Segmented, Trend } from './ui';
 import { useAsync } from '../lib/useAsync';
 import { useSettings } from '../lib/settings';
-import { changes, hobbyHistories, ownedHistories, saveWeek } from '../lib/movers';
+import { changes, hobbyHistories, ownedHistories } from '../lib/movers';
 import { formatPrice } from '../lib/prices';
 import { openItem } from '../lib/openItem';
 import { locale, t } from '../lib/i18n';
@@ -19,19 +19,22 @@ const PERIODS = [[1, 'Jour'], [7, 'Semaine'], [30, 'Mois']];
 const signed = (v, text) => `${v >= 0 ? '+' : '−'}${text}`;
 export const pctText = (pct) => `${signed(pct, Math.abs(pct).toLocaleString(locale(), { maximumFractionDigits: 1 }))} %`;
 
-export default function Movers({ items }) {
-  const styles = useStyles();
-  const colors = useColors();
+// Historiques des cartes possédées (`rows`), `week` : variation de l'ensemble sur la semaine, en % (undefined pendant le
+// chargement, null sans historique).
+export function useMoves(items) {
   const { priceSource } = useSettings().settings;
-  const [days, setDays] = useState(7);
   const keys = items.map((i) => `${i.key}:${i.qty}`).join(','); // recalcul seulement quand les cartes possédées changent
   const res = useAsync(() => ownedHistories(items, priceSource), [keys, priceSource]);
-  const rows = [...(res.data || []), ...hobbyHistories(items)];
-  const week = res.data ? changes(rows, 7).total : undefined;
-  const weekPct = week === undefined ? undefined : week?.pct ?? null;
-  useEffect(() => {
-    if (weekPct !== undefined) saveWeek(priceSource, { pct: weekPct });
-  }, [weekPct, priceSource]);
+  return useMemo(() => {
+    const rows = [...(res.data || []), ...hobbyHistories(items)];
+    return { rows, week: res.loading ? undefined : changes(rows, 7).total?.pct ?? null };
+  }, [res.data, res.loading, items]);
+}
+
+export default function Movers({ rows }) {
+  const styles = useStyles();
+  const colors = useColors();
+  const [days, setDays] = useState(7);
   if (!rows.length) return null;
   const { total, up, down } = changes(rows, days);
   const tiles = (list) => (

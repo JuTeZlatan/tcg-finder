@@ -728,4 +728,5 @@ export default {
   "Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.": "You have reached today’s limit of recognised photos: it resets tomorrow.",
   "La reconnaissance des photos est en pause pour le moment.": "Photo recognition is paused for now.",
   "Version {v}": "Version {v}",
+  "Dernières extensions": "Latest sets",
 };

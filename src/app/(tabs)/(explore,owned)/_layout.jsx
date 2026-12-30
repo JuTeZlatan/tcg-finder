@@ -4,22 +4,20 @@
 import { Stack } from 'expo-router';
 import { navHeader } from '../../../components/AppHeader';
 import { useColors } from '../../../lib/theme';
-import { t } from '../../../lib/i18n';
 
 export const unstable_settings = {
   anchor: 'index',
   owned: { anchor: 'collection' },
 };
 
-// Écrans à bandeau illustré : leur bouton retour est posé sur l'image (src/components/Banner.jsx).
-const BANNERS = ['index', '[tcg]/index', '[tcg]/set/[setId]', '[tcg]/character/[charId]', '[tcg]/card/[cardId]', 'collection/[tcg]/index', 'collection/[tcg]/[setId]'];
+// Écrans dont le haut est une illustration : leur bouton retour est posé dessus (src/components/Banner.jsx).
+const BANNERS = ['index', 'collection', '[tcg]/index', '[tcg]/set/[setId]', '[tcg]/character/[charId]', '[tcg]/card/[cardId]', 'collection/[tcg]/index', 'collection/[tcg]/[setId]'];
 
 export default function TabStack() {
   const colors = useColors();
   return (
     <Stack screenOptions={{ header: navHeader, contentStyle: { backgroundColor: colors.bg } }}>
       {BANNERS.map((name) => <Stack.Screen key={name} name={name} options={{ headerShown: false }} />)}
-      <Stack.Screen name="collection" options={{ title: t('Ma collection') }} />
     </Stack>
   );
 }

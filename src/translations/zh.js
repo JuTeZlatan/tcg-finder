@@ -728,4 +728,5 @@ export default {
   "Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.": "你已达到今天的照片识别上限：明天重新计数。",
   "La reconnaissance des photos est en pause pour le moment.": "照片识别目前暂停。",
   "Version {v}": "版本 {v}",
+  "Dernières extensions": "最新系列",
 };

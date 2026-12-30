@@ -7,7 +7,7 @@ import BannerScreen, { BannerProgress } from '../../../../components/Banner';
 import { Chip, LineTabs, SearchField } from '../../../../components/ui';
 import { Ionicons } from '@expo/vector-icons';
 import QuickImage from '../../../../components/QuickImage';
-import { PHOTO_BLEND, PHOTO_TILE, isProductPhoto } from '../../../../lib/productPhoto';
+import SetLogo from '../../../../components/SetLogo';
 import { getTcg, dataLang, langNote } from '../../../../api';
 import { useAsync } from '../../../../lib/useAsync';
 import { CARD_LANGS, useGameLang } from '../../../../lib/cardLang';
@@ -130,7 +130,7 @@ function TcgScreen() {
     <View style={styles.tiles}>
       {x.pair.map((y) => (
         <Pressable key={y.id} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.7 }]} onPress={() => openSet(y)}>
-          <SetLogo big uri={y.logo} tint={y.logoTint} owner={`${tcg.id}|s|${y.id}`} lang={lang} icon={GAME_ICONS[tcg.id]} />
+          <SetLogo style={styles.tileLogo} logoStyle={styles.logoBig} uri={y.logo} tint={y.logoTint} owner={`${tcg.id}|s|${y.id}`} lang={lang} icon={GAME_ICONS[tcg.id]} />
           <Text style={styles.setName} numberOfLines={2}>{y.name}</Text>
           <Text style={styles.meta} numberOfLines={2}>{setMeta(y)}</Text>
         </Pressable>
@@ -139,7 +139,7 @@ function TcgScreen() {
     </View>
   ) : (
     <Pressable style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]} onPress={() => openSet(x)}>
-      <SetLogo uri={x.logo} tint={x.logoTint} owner={`${tcg.id}|s|${x.id}`} lang={lang} icon={withLogos ? GAME_ICONS[tcg.id] : null} />
+      <SetLogo style={styles.logo} uri={x.logo} tint={x.logoTint} owner={`${tcg.id}|s|${x.id}`} lang={lang} icon={withLogos ? GAME_ICONS[tcg.id] : null} />
       <View style={{ flex: 1 }}>
         <Text style={styles.setName} numberOfLines={2}>{x.name}</Text>
         <Text style={styles.meta}>{setMeta(x)}</Text>
@@ -293,24 +293,6 @@ function TcgScreen() {
   );
 }
 
-// Logo d'extension (ou symbole, ou image du booster selon le jeu) ; masqué s'il ne se charge pas.
-// `tint` : symbole monochrome (Magic) recoloré selon le thème ; `icon` : icône du jeu, à la place d'un logo absent.
-function SetLogo({ uri, tint, owner, lang, icon, big }) {
-  const styles = useStyles();
-  const colors = useColors();
-  const [failed, setFailed] = useState(false);
-  const tile = big ? styles.tileLogo : styles.logo;
-  if (!uri || failed) return icon ? <View style={tile}><Image source={icon} cachePolicy="memory" style={styles.logoMissing} contentFit="contain" /></View> : null;
-  const photo = isProductPhoto(uri);
-  return (
-    <View style={[tile, photo && PHOTO_TILE]}>
-      <View style={[big ? styles.logoBig : styles.logoImg, photo && PHOTO_BLEND]}>
-      <QuickImage uri={uri} owner={owner} lang={lang} style={styles.logoImg} contentFit="contain" tintColor={tint ? colors.text : undefined} onError={() => setFailed(true)} />
-      </View>
-    </View>
-  );
-}
-
 const useStyles = themedStyles((colors) => ({
   list: { padding: 16, gap: 4 },
   orderRow: { flexDirection: 'row', gap: 8 },
@@ -321,12 +303,10 @@ const useStyles = themedStyles((colors) => ({
   blockName: { color: colors.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.4 },
   tiles: { flexDirection: 'row', gap: GAP, marginBottom: 8 },
   tile: { flex: 1, minWidth: 0 },
-  tileLogo: { height: 96, borderRadius: radius, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 7 },
+  tileLogo: { height: 96, borderRadius: radius, backgroundColor: colors.surface, marginBottom: 7 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 7 },
-  logo: { width: 72, height: 50, borderRadius: 12, padding: 6, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 72, height: 50, borderRadius: 12, padding: 6, backgroundColor: colors.surface },
   logoBig: { width: '78%', height: 70 },
-  logoImg: { width: '100%', height: '100%' },
-  logoMissing: { width: '100%', height: '56%', opacity: 0.32 },
   setName: { color: colors.text, fontSize: 15, fontWeight: '600' },
   meta: { color: colors.muted, fontSize: 12.5, marginTop: 1 },
   charImg: { aspectRatio: 1, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.surface },

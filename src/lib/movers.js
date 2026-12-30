@@ -1,12 +1,9 @@
 // Variations des prix des cartes possédées (jour, semaine, mois) d'après l'historique collecté chaque jour : prix
-// seulement, une carte ajoutée ou retirée ne compte pas. Dernier résultat gardé sur le téléphone pour l'accueil.
-import AsyncStorage from '@react-native-async-storage/async-storage';
+// seulement, une carte ajoutée ou retirée ne compte pas.
 import { getTcg, dataLang } from '../api';
 import { changeOver, historyValues } from './priceHistory';
 import { getUsdToEur } from './prices';
 import { quoteOf } from './pcRefresh';
-
-const WEEK_KEY = 'movers.week.v1';
 
 // Historique des prix (en euros) de chaque carte possédée qui en a un ; chargé une fois pour les trois périodes.
 export async function ownedHistories(items, source) {
@@ -49,11 +46,3 @@ export function changes(rows, days, shown = 3) {
     down: moved.filter((r) => r.diff < 0).reverse().slice(0, shown),
   };
 }
-
-// Variation de la semaine affichée à l'accueil : dernier calcul du jour, sinon null (à recalculer).
-const today = () => new Date().toISOString().slice(0, 10);
-export async function savedWeek(source) {
-  const s = await AsyncStorage.getItem(WEEK_KEY).then(JSON.parse).catch(() => null);
-  return s?.date === today() && s.source === source ? s : null;
-}
-export const saveWeek = (source, total) => AsyncStorage.setItem(WEEK_KEY, JSON.stringify({ date: today(), source, pct: total?.pct ?? null })).catch(() => {});

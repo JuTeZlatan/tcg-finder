@@ -173,10 +173,12 @@ for (const tcg of TCGS) {
 // seulement dans la collection. Identifiant « custom » gardé : les cartes déjà saisies restent dans la collection.
 export const CUSTOM_TCG = { id: 'custom', name: 'Topps', tagline: 'Cartes Topps : sport, Marvel, Star Wars…', color: '#E31837', languages: ['en'] };
 export const getTcg = (id) => (id === 'custom' ? CUSTOM_TCG : TCGS.find((t) => t.id === id));
+// Jeu ouvert dans une langue : cartes dans cette langue, ou affichées en anglais en attendant une version officielle.
+export const hasLang = (tcg, lang) => tcg.languages.includes(lang) || !!tcg.englishFallback;
 export const dataLang = (tcg, lang) => (tcg.languages.includes(lang) ? lang : 'en');
 // Langue d'un exemplaire de la collection : celle choisie, même quand le jeu n'a pas de données dans cette langue
 // (Riftbound, Cyberpunk en français : données anglaises affichées, exemplaire bien rangé en français).
-export const copyLang = (tcg, lang) => (tcg.languages.includes(lang) || tcg.englishFallback ? lang : dataLang(tcg, lang));
+export const copyLang = (tcg, lang) => (hasLang(tcg, lang) ? lang : dataLang(tcg, lang));
 
 // Message affiché sous le sélecteur de langue pour un jeu donné.
 export function langNote(tcg, lang) {

@@ -3,7 +3,7 @@
 import { memo } from '../api/http';
 import { loadBundledFile } from '../api/bundledData';
 import { loadData } from '../api/dataSource';
-import { getTcg, dataLang } from '../api';
+import { TCGS, getTcg, dataLang, hasLang } from '../api';
 import { t } from './i18n';
 import { amazonUrl, ebayUrl } from './marketLinks';
 
@@ -69,6 +69,24 @@ export async function findSetForRelease(release, cardLang) {
   }
   return best ? { tcg: tcg.id, setId: best.s.id, name: best.s.name } : null;
 }
+
+// Accueil : dernière grande extension sortie de chaque jeu disponible dans la langue des cartes, la plus récente d'abord.
+// Coffrets, decks et petites séries écartés (moins de MAIN_SET cartes) ; parmi celles sorties à quelques jours près
+// (extension et ses cartes d'avant-première), la plus grande. [{ tcg, set }]
+const MAIN_SET = 50;
+const SAME_RELEASE = 10; // jours
+export const latestSets = memo(async (cardLang) => {
+  const found = await Promise.all(TCGS.filter((tcg) => hasLang(tcg, cardLang)).map(async (tcg) => {
+    const sets = await tcg.getSets(dataLang(tcg, cardLang)).catch(() => []);
+    const out = sets.filter((s) => s.count >= MAIN_SET && s.date && daysUntil(s.date) <= 0);
+    const newest = Math.max(...out.map((s) => daysUntil(s.date)));
+    const set = out.filter((s) => daysUntil(s.date) >= newest - SAME_RELEASE).reduce((b, s) => (s.count > (b?.count ?? 0) ? s : b), null);
+    return set && { tcg, set };
+  }));
+  const list = found.filter(Boolean).sort((a, b) => b.set.date.localeCompare(a.set.date));
+  if (!list.length) throw new Error('hors ligne'); // rien de gardé en mémoire : nouvel essai la fois suivante
+  return list;
+});
 
 // Noms des sorties dans la langue des cartes : l'extension est retrouvée dans la liste anglaise (code ou nom proche),
 // puis sous le même identifiant dans la langue choisie. Sans version dans cette langue : nom anglais d'origine.
