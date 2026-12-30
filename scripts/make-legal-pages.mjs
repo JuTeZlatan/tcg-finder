@@ -1,11 +1,13 @@
 // Pages publiques des conditions d'utilisation et de la politique de confidentialité (adresses à donner à Google Play),
 // produites depuis le même texte que l'appli (src/legal/content.js), dans les 7 langues :
 //   <dossier>/terms.html, <dossier>/privacy.html, <dossier>/index.html
+// et de la page « Supprimer son compte » (src/legal/deleteAccount.js) : <dossier>/delete-account.html
 // Langue : ?lang=xx (lien depuis l'appli), sinon celle du navigateur, sinon l'anglais.
 // Lancé par la collecte du jour (.github/workflows/data.yml) :
 //   node --import ./scripts/node-app/register.mjs scripts/make-legal-pages.mjs site/legal
 import { mkdir, writeFile } from 'node:fs/promises';
-import { LEGAL, LEGAL_CONTACT, LEGAL_LANGS, LEGAL_UPDATED, legalDoc } from '../src/legal/content.js';
+import { LEGAL_CONTACT, LEGAL_LANGS, LEGAL_UPDATED, legalDoc } from '../src/legal/content.js';
+import { DELETE_ACCOUNT } from '../src/legal/deleteAccount.js';
 
 const out = process.argv[2] || 'site/legal';
 const NAMES = { fr: 'Français', en: 'English', de: 'Deutsch', es: 'Español', it: 'Italiano', pt: 'Português', zh: '中文' };
@@ -15,15 +17,32 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const mail = (s) => esc(s).replaceAll(LEGAL_CONTACT, `<a href="mailto:${LEGAL_CONTACT}">${LEGAL_CONTACT}</a>`);
 const date = (l) => new Date(`${LEGAL_UPDATED}T12:00:00Z`).toLocaleDateString(LOCALES[l], { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
+// « Supprimer son compte » : noms des boutons pris dans les traductions de l'appli (ils changent avec elles).
+const BUTTONS = { profile: 'Profil', delete: 'Supprimer mon compte', confirm: 'Supprimer définitivement' };
+const words = Object.fromEntries(await Promise.all(LEGAL_LANGS.map(async (l) => [l, l === 'fr' ? {} : (await import(`../src/translations/${l}.js`)).default])));
+function deleteDoc(l) {
+  const d = DELETE_ACCOUNT[l];
+  const label = (k) => {
+    const text = l === 'fr' ? BUTTONS[k] : words[l][BUTTONS[k]];
+    if (!text) throw new Error(`bouton « ${BUTTONS[k]} » non traduit en ${l}`);
+    return text;
+  };
+  const fill = (s) => s.replaceAll('{email}', LEGAL_CONTACT).replace(/\{(profile|delete|confirm)\}/g, (_, k) => label(k));
+  return { ...d, sections: d.sections.map(([h, ps]) => [h, ps.map(fill)]) };
+}
+const DOCS = { terms: (l) => legalDoc('terms', l), privacy: (l) => legalDoc('privacy', l), 'delete-account': deleteDoc };
+
 function page(doc) {
   const blocks = LEGAL_LANGS.map((l) => {
-    const { title, sections } = legalDoc(doc, l);
-    const other = legalDoc(doc === 'terms' ? 'privacy' : 'terms', l).title;
+    const { title, sections, intro, mail: button, subject } = DOCS[doc](l);
+    const others = Object.keys(DOCS).filter((d) => d !== doc);
     return `<article lang="${l}" data-lang="${l}" hidden>
   <h1>${esc(title)}</h1>
-  <p class="updated">${UPDATED[l]}${date(l)}</p>
+  <p class="updated">${UPDATED[l]}${date(l)}</p>${intro ? `
+  <p>${esc(intro)}</p>
+  <p><a class="button" href="mailto:${LEGAL_CONTACT}?subject=${encodeURIComponent(subject)}">${esc(button)}</a></p>` : ''}
 ${sections.map(([h, ps], i) => `  <section id="s${i + 1}"><h2>${esc(h)}</h2>${ps.map((p) => `<p>${mail(p)}</p>`).join('')}</section>`).join('\n')}
-  <p class="other"><a href="${doc === 'terms' ? 'privacy' : 'terms'}.html?lang=${l}">${esc(other)} →</a></p>
+${others.map((d) => `  <p class="other"><a href="${d}.html?lang=${l}">${esc(DOCS[d](l).title)} →</a></p>`).join('\n')}
 </article>`;
   }).join('\n');
   return `<!DOCTYPE html>
@@ -31,7 +50,7 @@ ${sections.map(([h, ps], i) => `  <section id="s${i + 1}"><h2>${esc(h)}</h2>${ps
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TCG Finder – ${esc(LEGAL[doc].en.title)}</title>
+<title>TCG Finder – ${esc(DOCS[doc]('en').title)}</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; background: #07080B; color: #E8EAF0; font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
@@ -48,7 +67,10 @@ ${sections.map(([h, ps], i) => `  <section id="s${i + 1}"><h2>${esc(h)}</h2>${ps
   p { color: #C5C9D3; }
   a { color: #F5B82E; }
   a[href^="mailto:"] { white-space: nowrap; }
-  .other { text-align: center; margin-top: 24px; }
+  .button { display: inline-block; background: #F5B82E; color: #07080B; font-weight: 700; text-decoration: none; border-radius: 999px; padding: 12px 22px; margin: 4px 0; }
+  a.button { white-space: normal; }
+  .other { text-align: center; margin: 10px 0; }
+  section + .other { margin-top: 24px; }
 </style>
 </head>
 <body>
@@ -74,11 +96,12 @@ ${blocks}
 }
 
 await mkdir(out, { recursive: true });
-for (const doc of ['terms', 'privacy']) await writeFile(`${out}/${doc}.html`, page(doc));
+for (const doc of Object.keys(DOCS)) await writeFile(`${out}/${doc}.html`, page(doc));
 await writeFile(`${out}/index.html`, `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TCG Finder</title>
 <body style="background:#07080B;color:#E8EAF0;font:16px system-ui,sans-serif;padding:28px">
 <p><a style="color:#F5B82E" href="terms.html">${LEGAL_LANGS.map((l) => esc(legalDoc('terms', l).title)).join(' · ')}</a></p>
 <p><a style="color:#F5B82E" href="privacy.html">${LEGAL_LANGS.map((l) => esc(legalDoc('privacy', l).title)).join(' · ')}</a></p>
+<p><a style="color:#F5B82E" href="delete-account.html">${LEGAL_LANGS.map((l) => esc(DELETE_ACCOUNT[l].title)).join(' · ')}</a></p>
 <p>Contact : <a style="color:#F5B82E" href="mailto:${LEGAL_CONTACT}">${LEGAL_CONTACT}</a></p></body>
 `);
-console.log(`pages légales : ${out}/terms.html, ${out}/privacy.html (${LEGAL_LANGS.length} langues)`);
+console.log(`pages légales : ${Object.keys(DOCS).map((d) => `${out}/${d}.html`).join(', ')} (${LEGAL_LANGS.length} langues)`);
