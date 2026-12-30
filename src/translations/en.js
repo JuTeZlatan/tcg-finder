@@ -722,4 +722,10 @@ export default {
   "Petites images": "Small images",
   "Scanne ou ajoute ta première carte": "Scan or add your first card",
   "Sombre": "Dark",
+  "La fiche est remplie avec le texte lu sur la carte : vérifie chaque champ.": "The form is filled in from the text read on the card: check each field.",
+  "Connecte-toi pour que la photo soit reconnue (compte gratuit).": "Sign in to have the photo recognised (free account).",
+  "Confirme ton adresse e-mail pour que la photo soit reconnue : ouvre le lien reçu par e-mail.": "Confirm your email address to have the photo recognised: open the link you received by email.",
+  "Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.": "You have reached today’s limit of recognised photos: it resets tomorrow.",
+  "La reconnaissance des photos est en pause pour le moment.": "Photo recognition is paused for now.",
+  "Version {v}": "Version {v}",
 };

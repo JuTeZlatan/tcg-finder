@@ -110,7 +110,7 @@ function CustomCardForm() {
   // est configuré (réservé à Topps, payant à l'usage), recherche de la photo sur le web. Les champs encore vides sont
   // remplis (ce qui est déjà saisi est gardé). « Reconnaître la carte » refait la recherche sur la photo choisie.
   const [unread, setUnread] = useState(false); // nom illisible sur la photo
-  const [lens, setLens] = useState(null); // null | 'busy' | 'done' | 'none'
+  const [lens, setLens] = useState(null); // null | 'busy' | 'done' | 'none' | photo refusée : 'account' | 'confirm' | 'day' | 'pause'
   // Au plus vite : le texte déjà lu par le scanner n'est pas relu ; la recherche au catalogue part tout de suite
   // avec ce texte, en même temps que la recherche de la photo sur le web ; elle n'est refaite que si le web apporte
   // un nom ou un numéro qui change la recherche et que la carte n'a pas été identifiée.
@@ -145,13 +145,14 @@ function CustomCardForm() {
     const ocrNames = read.names || [];
     step(15, t('Recherche de la photo sur le web…'));
     const early = priceEnabled && (first.name?.trim() || ocrNames.length || numKeyOf(first.number)) && !form.pc ? searchPrice(first, ocrNames, read.nameSure) : null;
-    const web = await webAsk;
+    const answer = await webAsk;
+    const web = answer?.refused ? null : answer;
     webTitles.current = web ? [...web.bestGuess, ...web.titles] : [];
     const found = parseToppsWeb(web, ocrText, params.back || '');
     const any = ['name', 'series', 'year', 'number', 'team', 'parallel'].some((k) => found[k] && found[k] !== 'Topps');
     // Seuls les champs encore vides sont remplis : la carte du catalogue, si elle est déjà trouvée, fait foi.
     setForm((f) => ({ ...fill(f, found), image: f.image, pc: f.pc }));
-    setLens(any ? 'done' : 'none');
+    setLens(answer?.refused || (any ? 'done' : 'none'));
     step(40, t('Vérification au catalogue des cotes…'));
     const next = fill(first, found);
     if (!priceEnabled || !(next.name?.trim() || numKeyOf(next.number)) || form.pc) return;
@@ -480,6 +481,20 @@ function CustomCardForm() {
         {lens === 'busy' ? <Text style={styles.readHint}>{t('Recherche de la carte : texte du recto et du dos, puis photo cherchée sur le web…')}</Text> : null}
         {lens === 'done' ? <Text style={styles.readHint}>{t('Fiche complétée d’après la recherche de la photo sur le web : vérifie chaque champ.')}</Text> : null}
         {lens === 'none' ? <Text style={styles.hint}>{t('Carte introuvable sur le web (ou pas de réseau) : complète la fiche à la main.')}</Text> : null}
+        {REFUSED[lens] ? (
+          <View style={styles.checkBox}>
+            <View style={styles.checkRow}>
+              <Ionicons name="information-circle" size={20} color={colors.text} />
+              <Text style={styles.checkText}>{`${REFUSED[lens]()} ${t('La fiche est remplie avec le texte lu sur la carte : vérifie chaque champ.')}`}</Text>
+            </View>
+            {lens === 'account' || lens === 'confirm' ? (
+              <Pressable style={[styles.pcBtn, { alignSelf: 'flex-start' }]} onPress={() => router.navigate('/menu')} accessibilityRole="button">
+                <Ionicons name="person" size={16} color={colors.accent} />
+                <Text style={styles.photoBtnText}>{lens === 'account' ? t('Se connecter') : t('Profil')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
         {priceEnabled && check ? (
           <View style={[styles.checkBox, check.ok && { backgroundColor: colors.successSoft }, check !== 'busy' && !check.ok && { backgroundColor: colors.dangerSoft }]}>
@@ -757,6 +772,14 @@ function CustomCardForm() {
     </View>
   );
 }
+
+// Photo pas cherchée sur le web : pourquoi (voir lookupWeb, src/lib/webLens.js).
+const REFUSED = {
+  account: () => t('Connecte-toi pour que la photo soit reconnue (compte gratuit).'),
+  confirm: () => t('Confirme ton adresse e-mail pour que la photo soit reconnue : ouvre le lien reçu par e-mail.'),
+  day: () => t('Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.'),
+  pause: () => t('La reconnaissance des photos est en pause pour le moment.'),
+};
 
 // Champs vérifiés au catalogue (libellés renvoyés par pcMatch → champ de la fiche).
 const HALF_WIDTH = new Set(['serial', 'number', 'year', 'series', 'parallel', 'price', 'purchase']);

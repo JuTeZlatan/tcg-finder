@@ -722,4 +722,10 @@ export default {
   "Petites images": "Imágenes pequeñas",
   "Scanne ou ajoute ta première carte": "Escanea o añade tu primera carta",
   "Sombre": "Oscuro",
+  "La fiche est remplie avec le texte lu sur la carte : vérifie chaque champ.": "La ficha se rellena con el texto leído en la carta: comprueba cada campo.",
+  "Connecte-toi pour que la photo soit reconnue (compte gratuit).": "Inicia sesión para que se reconozca la foto (cuenta gratuita).",
+  "Confirme ton adresse e-mail pour que la photo soit reconnue : ouvre le lien reçu par e-mail.": "Confirma tu correo electrónico para que se reconozca la foto: abre el enlace que recibiste por correo.",
+  "Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.": "Has alcanzado el límite de fotos reconocidas de hoy: se reinicia mañana.",
+  "La reconnaissance des photos est en pause pour le moment.": "El reconocimiento de fotos está en pausa por ahora.",
+  "Version {v}": "Versión {v}",
 };

@@ -722,4 +722,10 @@ export default {
   "Petites images": "小图",
   "Scanne ou ajoute ta première carte": "扫描或添加你的第一张卡牌",
   "Sombre": "深色",
+  "La fiche est remplie avec le texte lu sur la carte : vérifie chaque champ.": "表单已根据卡牌上读取的文字填写：请检查每个字段。",
+  "Connecte-toi pour que la photo soit reconnue (compte gratuit).": "登录后即可识别照片（账户免费）。",
+  "Confirme ton adresse e-mail pour que la photo soit reconnue : ouvre le lien reçu par e-mail.": "请先确认你的邮箱地址再识别照片：打开邮件中收到的链接。",
+  "Tu as atteint la limite de photos reconnues pour aujourd’hui : elle repart à zéro demain.": "你已达到今天的照片识别上限：明天重新计数。",
+  "La reconnaissance des photos est en pause pour le moment.": "照片识别目前暂停。",
+  "Version {v}": "版本 {v}",
 };

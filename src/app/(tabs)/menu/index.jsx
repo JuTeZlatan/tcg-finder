@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
+import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -96,6 +97,7 @@ export default function ProfileScreen() {
       </Group>
       {/* Tout effacer (téléphone et compte en ligne) ; supprimer le compte. */}
       <DataActions />
+      <Text style={styles.version}>{t('Version {v}', { v: VERSION })}</Text>
 
       <Sheet visible={sheet === 'avatar'} onClose={close}>
         <Text style={styles.sheetTitle}>{t('Choisir un avatar')}</Text>
@@ -126,7 +128,11 @@ export default function ProfileScreen() {
   );
 }
 
+// « 1.0.0 (3) » : version de l'appli et numéro du Play Store (à donner en cas de problème).
+const VERSION = [Constants.expoConfig?.version, Constants.expoConfig?.android?.versionCode && `(${Constants.expoConfig.android.versionCode})`].filter(Boolean).join(' ');
+
 const useStyles = themedStyles((colors) => ({
+  version: { color: colors.muted, fontSize: 13, textAlign: 'center', paddingTop: 6 },
   page: { paddingHorizontal: 16, paddingBottom: 32, gap: 14 },
   head: { alignItems: 'center', gap: 8, paddingBottom: 34 },
   edit: { position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },

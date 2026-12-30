@@ -15,7 +15,7 @@ La clé Google reste dans le relais (secret Cloudflare), jamais dans l'appli.
 2. Facturation activée (1 000 recherches gratuites par mois, puis environ 3,50 $ les 1 000).
 3. API et services → Bibliothèque → **Cloud Vision API** → Activer.
 4. API et services → Identifiants → Créer des identifiants → **Clé API** ; restriction d'API : Cloud Vision API seulement.
-5. Protection de la facture : quota de requêtes par jour (ex. 100) sur Cloud Vision API, budget avec alerte (ex. 5 €).
+5. Budget avec alerte (Facturation → Budgets et alertes, ex. 1 €) ; la limite des photos est tenue par le relais (plus bas).
 
 ### Cloudflare
 1. https://dash.cloudflare.com (compte gratuit) → Workers & Pages → Créer un Worker nommé `tcg-lens`.
@@ -24,6 +24,27 @@ La clé Google reste dans le relais (secret Cloudflare), jamais dans l'appli.
 4. Adresse du Worker (`https://tcg-lens.<compte>.workers.dev`) dans `.env` : `EXPO_PUBLIC_LENS_URL=…`, puis recompiler l'appli.
 
 Sans `EXPO_PUBLIC_LENS_URL`, l'appli fonctionne comme avant (lecture du texte seulement).
+
+## Protection contre les abus et dépenses
+
+L'adresse du relais est publique : tout est donc vérifié par le relais lui-même.
+- **Photos (payantes)** : compte TCG Finder obligatoire, adresse e-mail confirmée. Le relais vérifie la preuve de connexion
+  de Firebase ; 60 photos par compte et par jour.
+- **Limite de toute l'appli** : 3 000 photos par mois (1 000 gratuites, puis environ 7 $ au plus), un cinquième par jour au
+  plus. Au-delà : reconnaissance en pause jusqu'au mois suivant, l'appli lit seulement le texte de la carte. À changer
+  dans Cloudflare : le Worker → Paramètres → Variables et secrets → variable **PHOTO_MONTH_MAX** (texte, ex. `10000` ;
+  `0` arrête tout).
+- **Recherches de prix** : 1 000 par jour et par compte (ou par adresse sans compte) ; 120 demandes par minute et par
+  adresse. Une panne des compteurs ne bloque jamais un prix, mais arrête les photos (jamais de dépense non comptée).
+- Comptes et adresses : empreintes seulement, effacées au bout de deux jours.
+
+Alertes : `GET <adresse du Worker>/etat` donne le niveau du mois (0 : gratuit ; 1 : 80 % du gratuit ; 2 : payant ; 3 : moitié
+de la part payante ; 4 : en pause). `.github/workflows/relay-watch.yml` le lit deux fois par jour et ouvre un ticket GitHub
+(donc un e-mail) quand il monte. En plus, côté Google : Facturation → **Budgets et alertes** (e-mail de Google selon la
+dépense réelle, avec quelques heures de retard ; une alerte n'arrête rien, c'est la limite du relais qui arrête).
+
+Les données de la base D1 sont obligatoires pour les photos : sans la liaison **DB**, la reconnaissance est en pause.
+Essais : `C:/tcgb/essais-serveur/relais-abus.mjs` et `relais-cotes.mjs` (simulateur Miniflare, aucun appel réel).
 
 ## Cote PriceCharting (cartes Topps)
 
@@ -49,7 +70,7 @@ file d'attente commune à toutes les copies du Worker ; les scans passent avant 
 2. Le Worker → Paramètres → **Liaisons** → Ajouter → Base de données D1 : nom de variable **DB**, base `tcg-cotes`.
 3. Le Worker → Modifier le code : recoller `lens-worker.js`, déployer.
 4. Le Worker → Paramètres → **Déclencheurs** → Cron → Ajouter : `* * * * *` (chaque minute).
-Sans la base, le Worker marche comme avant ; les prix des cartes Hobby ne se mettent simplement pas à jour tout seuls.
+Sans la base, les prix des cartes Hobby ne se mettent pas à jour tout seuls et la reconnaissance des photos est en pause.
 Limites gratuites par jour : 100 000 requêtes, 5 millions de lignes lues (2 par carte demandée), 100 000 écrites (2 par
 cote mise à jour). Plus de 28 800 cartes suivies : passer aux fichiers CSV de PriceCharting (un fichier par jour, compris
 dans l'abonnement Legendary), à importer dans la même table `quotes`.

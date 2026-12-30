@@ -44,8 +44,12 @@ yarn-error.*
 pipeline/out/
 pipeline/*.log
 
-# APK compilée
+# Applis compilées et clé de signature
 *.apk
+*.aab
+/play-store/
+signature.properties
+*.keystore
 
 # Clé API Riot (collecte seulement, jamais dans l’appli)
 pipeline/riot-key.txt

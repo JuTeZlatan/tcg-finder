@@ -1,0 +1,44 @@
+# Alerte de dépense de la reconnaissance des photos (scan Hobby, Google Cloud Vision : 1 000 photos gratuites par mois,
+# puis payantes). Deux fois par jour, lit le niveau du mois donné par le relais (GET /etat, relay/lens-worker.js) et, quand
+# il monte, ouvre un ticket attribué au propriétaire du dépôt : GitHub lui envoie alors un e-mail. Un ticket par niveau et
+# par mois au plus. Relais injoignable ou pas encore à jour : rien.
+name: Alerte de dépense du relais
+
+on:
+  schedule:
+    - cron: '41 7 * * *'
+    - cron: '41 17 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          url=$(grep -oP '^EXPO_PUBLIC_LENS_URL=\K\S+' .env)
+          answer=$(curl -sf --max-time 20 "${url%/}/etat" || true)
+          month=$(jq -r '.month // empty' <<< "$answer" 2>/dev/null || true)
+          level=$(jq -r '.level // empty' <<< "$answer" 2>/dev/null || true)
+          echo "Mois ${month:-?}, niveau ${level:-inconnu}"
+          case "$level" in
+            1) text="80 % des photos gratuites du mois sont utilisées. Rien n'est encore payant." ;;
+            2) text="Les photos gratuites du mois sont finies : chaque photo reconnue est maintenant payée à Google (environ 3,50 \$ les 1 000)." ;;
+            3) text="La moitié de la part payante autorisée ce mois-ci est utilisée." ;;
+            4) text="La limite du mois est atteinte : la reconnaissance des photos est en pause jusqu'au mois prochain, il n'y aura pas de dépense en plus. L'appli continue de lire le texte des cartes. Pour la relancer : augmenter PHOTO_MONTH_MAX dans Cloudflare." ;;
+            *) exit 0 ;;
+          esac
+          title="Reconnaissance des photos, $month : niveau $level sur 4"
+          known=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 100 --json title --jq '.[].title')
+          if grep -qxF "$title" <<< "$known"; then echo "Déjà signalé."; exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --assignee "$OWNER" --title "$title" --body "$text
+
+          Détail et réglages : relay/README.md."

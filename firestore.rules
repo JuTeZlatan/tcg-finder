@@ -1,10 +1,52 @@
 rules_version = '2';
 // Règles de la base Firestore (à coller dans la console Firebase → Firestore Database → Règles) :
-// chaque compte ne peut lire et écrire que ses propres données, sous users/{son identifiant}.
+// - chaque compte ne lit, n'écrit et n'efface que ses propres données, sous users/{son identifiant} ;
+// - écrire demande une adresse e-mail confirmée (ou un compte Google) : un compte créé à la chaîne avec de fausses
+//   adresses ne peut rien enregistrer. Lire et effacer restent toujours permis (suppression du compte) ;
+// - seuls les emplacements dont l'appli se sert existent (fiche, cartes, photos), avec des tailles bornées ; tout le reste
+//   est refusé. Les noms des champs ne sont pas vérifiés un par un : une nouvelle version de l'appli peut en ajouter.
+// Essais : C:/tcgb/essais-serveur/regles.mjs (émulateur Firebase). Écritures de l'appli : src/lib/sync.js.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function confirmed() {
+      return request.auth.token.email_verified == true || 'google.com' in request.auth.token.firebase.identities;
+    }
+    // Champ absent ou vide (null) accepté : un réglage jamais rempli ne doit pas bloquer la sauvegarde.
+    function mapOrNone(field) {
+      let v = request.resource.data.get(field, null);
+      return v == null || v is map;
+    }
+    function shortList(field) {
+      let v = request.resource.data.get(field, null);
+      return v == null || (v is list && v.size() <= 5000);
+    }
+
+    match /users/{uid} {
+      // Fiche du compte : pseudo, réglages, cartes recherchées, alertes, historique de valeur, marques des téléphones.
+      allow get, delete: if owner(uid);
+      allow create, update: if owner(uid) && confirmed()
+        && request.resource.data.size() <= 60
+        && mapOrNone('wishlist') && mapOrNone('alerts') && mapOrNone('revs')
+        && shortList('history') && shortList('followed');
+
+      // Cartes : une fiche par carte (ou le repère d'une carte retirée).
+      match /items/{item} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && confirmed()
+          && request.resource.data.size() <= 60
+          && request.resource.data.key is string && request.resource.data.key.size() <= 1000;
+      }
+
+      // Photos des cartes Hobby et de l'avatar : une image réduite, en texte (base64), et rien d'autre.
+      match /photos/{photo} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && confirmed()
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 700000;
+      }
     }
   }
 }

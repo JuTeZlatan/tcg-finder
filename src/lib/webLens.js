@@ -3,28 +3,43 @@
 // personnage…) et les titres des pages où l'image a été trouvée (annonces eBay, cotes, checklists…).
 // Réservée aux cartes Topps (payante à l'usage) : le scan des autres jeux n'envoie jamais rien. Sans relais configuré
 // (EXPO_PUBLIC_LENS_URL), rien n'est envoyé : la fiche Topps se contente du texte lu.
+// Compte obligatoire pour les photos : le relais vérifie la preuve de connexion et compte les photos de chacun.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 const LENS_URL = process.env.EXPO_PUBLIC_LENS_URL || '';
 export const lensEnabled = !!LENS_URL;
 const TIMEOUT = 10000;
 
-// { bestGuess: [texte], entities: [[nom, score]], titles: [titre] } ou null (pas de relais, pas de réseau, erreur).
+// Preuve de connexion : null sans compte, erreur sans réseau (chargée à la demande : ce fichier sert aussi à la tâche de
+// fond, sans compte).
+const proofOf = async (renew) => (await import('./firebase')).accountProof(renew);
+// Pour un prix, elle est facultative : absente ou trop lente à venir, la demande part sans elle.
+const proofIfReady = () => Promise.race([proofOf().catch(() => null), new Promise((r) => setTimeout(r, 3000, null))]);
+const headersWith = (proof) => ({ 'content-type': 'application/json', ...(proof ? { authorization: `Bearer ${proof}` } : {}) });
+
+// { bestGuess: [texte], entities: [[nom, score]], titles: [titre] } ; null (pas de relais, pas de réseau, erreur) ; ou
+// { refused } si la photo n'a pas été cherchée : 'account' (pas de compte), 'confirm' (adresse e-mail pas encore
+// confirmée), 'day' (limite du jour du compte), 'pause' (limite de toute l'appli).
 export async function lookupWeb(uri) {
   if (!LENS_URL || !uri) return null;
   try {
+    const proof = await proofOf();
+    if (!proof) return { refused: 'account' };
     // Photo réduite à 800 px de large : assez pour la recherche, rapide à envoyer.
     const ref = await ImageManipulator.manipulate(uri).resize({ width: 800 }).renderAsync();
     const { base64 } = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
-    const res = await fetch(LENS_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ image: base64 }),
-      signal: ctrl.signal,
-    }).finally(() => clearTimeout(timer));
-    if (!res.ok) return null;
+    const send = (p) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+      return fetch(LENS_URL, { method: 'POST', headers: headersWith(p), body: JSON.stringify({ image: base64 }), signal: ctrl.signal }).finally(() => clearTimeout(timer));
+    };
+    let res = await send(proof);
+    // Preuve refusée (téléphone mal à l'heure : expirée sans qu'il le sache) : renouvelée une fois.
+    if (res.status === 401) {
+      const fresh = await proofOf(true);
+      if (fresh) res = await send(fresh);
+    }
+    if (!res.ok) return [401, 403, 429].includes(res.status) ? { refused: (await res.json().catch(() => null))?.refused || 'pause' } : null;
     const out = await res.json();
     return { bestGuess: out.bestGuess || [], entities: out.entities || [], titles: out.titles || [] };
   } catch {
@@ -83,13 +98,14 @@ export async function lookupPrices(ids) {
   return all;
 }
 async function askPrice(query, id, sites) {
+  const headers = headersWith(await proofIfReady());
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), PRICE_TIMEOUT);
     try {
       const res = await fetch(LENS_URL, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers,
         body: JSON.stringify(id ? { priceId: String(id) } : { price: query.trim(), ...(sites ? { sites } : {}) }),
         signal: ctrl.signal,
       });

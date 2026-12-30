@@ -66,7 +66,20 @@ export async function isVerified(user, reload) {
   if (!user) return false;
   if (user.providerData.some((p) => p.providerId === 'google.com')) return true;
   if (reload) await user.reload().catch(() => {});
-  return auth.currentUser?.emailVerified ?? user.emailVerified;
+  const ok = auth.currentUser?.emailVerified ?? user.emailVerified;
+  if (ok) await renewProof(user).catch(() => {});
+  return ok;
+}
+// Adresse confirmée après la connexion : la preuve de connexion gardée par l'appli (valable une heure) dit encore « pas
+// confirmée », et la base en ligne refuserait la sauvegarde. Renouvelée tout de suite, une seule fois.
+async function renewProof(user) {
+  const { claims } = await user.getIdTokenResult();
+  if (!claims.email_verified) await user.getIdToken(true);
+}
+// Preuve de connexion jointe aux demandes faites au relais (jeton signé par Google, renouvelé tout seul) ; null sans compte.
+export async function accountProof(renew = false) {
+  await auth.authStateReady();
+  return auth.currentUser ? auth.currentUser.getIdToken(renew) : null;
 }
 export const resetPassword = (email) => {
   inAppLanguage();
