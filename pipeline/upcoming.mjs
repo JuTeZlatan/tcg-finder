@@ -5,7 +5,7 @@
 // par son nom anglais ; une annonce officielle absente de TCGplayer est ajoutée.
 // Sortie : pipeline/out/upcoming.json = [{ tcg, name (anglais), names: { langue: nom }, date, dates: { langue: date },
 // code, image, region?, approx?, sources }], de la plus ancienne à la plus lointaine.
-import { getJSON, groupImage, previousJSON, similarity, tcgcsvGroups, writeJSON } from './lib.mjs';
+import { groupDate, getJSON, groupImage, previousJSON, similarity, tcgcsvGroups, writeJSON } from './lib.mjs';
 import { codeKey, nameKey, officialReleases } from './upcomingSources.mjs';
 
 // Naruto Mythos : absent de TCGplayer (sa catégorie « Naruto Card Game » est un autre jeu) → annonces officielles.
@@ -44,8 +44,8 @@ export async function build(outDir) {
     const oldIds = groups.filter((g) => (g.publishedOn || '').slice(0, 10) < day(-365)).map((g) => g.groupId).sort((a, b) => a - b);
     const cutoff = oldIds.length ? oldIds[Math.floor(oldIds.length * 0.95)] : 0;
     for (const g of groups) {
-      const date = (g.publishedOn || '').slice(0, 10);
-      if (!inRange(date) || g.groupId <= cutoff) continue;
+      const date = groupDate(g); // (null : groupe sans date, que TCGplayer dit « publié » aujourd'hui)
+      if (!date || !inRange(date) || g.groupId <= cutoff) continue;
       // Visuel : image du booster (ou du produit scellé) chez TCGplayer, quand elle existe déjà.
       const image = (await groupImage(categoryId, g.groupId).catch(() => null)) || null;
       out.push({ tcg, name: g.name, date, code: g.abbreviation || null, image, sources: ['TCGplayer'] });

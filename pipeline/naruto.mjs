@@ -56,7 +56,7 @@ export async function build(outDir) {
     const bySet = new Map();
     for (const c of cards) {
       const id = setOf(c.SKU);
-      if (!bySet.has(id)) bySet.set(id, { id, name: c.Set || id, cards: [] });
+      if (!bySet.has(id)) bySet.set(id, { id, name: id === 'PR' ? 'Promos' : c.Set || id, cards: [] });
       bySet.get(id).cards.push(c);
     }
     const sets = [...bySet.values()]

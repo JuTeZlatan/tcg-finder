@@ -222,6 +222,8 @@ export async function build(outDir) {
 // couleurs réduites à 6 × 8 par moyenne de 2 × 2 cases — CardIndex.kt fait la même réduction sur l'image filmée).
 // fpi/<jeu>/<langue>.json : { n, dim, s, cards: [[[id, extension, nom, numéro], …], …] } — cartes de chaque image,
 // dans le même ordre (une même illustration peut servir à plusieurs cartes : rééditions).
+// fpi/index.json : { « jeu/langue » : empreinte du contenu } — un téléphone ne retélécharge un index (jusqu'à 24 Mo) que
+// s'il a changé. Images rangées par adresse : même contenu d'un jour à l'autre tant qu'aucune carte ne s'ajoute.
 export const INDEX_DIM = 192 + 48 + 48;
 export function reduce(fp) {
   const out = new Int8Array(INDEX_DIM);
@@ -248,8 +250,9 @@ async function writeIndexes(outDir, cards, cache) {
     if (!byUrl.has(c.url)) byUrl.set(c.url, { v, cards: [] });
     byUrl.get(c.url).cards.push([c.id, c.setId, c.name, c.number]);
   }
+  const published = {};
   for (const [key, byUrl] of groups) {
-    const entries = [...byUrl.values()];
+    const entries = [...byUrl].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, e]) => e);
     const bin = Buffer.alloc(entries.length * INDEX_DIM);
     entries.forEach((e, i) => {
       const b = Buffer.from(e.v, 'base64');
@@ -257,7 +260,11 @@ async function writeIndexes(outDir, cards, cache) {
     });
     await mkdir(`${outDir}/fpi/${key.split('/')[0]}`, { recursive: true });
     await writeFile(`${outDir}/fpi/${key}.bin`, bin);
-    await writeJSON(`${outDir}/fpi/${key}.json`, { n: entries.length, dim: INDEX_DIM, s: SCALE, cards: entries.map((e) => e.cards) });
+    const index = { n: entries.length, dim: INDEX_DIM, s: SCALE, cards: entries.map((e) => e.cards) };
+    const h = createHash('sha1').update(bin).update(JSON.stringify(index)).digest('hex').slice(0, 16);
+    published[key] = h;
+    await writeJSON(`${outDir}/fpi/${key}.json`, { ...index, h });
   }
+  await writeJSON(`${outDir}/fpi/index.json`, published);
   console.log(`  index de reconnaissance : ${[...groups].map(([k, m]) => `${k} ${m.size}`).join(', ')}`);
 }

@@ -439,7 +439,7 @@ export function addTcgplayerVariants({ sets, products, groups, makeCard, setIdPr
     card.prices = (card.prices || []).filter(Boolean); // pas encore de prix : aucun bloc vide
     let set = bySetGroup.get(p.groupId);
     if (!set) {
-      const date = g?.publishedOn?.slice(0, 10) || '';
+      const date = groupDate(g) || '';
       const code = g?.abbreviation || String(p.groupId);
       set = { id: setIdPrefix + code, name: g?.name || code, subtitle: date ? `${code} · ${date}` : code, date, cards: [], tcgGroupId: p.groupId };
       sets.push(set);
@@ -456,13 +456,21 @@ export function addTcgplayerVariants({ sets, products, groups, makeCard, setIdPr
 
 // Visuel d'extension pour les jeux sans logo publié (One Piece, Lorcana, Riftbound, Dragon Ball) : image du booster
 // (sinon de la boîte, sinon du premier produit scellé) du groupe TCGplayer relié à l'extension (`set.tcgGroupId`).
+// Produit sans photo (réponse 403) : le suivant de la liste sert à la place.
 const sealedCache = new Map();
 export async function groupImage(categoryId, groupId) {
   if (!sealedCache.has(groupId)) {
     const sealed = (await tcgcsvGroupProducts(categoryId, groupId).catch(() => [])).filter((p) => !p.number && p.thumb);
-    const pick = (re) => sealed.find((p) => re.test(p.name) && !/case|bundle|sleeved|blister/i.test(p.name));
-    const p = pick(/booster pack/i) || pick(/booster (box|display)/i) || pick(/booster|deck/i) || sealed[0];
-    sealedCache.set(groupId, p ? p.thumb.replace(/_400w\.jpg$/, '_200w.jpg') : null);
+    const plain = sealed.filter((p) => !/case|bundle|sleeved|blister/i.test(p.name));
+    const ranked = [...[/booster pack/i, /booster (box|display)/i, /booster|deck/i].flatMap((re) => plain.filter((p) => re.test(p.name))), ...sealed];
+    let image = null;
+    for (const url of [...new Set(ranked.map((p) => p.thumb.replace(/_400w\.jpg$/, '_200w.jpg')))].slice(0, 8)) {
+      if ((await imageExists(url)) !== false) { // (site injoignable : dans le doute, l'image est gardée)
+        image = url;
+        break;
+      }
+    }
+    sealedCache.set(groupId, image);
   }
   return sealedCache.get(groupId);
 }

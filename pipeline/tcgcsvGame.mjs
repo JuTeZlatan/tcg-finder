@@ -4,7 +4,7 @@
 // extensions (pour en dériver une autre langue).
 import {
   sleep, clean, htmlToText, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, buildProductIndex, matchByPrice,
-  getUsdToEur, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg, addSetImages,
+  getUsdToEur, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg, addSetImages, groupDate,
 } from './lib.mjs';
 
 // Champs TCGplayer déjà affichés ailleurs (ou trop techniques).
@@ -66,8 +66,8 @@ export async function buildTcgcsvGame(outDir, { id, label, categoryId, cardmarke
         ],
       };
     });
-    const date = (g.publishedOn || '').slice(0, 10);
-    sets.push({ id: g.abbreviation || String(g.groupId), name: g.name, subtitle: `${g.abbreviation || ''}${date ? ` · ${date}` : ''}`, date, cards, tcgGroupId: g.groupId });
+    const date = groupDate(g) || '';
+    sets.push({ id: g.abbreviation || String(g.groupId), name: g.name, subtitle: [g.abbreviation, date].filter(Boolean).join(' · '), date, cards, tcgGroupId: g.groupId });
   }
   // Abréviations parfois partagées : on garantit des identifiants uniques.
   const seen = new Map();

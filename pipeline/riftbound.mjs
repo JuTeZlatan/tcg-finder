@@ -3,7 +3,7 @@
 import {
   tcgplayerDetails, getJSON, getText, sleep, htmlToText, normName, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice,
   getUsdToEur, tcgcsvPrices, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg,
-  isRecent, addTcgplayerVariants, productTag, addSetImages,
+  isRecent, addTcgplayerVariants, productTag, addSetImages, groupDate,
 } from './lib.mjs';
 
 // L'anglais d'abord : la version française n'est publiée que si ses noms diffèrent vraiment des noms anglais.
@@ -243,7 +243,7 @@ export async function build(outDir) {
           ].filter(Boolean),
         };
       });
-      const date = setOrder.get(set.id) || group?.publishedOn?.slice(0, 10) || '';
+      const date = setOrder.get(set.id) || groupDate(group) || '';
       sets.push({ id: set.id, name: set.name, subtitle: date ? `${set.id} · ${date}` : set.id, date, cards, tcgGroupId: group?.groupId });
     }
     addVariants(sets, { allProducts: await allProducts(), groups: tcgGroupsById, cm, cmUsed, fx, lang });

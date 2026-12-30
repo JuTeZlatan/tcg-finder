@@ -3,10 +3,11 @@
 // - produit TCGplayer exact de chaque carte (via TCGCSV) → prix du jour, lien produit, date de sortie ;
 //   les versions d'une même carte sont départagées grâce aux prix relevés par OPTCG API pour chaque identifiant officiel ;
 // - prix Cardmarket via ses fichiers publics, associés par code de carte puis par proximité de prix.
+import { join } from 'node:path';
 import {
-  tcgplayerDetails, getJSON, getText, sleep, htmlToText, clean, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice,
+  tcgplayerDetails, previousJSON, writeJSON, getJSON, getText, sleep, htmlToText, clean, loadCardmarket, cardmarketBlock, cardmarketRef, cardmarketLow, matchByPrice,
   getUsdToEur, tcgcsvGroups, tcgcsvGroupProducts, tcgplayerBlock, tcgplayerRef, isFoilOnly, writeTcg,
-  isRecent, addTcgplayerVariants, productTag, addSetImages,
+  isRecent, addTcgplayerVariants, productTag, addSetImages, groupDate,
 } from './lib.mjs';
 
 // Le site japonais a plus de séries (sorties en avance au Japon) ; leurs prix sont ceux des cartes internationales de même code.
@@ -58,19 +59,32 @@ function parseCards(html, site) {
 }
 
 // identifiant officiel (ex. EB01-012_r1) → relevés OPTCG API (un même identifiant peut exister dans plusieurs sets)
-async function optcgCards() {
+// Ce site ne sert qu'à reconnaître les versions (et de prix de secours) : en panne ou incomplet, ses derniers relevés
+// publiés (onepiece/optcg.json : id → [[extension, prix, date]]) prennent le relais, sans bloquer les prix du jour.
+const OPTCG_COPY = 'onepiece/optcg.json';
+async function optcgCards(outDir) {
   const map = new Map();
   const add = (list) => {
     for (const c of list || []) {
       if (!map.has(c.card_image_id)) map.set(c.card_image_id, []);
-      map.get(c.card_image_id).push(c);
+      map.get(c.card_image_id).push({ set_id: c.set_id, market_price: c.market_price, date_scraped: c.date_scraped });
     }
   };
-  add(await getJSON(`${OPTCG}/allSetCards/`));
-  for (const d of (await getJSON(`${OPTCG}/allDecks/`)) || []) {
-    add(await getJSON(`${OPTCG}/decks/${d.structure_deck_id}/`));
-    await sleep(100);
+  const before = await previousJSON(OPTCG_COPY);
+  try {
+    add(await getJSON(`${OPTCG}/allSetCards/`));
+    for (const d of (await getJSON(`${OPTCG}/allDecks/`)) || []) {
+      add(await getJSON(`${OPTCG}/decks/${d.structure_deck_id}/`));
+      await sleep(100);
+    }
+  } catch (e) {
+    if (!before) throw e;
+    console.log(`::warning::onepiece : OPTCG API indisponible (${e.message}), derniers relevés publiés repris`);
   }
+  for (const [id, rows] of Object.entries(before || {})) {
+    if (!map.has(id)) map.set(id, rows.map(([set_id, market_price, date_scraped]) => ({ set_id, market_price, date_scraped })));
+  }
+  await writeJSON(join(outDir, OPTCG_COPY), Object.fromEntries([...map].map(([id, rows]) => [id, rows.map((r) => [r.set_id, r.market_price, r.date_scraped])])));
   return map;
 }
 
@@ -94,7 +108,7 @@ const prior = (card, product) => {
 
 export async function build(outDir) {
   console.log('One Piece…');
-  const [fx, cm, optcg, tcg] = await Promise.all([getUsdToEur(), loadCardmarket(CARDMARKET_GAME), optcgCards(), tcgplayerCatalog()]);
+  const [fx, cm, optcg, tcg] = await Promise.all([getUsdToEur(), loadCardmarket(CARDMARKET_GAME), optcgCards(outDir), tcgplayerCatalog()]);
   const codeOf = (p) => p.name.match(/\(([A-Z]+\d*-\d+)\)/)?.[1];
 
   // Anglais en premier : ses cartes servent de base aux variantes absentes des sites FR / JA.
@@ -135,7 +149,7 @@ export async function build(outDir) {
       const groupCount = new Map();
       for (const p of tcgMatch.values()) groupCount.set(p.groupId, (groupCount.get(p.groupId) || 0) + 1);
       const mainGroup = [...groupCount].sort((a, b) => b[1] - a[1])[0]?.[0];
-      const date = tcg.groups.get(mainGroup)?.publishedOn?.slice(0, 10) || '';
+      const date = groupDate(tcg.groups.get(mainGroup)) || '';
 
       // Prix TCGplayer de référence en euros (produit exact, sinon relevé OPTCG API).
       const tcgEur = (c) => {

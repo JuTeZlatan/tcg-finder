@@ -2,10 +2,11 @@
 // Catalogue et prix TCGplayer via TCGCSV, prix Cardmarket via ses fichiers publics (jeu 13 : « Dragon Ball Super »).
 // Fusion World existe aussi en japonais : noms et images du site officiel japonais, reliés aux cartes anglaises par
 // leur code (mêmes prix). Masters n'existe qu'en anglais.
-import { normName, getText, sleep, writeTcg } from './lib.mjs';
+import { normName, getText, groupDate, groupImage, sleep, tcgcsvGroups, writeTcg } from './lib.mjs';
 import { buildTcgcsvGame } from './tcgcsvGame.mjs';
 
 const CARDMARKET_GAME = 13;
+const FW_CATEGORY = 80; // TCGplayer
 const cmUrl = (name) => `https://www.cardmarket.com/fr/DragonBallSuper/Products/Search?searchString=${encodeURIComponent(name)}`;
 
 // « Son Goku // Son Goku (FB11-001) [Fusion World] » → « FB11-001 »
@@ -42,8 +43,10 @@ async function fwOfficial(lang) {
 // (Alternate Art, SPR…) prend la n-ième version alternative japonaise, dans l'ordre des numéros TCGplayer.
 // Cartes du site officiel absentes de TCGplayer (ex. FB10-067) : ajoutées à leur extension (même préfixe de code), sans
 // prix, pour que chaque extension soit complète. Extension encore inconnue de TCGplayer (sortie d'abord au Japon,
-// promos propres à une langue) : créée sous son code, pour que ses cartes soient là dès leur sortie dans cette langue.
-function addOfficialMissing(sets, official, lang) {
+// promos propres à une langue) : créée sous son code, pour que ses cartes soient là dès leur sortie dans cette langue ;
+// nom, date et image de TCGplayer quand il l'annonce déjà sans en vendre les cartes (« ST02 » : Story Booster 02).
+async function addOfficialMissing(sets, official, lang) {
+  const announced = new Map((await tcgcsvGroups(FW_CATEGORY).catch(() => [])).map((g) => [g.abbreviation, g]));
   const known = new Set(sets.flatMap((s) => s.cards.map((c) => String(c.number).toUpperCase())));
   const setOf = (code) => sets.find((s) => s.cards.some((c) => String(c.number).toUpperCase().startsWith(`${code.split('-')[0]}-`)));
   let added = 0;
@@ -54,7 +57,10 @@ function addOfficialMissing(sets, official, lang) {
       const prefix = code.split('-')[0];
       set = sets.find((x) => x.id === `fw-${prefix}`);
       if (!set) {
-        set = { id: `fw-${prefix}`, name: prefix, subtitle: prefix, date: '', cards: [] };
+        const group = announced.get(prefix);
+        const date = groupDate(group) || '';
+        const logo = group ? await groupImage(FW_CATEGORY, group.groupId).catch(() => null) : null;
+        set = { id: `fw-${prefix}`, name: group?.name || prefix, subtitle: [prefix, date].filter(Boolean).join(' · '), date, ...(logo ? { logo } : {}), cards: [] };
         sets.push(set);
       }
     }
@@ -67,6 +73,7 @@ function addOfficialMissing(sets, official, lang) {
     added++;
   }
   for (const s of sets) s.cards.sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
+  sets.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   if (added) console.log(`  dbsfw/${lang} : ${added} carte(s) du site officiel absentes de TCGplayer ajoutées`);
   return added;
 }
@@ -108,7 +115,7 @@ async function writeFusionWorldJapanese(outDir, sets) {
   const total = sets.reduce((n, s) => n + s.cards.length, 0);
   console.log(`  dbsfw/ja : ${matched}/${total} cartes avec leur version japonaise officielle`);
   // Cartes japonaises pas (encore) sorties en anglais : ajoutées au japonais.
-  addOfficialMissing(jaSets, jp, 'ja');
+  await addOfficialMissing(jaSets, jp, 'ja');
   await writeTcg(outDir, 'dbsfw', 'ja', jaSets);
 }
 
@@ -116,7 +123,7 @@ export async function build(outDir) {
   const fwSets = await buildTcgcsvGame(outDir, {
     id: 'dbsfw',
     label: 'Dragon Ball Super Fusion World',
-    categoryId: 80,
+    categoryId: FW_CATEGORY,
     cardmarketGame: CARDMARKET_GAME,
     cmKey: (p) => (/\[Fusion World\]/i.test(p.name) ? fwCode(p.name) : null),
     cardKey: (p) => p.number.toUpperCase(),
@@ -124,7 +131,7 @@ export async function build(outDir) {
   });
   // Anglais complété avec la liste officielle (cartes absentes de TCGplayer), puis le japonais.
   const en = await fwOfficial('en').catch((e) => { console.error(`✗ dbsfw liste officielle : ${e.message}`); return null; });
-  if (en && addOfficialMissing(fwSets, en, 'en')) await writeTcg(outDir, 'dbsfw', 'en', fwSets);
+  if (en && await addOfficialMissing(fwSets, en, 'en')) await writeTcg(outDir, 'dbsfw', 'en', fwSets);
   await writeFusionWorldJapanese(outDir, fwSets).catch((e) => console.error(`✗ dbsfw/ja : ${e.message}`));
   await buildTcgcsvGame(outDir, {
     id: 'dbsmasters',
