@@ -3,18 +3,21 @@
 // l'extension quand ses cartes sont déjà dans l'appli, recherches de précommande.
 import { useMemo, useRef, useState } from 'react';
 import { router, useScrollToTop } from 'expo-router';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Text } from '../../components/Text';
+import { Button, Chip, ChipRow } from '../../components/ui';
 import { Image } from '../../components/RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import { TCGS, getTcg } from '../../api';
 import { GAME_ICONS } from '../../lib/gameIcons';
+import { PHOTO_BLEND, PHOTO_TILE, isProductPhoto } from '../../lib/productPhoto';
 import { useAsync } from '../../lib/useAsync';
 import { useCollection } from '../../lib/collection';
 import { useSettings } from '../../lib/settings';
 import { useCardLang } from '../../lib/cardLang';
 import { askNotificationPermission } from '../../lib/notifications';
 import { SOON_DAYS, countdown, daysUntil, findSetForRelease, loadReleases, localizedReleaseNames, releaseIn, releaseLinks } from '../../lib/releases';
-import { colors, radius } from '../../lib/theme';
+import { radius, themedStyles, useColors } from '../../lib/theme';
 import { getAppLang, locale, t } from '../../lib/i18n';
 
 const MONTH = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
@@ -31,6 +34,8 @@ function sortKey(r) {
 }
 
 export default function ReleasesScreen() {
+  const styles = useStyles();
+  const colors = useColors();
   const data = useAsync(() => loadReleases(), []);
   const { items } = useCollection();
   const { settings, update } = useSettings();
@@ -102,28 +107,34 @@ export default function ReleasesScreen() {
       {/* En bref */}
       <View style={styles.stats}>
         <Stat value={upcoming.length} label={t('à venir')} />
-        <Stat value={soon} label={t('dans 2 semaines')} accent />
+        <Stat value={soon} label={t('dans 2 semaines')} />
         <Stat value={mine.length} label={t('suivies')} />
       </View>
 
       {/* Filtres */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+      <ChipRow>
         <Chip label={t('Tous')} active={filter === 'all'} onPress={() => setFilter('all')} />
-        {myGames.size ? <Chip label={t('Mes jeux')} icon="albums" active={filter === 'mine'} onPress={() => setFilter('mine')} /> : null}
+        {myGames.size ? (
+          <Chip label={t('Mes jeux')} active={filter === 'mine'} onPress={() => setFilter('mine')}>
+            <Ionicons name="albums" size={15} color={filter === 'mine' ? colors.onAccent : colors.text} />
+          </Chip>
+        ) : null}
         {gamesWithReleases.map((tg) => (
-          <Chip key={tg.id} label={tg.name} image={GAME_ICONS[tg.id]} active={filter === tg.id} onPress={() => setFilter(tg.id)} />
+          <Chip key={tg.id} label={tg.name} active={filter === tg.id} onPress={() => setFilter(tg.id)}>
+            <Image source={GAME_ICONS[tg.id]} style={styles.chipIcon} contentFit="contain" cachePolicy="memory" />
+          </Chip>
         ))}
-      </ScrollView>
+      </ChipRow>
 
       {mine.length ? (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 2 }}>
           <Text style={styles.section}>{t('Mes sorties suivies')}</Text>
           {mine.map(row)}
         </View>
       ) : null}
 
       {months.map(({ month, list }) => (
-        <View key={month} style={{ gap: 8 }}>
+        <View key={month} style={{ gap: 2 }}>
           <Text style={styles.section}>{month.charAt(0).toUpperCase() + month.slice(1)}</Text>
           {list.map(row)}
         </View>
@@ -131,7 +142,7 @@ export default function ReleasesScreen() {
       {!data.loading && !upcoming.length ? <Text style={styles.hint}>{t('Aucune sortie annoncée pour ce filtre.')}</Text> : null}
 
       {recent.length ? (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 2 }}>
           <Pressable style={styles.recentHead} onPress={() => setShowRecent((v) => !v)}>
             <Text style={styles.section}>{t('Sorties récentes ({n})', { n: recent.length })}</Text>
             <Ionicons name={showRecent ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
@@ -144,19 +155,22 @@ export default function ReleasesScreen() {
 }
 
 function ReleaseRow({ release: r, followed, expanded, onToggle, onFollow }) {
+  const styles = useStyles();
+  const colors = useColors();
   const tcg = getTcg(r.tcg);
   const { cardLang } = useCardLang();
   const isSoon = !r.approx && r.days >= 0 && r.days <= SOON_DAYS;
   const [imageFailed, setImageFailed] = useState(false); // visuel introuvable : icône du jeu
+  const photo = !imageFailed && isProductPhoto(r.image);
   // Extension déjà dans l'appli ? (cherchée seulement quand la sortie est dépliée)
   const set = useAsync(() => (expanded ? findSetForRelease(r, cardLang) : Promise.resolve(null)), [r.key, expanded, cardLang]);
 
   return (
-    <View style={[styles.card, isSoon && styles.cardSoon, r.days === 0 && styles.cardToday]}>
+    <View style={[styles.card, expanded && styles.cardOpen]}>
       <Pressable style={styles.cardMain} onPress={onToggle}>
-        <View style={styles.visual}>
+        <View style={[styles.visual, photo && PHOTO_TILE]}>
           {r.image && !imageFailed ? (
-            <Image source={r.image} style={styles.visualImg} contentFit="contain" tintColor={r.imageTint ? colors.text : undefined} onError={() => setImageFailed(true)} />
+            <Image source={r.image} style={[styles.visualImg, photo && PHOTO_BLEND]} contentFit="contain" tintColor={r.imageTint ? '#fff' : undefined} onError={() => setImageFailed(true)} />
           ) : (
             <Image source={GAME_ICONS[r.tcg]} cachePolicy="memory" style={styles.visualIcon} contentFit="contain" />
           )}
@@ -167,25 +181,23 @@ function ReleaseRow({ release: r, followed, expanded, onToggle, onFollow }) {
             <Text style={styles.game}>{tcg?.name}{r.code ? ` · ${r.code}` : ''}{r.region === 'JP' ? ` · ${t('Japon')}` : ''}</Text>
           </View>
           <Text style={styles.name} numberOfLines={2}>{r.name}</Text>
-          <Text style={[styles.when, isSoon && styles.whenSoon]}>
+          <Text style={[styles.when, isSoon && styles.whenSoon, r.days === 0 && styles.today]}>
             {r.approx ? t('Date annoncée : {when}', { when: t(r.approx).toLowerCase() }) : `${countdown(r.days)} · ${FULL_DATE(r.date)}`}
           </Text>
         </View>
         <Pressable onPress={onFollow} hitSlop={10} accessibilityLabel={followed ? t('Ne plus suivre') : t('Suivre cette sortie')}>
-          <Ionicons name={followed ? 'star' : 'star-outline'} size={22} color={followed ? colors.accent : colors.muted} />
+          <Ionicons name={followed ? 'star' : 'star-outline'} size={23} color={followed ? colors.text : colors.muted} />
         </Pressable>
       </Pressable>
 
       {expanded ? (
         <View style={styles.details}>
           {set.loading ? <ActivityIndicator color={colors.accent} /> : set.data ? (
-            <Pressable
-              style={styles.primary}
+            <Button
+              icon="albums-outline"
+              label={t('Voir les cartes de l’extension')}
               onPress={() => router.navigate({ pathname: '/(tabs)/(explore)/[tcg]/set/[setId]', params: { tcg: set.data.tcg, setId: set.data.setId, name: set.data.name } })}
-            >
-              <Ionicons name="albums-outline" size={18} color="#1A1A1A" />
-              <Text style={styles.primaryText}>{t('Voir les cartes de l’extension')}</Text>
-            </Pressable>
+            />
           ) : (
             <Text style={styles.hint}>{t('Les cartes ne sont pas encore publiées : elles apparaîtront ici dès que les sources les mettront en ligne.')}</Text>
           )}
@@ -203,58 +215,42 @@ function ReleaseRow({ release: r, followed, expanded, onToggle, onFollow }) {
   );
 }
 
-function Stat({ value, label, accent }) {
+function Stat({ value, label }) {
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
-      <Text style={[styles.statValue, accent && { color: colors.accent }]}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
     </View>
   );
 }
 
-function Chip({ label, active, onPress, image, icon }) {
-  return (
-    <Pressable onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
-      {image ? <Image source={image} style={styles.chipIcon} contentFit="contain" cachePolicy="memory" /> : null}
-      {icon ? <Ionicons name={icon} size={14} color={active ? '#1A1A1A' : colors.muted} /> : null}
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 16, paddingBottom: 32 },
+const useStyles = themedStyles((colors) => ({
+  page: { padding: 16, paddingTop: 4, gap: 20, paddingBottom: 32 },
   stats: { flexDirection: 'row', gap: 10 },
-  stat: { flex: 1, backgroundColor: colors.surface, borderRadius: radius, paddingVertical: 12, alignItems: 'center' },
-  statValue: { color: colors.text, fontSize: 24, fontWeight: '800' },
-  statLabel: { color: colors.muted, fontSize: 12 },
-  filters: { gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.surface },
-  chipActive: { backgroundColor: colors.accent },
-  chipIcon: { width: 16, height: 16, borderRadius: 3 },
-  chipText: { color: colors.muted, fontWeight: '600' },
-  chipTextActive: { color: '#1A1A1A' },
-  section: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  stat: { flex: 1, backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 1 },
+  statValue: { color: colors.text, fontSize: 27, fontWeight: '700', letterSpacing: -0.8 },
+  statLabel: { color: colors.muted, fontSize: 12.5 },
+  chipIcon: { width: 17, height: 17, borderRadius: 4 },
+  section: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.4, marginBottom: 4 },
   hint: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  card: { backgroundColor: colors.surface, borderRadius: radius, overflow: 'hidden', borderWidth: 1, borderColor: 'transparent' },
-  cardSoon: { borderColor: colors.accent },
-  cardToday: { backgroundColor: colors.surfaceAlt },
-  cardMain: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  visual: { width: 56, height: 72, borderRadius: 8, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  visualImg: { width: '90%', height: '90%' },
-  visualIcon: { width: 34, height: 34 },
+  card: { borderRadius: radius },
+  cardOpen: { backgroundColor: colors.surface, marginHorizontal: -8, paddingHorizontal: 8, marginVertical: 4 },
+  cardMain: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 9 },
+  visual: { width: 84, height: 62, borderRadius: 13, backgroundColor: '#1C1B22', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, // logos clairs : fond sombre dans les deux thèmes
+  visualImg: { width: '88%', height: '86%' },
+  visualIcon: { width: 36, height: 36 },
   gameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   gameIcon: { width: 14, height: 14, borderRadius: 3 },
-  game: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  name: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  when: { color: colors.muted, fontSize: 12 },
-  whenSoon: { color: colors.accent, fontWeight: '700' },
-  details: { borderTopWidth: 1, borderTopColor: colors.border, padding: 12, gap: 10 },
-  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 12 },
-  primaryText: { color: '#1A1A1A', fontWeight: '800' },
-  label: { color: colors.muted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  game: { flexShrink: 1, color: colors.muted, fontSize: 12.5, fontWeight: '600' },
+  name: { color: colors.text, fontSize: 15.5, fontWeight: '600' },
+  when: { color: colors.muted, fontSize: 12.5 },
+  whenSoon: { color: colors.text, fontWeight: '600' },
+  today: { color: colors.success },
+  details: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14, paddingBottom: 14, gap: 12 },
+  label: { color: colors.muted, fontSize: 13, fontWeight: '600' },
   linkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: { borderColor: colors.border, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14 },
-  linkText: { color: colors.accent, fontWeight: '700' },
-});
+  link: { minHeight: 40, justifyContent: 'center', borderRadius: 20, paddingHorizontal: 15, backgroundColor: colors.surfaceAlt },
+  linkText: { color: colors.text, fontWeight: '600', fontSize: 14 },
+}));

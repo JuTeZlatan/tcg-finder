@@ -3,14 +3,17 @@
 // les résultats arrivent jeu par jeu, avec « Tout voir » vers la recherche du jeu.
 import { useEffect, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../../../components/Text';
+import { goBack } from '../../../components/AppHeader';
+import { Button, Chip, ChipRow, RoundButton, SearchField } from '../../../components/ui';
 import { Image } from '../../../components/RemoteImage';
 import CardImage from '../../../components/CardImage';
-import { Ionicons } from '@expo/vector-icons';
 import { TCGS, copyLang, dataLang } from '../../../api';
 import { useCardLang } from '../../../lib/cardLang';
 import { GAME_ICONS } from '../../../lib/gameIcons';
-import { colors, radius } from '../../../lib/theme';
+import { radius, themedStyles, useColors } from '../../../lib/theme';
 import { errorText } from '../../../lib/errors';
 import { plural, t } from '../../../lib/i18n';
 import { setLabel, setNameMap } from '../../../lib/setNames';
@@ -20,8 +23,12 @@ const PREVIEW = 12;
 const GAP = 10;
 
 export default function GlobalSearchScreen() {
+  const styles = useStyles();
+  const colors = useColors();
   const { q } = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
   const { cardLang } = useCardLang();
+  const [only, setOnly] = useState(null); // jeu choisi parmi les résultats
   // Résultats en grille de 3 colonnes (et non plus en bande à faire défiler de côté).
   const tileWidth = Math.floor((useWindowDimensions().width - 32 - GAP * 2) / 3);
   const [query, setQuery] = useState(String(q || ''));
@@ -30,6 +37,7 @@ export default function GlobalSearchScreen() {
   if (q !== shownQ) {
     setShownQ(q);
     setQuery(String(q || ''));
+    setOnly(null);
   }
   // Résultats de la recherche en cours : clé (texte + langue) et, par jeu, { cards } ou { error } dès qu'ils arrivent.
   const [tries, setTries] = useState(0);
@@ -60,28 +68,28 @@ export default function GlobalSearchScreen() {
   const found = TCGS.filter((g) => results[g.id]?.cards?.length);
   // Jeux dont la recherche a échoué (pas de réseau, site en panne) : signalés, jamais « aucune carte trouvée ».
   const failed = pending ? [] : TCGS.filter((g) => results[g.id]?.error);
+  const chosen = found.find((g) => g.id === only) || null;
   const total = found.reduce((n, g) => n + results[g.id].cards.length, 0);
 
   return (
     <>
-      <Stack.Screen options={{ title: t('Recherche') }} />
+      <Stack.Screen options={{ title: t('Recherche'), headerShown: false }} />
       {/* La barre de recherche reste fixée en haut pendant le défilement */}
-      <View style={styles.fixed}>
+      <View style={[styles.fixed, { paddingTop: insets.top + 8 }]}>
         <View style={styles.searchRow}>
-          <TextInput
-            style={styles.input}
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={submit}
-            returnKeyType="search"
-            placeholder={t('Chercher une carte dans tous les jeux…')}
-            placeholderTextColor={colors.muted}
-            autoFocus={!q}
-          />
-          <Pressable style={styles.button} onPress={submit}>
-            <Ionicons name="search" size={20} color="#1A1A1A" />
-          </Pressable>
+          <RoundButton icon="chevron-back" onPress={goBack} label={t('Retour')} />
+          <SearchField style={{ flex: 1 }} value={query} onChangeText={setQuery} onSubmit={submit} placeholder={t('Chercher une carte dans tous les jeux…')} autoFocus={!q} />
         </View>
+        {found.length > 1 ? (
+          <ChipRow>
+            <Chip label={`${t('Tous')} · ${total}`} active={!chosen} onPress={() => setOnly(null)} />
+            {found.map((g) => (
+              <Chip key={g.id} label={String(results[g.id].cards.length)} active={chosen?.id === g.id} onPress={() => setOnly(g.id)} accessibilityLabel={g.name}>
+                <Image source={GAME_ICONS[g.id]} cachePolicy="memory" style={styles.chipIcon} contentFit="contain" />
+              </Chip>
+            ))}
+          </ChipRow>
+        ) : null}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {q && (pending || found.length || !failed.length) ? (
@@ -97,13 +105,11 @@ export default function GlobalSearchScreen() {
                 ? t('Impossible de charger les données : {error}', { error: errorText(results[failed[0].id].error) })
                 : t('Recherche impossible dans {games} : {error}', { games: failed.map((g) => g.name).join(', '), error: errorText(results[failed[0].id].error) })}
             </Text>
-            <Pressable hitSlop={8} onPress={() => setTries((n) => n + 1)}>
-              <Text style={styles.link}>{t('Réessayer')}</Text>
-            </Pressable>
+            <Button icon="refresh" label={t('Réessayer')} onPress={() => setTries((n) => n + 1)} />
           </View>
         ) : null}
-  
-        {found.map((g) => {
+
+        {found.filter((g) => !chosen || g.id === chosen.id).map((g) => {
           const cards = results[g.id].cards;
           // Langue de l'exemplaire : celle des cartes choisie (une carte française de Riftbound reste française même si
           // ses données ne viennent qu'en anglais).
@@ -137,9 +143,7 @@ export default function GlobalSearchScreen() {
                 ))}
               </View>
               {cards.length > PREVIEW ? (
-                <Pressable style={styles.more} onPress={() => router.push({ pathname: '/[tcg]/search', params: { tcg: g.id, q } })}>
-                  <Text style={styles.link}>{t('Voir les {n} cartes', { n: cards.length })}</Text>
-                </Pressable>
+                <Button kind="soft" label={t('Voir les {n} cartes', { n: cards.length })} onPress={() => router.push({ pathname: '/[tcg]/search', params: { tcg: g.id, q } })} />
               ) : null}
             </View>
           );
@@ -149,24 +153,22 @@ export default function GlobalSearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { backgroundColor: '#3A1D22', borderRadius: 10, padding: 12, gap: 8 },
-  errorText: { color: colors.danger },
-  page: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 32 },
-  fixed: { padding: 16, paddingBottom: 10, backgroundColor: colors.bg },
-  searchRow: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, backgroundColor: colors.surface, color: colors.text, borderRadius: radius, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16 },
-  button: { backgroundColor: colors.accent, borderRadius: radius, paddingHorizontal: 16, justifyContent: 'center' },
-  muted: { color: colors.muted, fontSize: 13 },
-  section: { gap: 8 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+const useStyles = themedStyles((colors) => ({
+  error: { backgroundColor: colors.dangerSoft, borderRadius: radius, padding: 16, gap: 14 },
+  errorText: { color: colors.text, lineHeight: 20 },
+  page: { padding: 16, paddingTop: 4, gap: 20, paddingBottom: 32 },
+  fixed: { paddingHorizontal: 16, paddingBottom: 10, gap: 12, backgroundColor: colors.bg },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  chipIcon: { width: 18, height: 18, borderRadius: 4 },
+  muted: { color: colors.muted, fontSize: 12.5 },
+  section: { gap: 12 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   gameIcon: { width: 24, height: 24, borderRadius: 6 },
-  sectionTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
-  link: { color: colors.accent, fontWeight: '700' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  more: { alignItems: 'center', paddingVertical: 10, borderRadius: radius, backgroundColor: colors.surface },
-  card: { gap: 3 },
-  imgBox: { width: '100%', aspectRatio: 63 / 88, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.4 },
+  link: { color: colors.muted, fontWeight: '600' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 14 },
+  card: { gap: 2 },
+  imgBox: { width: '100%', aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   noImg: { color: colors.muted, fontSize: 11, textAlign: 'center' },
-  name: { color: colors.text, fontSize: 12, fontWeight: '600' },
-});
+  name: { color: colors.text, fontSize: 12.5, fontWeight: '600' },
+}));

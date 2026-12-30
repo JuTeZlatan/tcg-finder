@@ -6,7 +6,7 @@
 // - Riftbound : bleu (deck principal), blanc (Runes), noir (Légendes et Champs de bataille).
 // - Magic, Yu-Gi-Oh!, Lorcana, Dragon Ball Fusion World, Star Wars Unlimited, Cyberpunk, Naruto : un dos par jeu.
 // Cartes recto-verso : leur vraie seconde face (`card.back`, ou adresse officielle pour les Leaders Dragon Ball).
-const BACKS = {
+export const CARD_BACKS = {
   pokemon: require('../../assets/backs/pokemon.webp'),
   'pokemon-jp': require('../../assets/backs/pokemon-jp.webp'),
   'pokemon-jp-old': require('../../assets/backs/pokemon-jp-old.webp'),
@@ -40,30 +40,30 @@ export function backOf(tcgId, card, { lang, setDate } = {}) {
   switch (tcgId) {
     case 'pokemon':
       // Japonais et chinois (Taïwan) : dos japonais ; toutes les autres langues : dos international.
-      if (lang === 'ja' && setDate && setDate < '2001-07-19') return { source: BACKS['pokemon-jp-old'] };
-      return { source: BACKS[lang === 'ja' || lang === 'zh' ? 'pokemon-jp' : 'pokemon'] };
+      if (lang === 'ja' && setDate && setDate < '2001-07-19') return { source: CARD_BACKS['pokemon-jp-old'] };
+      return { source: CARD_BACKS[lang === 'ja' || lang === 'zh' ? 'pokemon-jp' : 'pokemon'] };
     case 'onepiece':
-      if (/leader/i.test(type)) return { source: BACKS['onepiece-leader'] };
-      if (/don!!/i.test(`${type} ${card?.name || ''}`)) return { source: BACKS['onepiece-don'] };
-      return { source: BACKS.onepiece };
+      if (/leader/i.test(type)) return { source: CARD_BACKS['onepiece-leader'] };
+      if (/don!!/i.test(`${type} ${card?.name || ''}`)) return { source: CARD_BACKS['onepiece-don'] };
+      return { source: CARD_BACKS.onepiece };
     case 'riftbound':
-      if (/rune/i.test(type)) return { source: BACKS['riftbound-rune'] };
-      if (/legend|battlefield/i.test(type)) return { source: BACKS['riftbound-black'] };
-      return { source: BACKS.riftbound };
+      if (/rune/i.test(type)) return { source: CARD_BACKS['riftbound-rune'] };
+      if (/legend|battlefield/i.test(type)) return { source: CARD_BACKS['riftbound-black'] };
+      return { source: CARD_BACKS.riftbound };
     case 'dbsfw': {
       // Leaders : l'image de TCGplayer montre la face « éveillée » ; recto et verso officiels de Bandai.
       const n = bandaiNumber(card);
       const dir = `https://www.dbs-cardgame.com/fw/images/cards/card/${lang === 'ja' ? 'jp' : 'en'}/${n}`;
-      if (/leader/i.test(type) && n && isBase(card)) return { front: `${dir}_f.webp`, source: `${dir}_b.webp`, face: true, fallback: BACKS.dbsfw };
-      return { source: BACKS.dbsfw };
+      if (/leader/i.test(type) && n && isBase(card)) return { front: `${dir}_f.webp`, source: `${dir}_b.webp`, face: true, fallback: CARD_BACKS.dbsfw };
+      return { source: CARD_BACKS.dbsfw };
     }
     case 'dbsmasters': {
       const n = bandaiNumber(card);
       // Leaders : même chose (image TCGplayer = face éveillée).
-      if (/leader/i.test(type) && n && isBase(card)) return { front: `https://www.dbs-cardgame.com/images/cardlist/cardimg/${n}.png`, source: `https://www.dbs-cardgame.com/images/cardlist/cardimg/${n}_b.png`, face: true, fallback: BACKS.dbsmasters || null };
-      return { source: BACKS.dbsmasters || null };
+      if (/leader/i.test(type) && n && isBase(card)) return { front: `https://www.dbs-cardgame.com/images/cardlist/cardimg/${n}.png`, source: `https://www.dbs-cardgame.com/images/cardlist/cardimg/${n}_b.png`, face: true, fallback: CARD_BACKS.dbsmasters || null };
+      return { source: CARD_BACKS.dbsmasters || null };
     }
     default:
-      return { source: BACKS[tcgId] || null };
+      return { source: CARD_BACKS[tcgId] || null };
   }
 }

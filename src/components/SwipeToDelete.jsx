@@ -3,12 +3,13 @@
 // Geste horizontal seulement : le défilement vertical de la liste n'est pas gêné. (PanResponder de React Native :
 // aucun module natif en plus.) Lecteurs d'écran : donner aussi une action « Supprimer » à la ligne elle-même.
 import { useMemo, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, PanResponder, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius } from '../lib/theme';
+import { themedStyles } from '../lib/theme';
 
 // onDelete(item) : fonction stable (useCallback) — le geste n'est pas recréé à chaque rendu de la liste.
 export default function SwipeToDelete({ onDelete, item, children }) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const [x] = useState(() => new Animated.Value(0));
   const pan = useMemo(() => {
@@ -32,7 +33,7 @@ export default function SwipeToDelete({ onDelete, item, children }) {
         style={[styles.under, { opacity: x.interpolate({ inputRange: [-24, 0], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
         importantForAccessibility="no-hide-descendants"
       >
-        <Ionicons name="trash-outline" size={22} color="#1A1A1A" />
+        <Ionicons name="trash-outline" size={22} color="#fff" />
       </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
         {children}
@@ -41,10 +42,10 @@ export default function SwipeToDelete({ onDelete, item, children }) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { borderRadius: radius, overflow: 'hidden' },
+const useStyles = themedStyles((colors) => ({
+  wrap: { overflow: 'hidden' },
   under: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.danger, borderRadius: radius,
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.heart, borderRadius: 14,
     alignItems: 'flex-end', justifyContent: 'center', paddingRight: 22,
   },
-});
+}));

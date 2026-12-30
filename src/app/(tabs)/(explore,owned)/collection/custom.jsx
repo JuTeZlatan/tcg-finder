@@ -2,13 +2,15 @@
 // d'après le texte lu par le scan (src/lib/topps.js) puis complétée ou corrigée à la main.
 import { useEffect, useRef, useState } from 'react';
 import { router, Stack, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Text, TextInput } from '../../../../components/Text';
+import { Button } from '../../../../components/ui';
 import { Image } from '../../../../components/RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useCollection } from '../../../../lib/collection';
-import { colors, radius } from '../../../../lib/theme';
+import { radius, themedStyles, useColors } from '../../../../lib/theme';
 import { convert, CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../../../../lib/prices';
 import { locale, plural, t } from '../../../../lib/i18n';
 import { parseToppsWeb, SPORTS } from '../../../../lib/topps';
@@ -51,6 +53,8 @@ export default function CustomCardScreen() {
 }
 
 function CustomCardForm() {
+  const styles = useStyles();
+  const colors = useColors();
   const params = useLocalSearchParams();
   const { items, saveCustom, remove } = useCollection();
   const existing = params.key ? items.find((i) => i.key === params.key) : null;
@@ -430,7 +434,7 @@ function CustomCardForm() {
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {!existing ? (
           <Pressable style={styles.save} onPress={scanCard} disabled={lens === 'busy'}>
-            {lens === 'busy' ? <ActivityIndicator size="small" color="#1A1A1A" /> : <Ionicons name="scan" size={20} color="#1A1A1A" />}
+            {lens === 'busy' ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Ionicons name="scan" size={20} color={colors.onAccent} />}
             <Text style={styles.saveText}>{lens === 'busy' ? t('Reconnaissance de la carte…') : t('Scanner la carte Topps')}</Text>
           </Pressable>
         ) : null}
@@ -472,7 +476,7 @@ function CustomCardForm() {
         {lens === 'none' ? <Text style={styles.hint}>{t('Carte introuvable sur le web (ou pas de réseau) : complète la fiche à la main.')}</Text> : null}
 
         {priceEnabled && check ? (
-          <View style={[styles.checkBox, check.ok && { borderColor: colors.success }, check.ok === false && { borderColor: colors.danger }]}>
+          <View style={[styles.checkBox, check.ok && { backgroundColor: colors.successSoft }, check !== 'busy' && !check.ok && { backgroundColor: colors.dangerSoft }]}>
             {check === 'busy' ? (
               <View style={styles.checkRow}>
                 <ActivityIndicator size="small" color={colors.accent} />
@@ -497,7 +501,7 @@ function CustomCardForm() {
                         : t('Cette carte n’existe pas telle quelle au catalogue : corrige les champs en rouge, puis vérifie à nouveau.')}
                   </Text>
                 </View>
-                <Pressable style={styles.pcBtn} onPress={() => searchPrice()} disabled={!form.name.trim()}>
+                <Pressable style={[styles.pcBtn, { alignSelf: 'flex-start' }]} onPress={() => searchPrice()} disabled={!form.name.trim()}>
                   <Ionicons name="refresh" size={16} color={colors.accent} />
                   <Text style={styles.photoBtnText}>{t('Vérifier la fiche')}</Text>
                 </Pressable>
@@ -564,7 +568,7 @@ function CustomCardForm() {
         <View style={styles.chips}>
           {[['rookie', t('Recrue (RC)')], ['auto', t('Autographe')], ['relic', t('Patch / relique')]].map(([k, label]) => (
             <Pressable key={k} style={[styles.chip, form[k] && styles.chipOn]} onPress={() => set(k)(!form[k])}>
-              <Ionicons name={form[k] ? 'checkbox' : 'square-outline'} size={16} color={form[k] ? '#1A1A1A' : colors.muted} />
+              <Ionicons name={form[k] ? 'checkbox' : 'square-outline'} size={16} color={form[k] ? colors.onAccent : colors.muted} />
               <Text style={[styles.chipText, form[k] && styles.chipTextOn]}>{label}</Text>
             </Pressable>
           ))}
@@ -694,7 +698,7 @@ function CustomCardForm() {
                   .filter(([k]) => form.pc.prices?.[k] != null)
                   .map(([k, label]) => (
                     <Pressable key={k} style={styles.pcRow} onPress={() => chooseGrade(k)} accessibilityState={{ selected: form.pc.grade === k }}>
-                      <Text style={[styles.chipText, form.pc.grade === k && { color: colors.accent }]}>{t(label)}{form.pc.grade === k ? ' ✓' : ''}</Text>
+                      <Text style={[styles.pcGrade, form.pc.grade === k && { color: colors.text, fontWeight: '700' }]}>{t(label)}{form.pc.grade === k ? ' ✓' : ''}</Text>
                       <Text style={styles.pcValue}>{formatPrice(form.pc.prices[k], 'USD')}</Text>
                     </Pressable>
                   ))}
@@ -729,15 +733,8 @@ function CustomCardForm() {
           {t('Carte Topps, rangée par série : les informations et le prix sont ceux que tu saisis (ou la cote PriceCharting choisie). Le bouton « Ventes réussies eBay » de la fiche peut aussi t’aider à estimer le prix.')}
         </Text>
 
-        <Pressable style={styles.save} onPress={save}>
-          <Ionicons name="checkmark" size={20} color="#1A1A1A" />
-          <Text style={styles.saveText}>{existing ? t('Enregistrer') : t('Ajouter à ma collection')}</Text>
-        </Pressable>
-        {existing ? (
-          <Pressable style={styles.delete} onPress={del}>
-            <Text style={styles.deleteText}>{t('Retirer de ma collection')}</Text>
-          </Pressable>
-        ) : null}
+        <Button icon="checkmark" label={existing ? t('Enregistrer') : t('Ajouter à ma collection')} onPress={save} />
+        {existing ? <Button kind="danger" label={t('Retirer de ma collection')} onPress={del} /> : null}
       </ScrollView>
       {progress ? (
         <View style={styles.progressPage}>
@@ -761,6 +758,8 @@ const CHECKED = { name: 'nom', series: 'série', year: 'année', number: 'numér
 const stamp = () => Date.now();
 
 function Field({ label, style, multiline, warn, ...props }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={[{ gap: 6 }, style]}>
       <Text style={[styles.label, warn && { color: colors.danger }]}>{label}</Text>
@@ -774,54 +773,51 @@ function Field({ label, style, multiline, warn, ...props }) {
   );
 }
 
-const styles = StyleSheet.create({
-  runHint: { gap: 6, marginTop: -4 },
-  runSource: { color: colors.muted, fontSize: 12, textDecorationLine: 'underline' },
-  page: { padding: 16, gap: 14 },
-  photoRow: { flexDirection: 'row', gap: 14, alignItems: 'center' },
-  photo: { width: 110, aspectRatio: 63 / 88, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  sides: { flexDirection: 'row', gap: 6, width: 110 },
-  side: { flex: 1, alignItems: 'center', paddingVertical: 6, paddingHorizontal: 4, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  sideText: { color: colors.text, fontWeight: '600', fontSize: 12 },
-  photoBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface, borderRadius: radius, padding: 12 },
-  photoBtnText: { color: colors.text, fontWeight: '600' },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 17 },
-  label: { color: colors.muted, fontSize: 13 },
-  input: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius, color: colors.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+const useStyles = themedStyles((colors) => ({
+  runHint: { gap: 8, marginTop: -4 },
+  runSource: { color: colors.muted, fontSize: 12.5, textDecorationLine: 'underline' },
+  page: { padding: 16, paddingTop: 4, gap: 16, paddingBottom: 32 },
+  photoRow: { flexDirection: 'row', gap: 16, alignItems: 'center' },
+  photo: { width: 122, aspectRatio: 63 / 88, borderRadius: 9, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  sides: { flexDirection: 'row', padding: 3, borderRadius: 18, backgroundColor: colors.surfaceAlt, width: 122 },
+  side: { flex: 1, minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderRadius: 15 },
+  sideText: { color: colors.muted, fontWeight: '600', fontSize: 12.5 },
+  photoBtn: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 46, backgroundColor: colors.surface, borderRadius: 23, paddingHorizontal: 16, paddingVertical: 6 },
+  photoBtnText: { flexShrink: 1, color: colors.text, fontWeight: '600', fontSize: 14 },
+  hint: { color: colors.muted, fontSize: 12.5, lineHeight: 18 },
+  label: { color: colors.muted, fontSize: 13.5 },
+  input: { backgroundColor: colors.surface, borderColor: 'transparent', borderWidth: 1.5, borderRadius: 16, color: colors.text, paddingHorizontal: 15, paddingVertical: 11, fontSize: 15.5, fontWeight: '500' },
   row2: { flexDirection: 'row', gap: 10 },
-  readHint: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  readHint: { color: colors.text, fontSize: 13.5, lineHeight: 19, fontWeight: '600' },
   progressPage: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14 },
-  progressTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  progressBar: { width: '100%', height: 10, borderRadius: 5, backgroundColor: colors.surface, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: colors.accent, borderRadius: 5 },
-  progressPct: { color: colors.accent, fontSize: 28, fontWeight: '800' },
+  progressTitle: { color: colors.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.5 },
+  progressBar: { width: '100%', height: 6, borderRadius: 3, backgroundColor: colors.surfaceAlt, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: colors.accent, borderRadius: 3 },
+  progressPct: { color: colors.text, fontSize: 40, lineHeight: 46, fontWeight: '700', letterSpacing: -1.6 },
   progressLabel: { color: colors.muted, fontSize: 14, textAlign: 'center' },
-  checkBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius, padding: 12, gap: 10, backgroundColor: colors.surface },
+  checkBox: { borderRadius: radius, padding: 14, gap: 12, backgroundColor: colors.surface },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  checkText: { color: colors.text, fontSize: 13, lineHeight: 18, flex: 1 },
+  checkText: { color: colors.text, fontSize: 13.5, lineHeight: 19, flex: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { color: colors.text, fontWeight: '600', fontSize: 13 },
-  chipTextOn: { color: '#1A1A1A' },
-  pcBox: { backgroundColor: colors.surface, borderRadius: radius, padding: 12, gap: 8 },
-  pcHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pcTitle: { color: colors.text, fontWeight: '800', fontSize: 15 },
-  pcBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
-  pcItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  pcName: { color: colors.text, fontWeight: '700' },
-  pcRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: colors.surface },
+  chipOn: { backgroundColor: colors.accent },
+  chipText: { color: colors.text, fontWeight: '600', fontSize: 14 },
+  chipTextOn: { color: colors.onAccent },
+  pcBox: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 10 },
+  pcHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  pcTitle: { flexShrink: 1, color: colors.text, fontWeight: '700', fontSize: 17, letterSpacing: -0.3 },
+  pcBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: colors.surfaceAlt },
+  pcItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderTopWidth: 1, borderTopColor: colors.border },
+  pcName: { color: colors.text, fontWeight: '600', fontSize: 14.5 },
+  pcRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border },
+  pcGrade: { flexShrink: 1, color: colors.muted, fontSize: 14 },
   pcCredit: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
-  pcCreditText: { color: colors.accent, fontWeight: '700', fontSize: 13, textDecorationLine: 'underline' },
-  pcValue: { color: colors.accent, fontWeight: '800' },
+  pcCreditText: { color: colors.text, fontWeight: '600', fontSize: 13.5, textDecorationLine: 'underline' },
+  pcValue: { color: colors.text, fontWeight: '700', fontSize: 14.5 },
   qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceAlt, borderRadius: 999, padding: 3 },
-  stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  qty: { color: colors.text, fontWeight: '800', fontSize: 16, minWidth: 30, textAlign: 'center' },
-  save: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 14 },
-  saveText: { color: '#1A1A1A', fontWeight: '800', fontSize: 15 },
-  secondary: { alignItems: 'center', borderRadius: radius, paddingVertical: 12, borderWidth: 1, borderColor: colors.border },
-  secondaryText: { color: colors.text, fontWeight: '700' },
-  delete: { alignItems: 'center', paddingVertical: 10 },
-  deleteText: { color: colors.danger, fontWeight: '700' },
-});
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  qty: { color: colors.text, fontWeight: '700', fontSize: 17, minWidth: 36, textAlign: 'center' },
+  save: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 52, backgroundColor: colors.accent, borderRadius: 26, paddingHorizontal: 18 },
+  saveText: { color: colors.onAccent, fontWeight: '700', fontSize: 15.5 },
+}));

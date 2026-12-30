@@ -5,14 +5,15 @@
 // Tant que cet historique est trop court (carte ou prix récents, jeux sans historique collecté) : même courbe, d'après
 // les moyennes de vente Cardmarket (30 j, 7 j, 1 j, tendance) placées à leur date, signalée comme telle.
 import { useMemo, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Pressable, View } from 'react-native';
+import { Text } from './Text';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useAsync } from '../lib/useAsync';
 import { useSettings } from '../lib/settings';
 import { changeBetween, changeOver, historyValues } from '../lib/priceHistory';
 import { formatPrice } from '../lib/prices';
 import { locale, t } from '../lib/i18n';
-import { colors, radius } from '../lib/theme';
+import { themedStyles, useColors } from '../lib/theme';
 
 const RANGES = [[7, '7 j'], [30, '30 j'], [90, '90 j'], [365, '1 an'], [Infinity, 'Tout']];
 // Moyennes Cardmarket de la version choisie, de la plus ancienne à la plus récente.
@@ -29,6 +30,7 @@ function recentCardmarket(prices, finish) {
 }
 
 export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finish, prices }) {
+  const styles = useStyles();
   const { settings } = useSettings();
   const history = useAsync(
     () => (tcg.getPriceHistory ? tcg.getPriceHistory(cardId, setId, lang, finish) : Promise.resolve(null)),
@@ -57,7 +59,10 @@ export default function PriceHistory({ tcg, cardId, setId, lang, usdToEur, finis
 
 // Variations (7 j, 30 j, 90 j, 1 an, tout) qui choisissent la période, courbe à parcourir au doigt et axe des dates.
 // `values` : [{ date, value }] du plus ancien au plus récent (prix d'une carte, valeur de la collection…).
-export function ValueCurve({ values }) {
+// `quiet` : valeur du jour déjà écrite en grand au-dessus (Ma collection) ; seul un jour touché affiche la sienne.
+export function ValueCurve({ values, quiet }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [range, setRange] = useState(Infinity);
   const shown = range === Infinity ? values : values.filter((p) => Date.parse(p.date) >= Date.parse(values[values.length - 1]?.date) - range * 86400000);
   // Période de plus de 10 mois : mois et année (« févr. 24 ») ; sinon jour et mois.
@@ -68,27 +73,27 @@ export function ValueCurve({ values }) {
   const min = Math.min(...shown.map((p) => p.value));
   return (
     <>
-      <View style={styles.changes}>
-        {RANGES.map(([days, label]) => {
-          const ch = changeOver(values, days);
-          const active = range === days;
-          return (
-            <Pressable key={days} style={[styles.change, active && styles.changeActive]} onPress={() => setRange(days)}>
-              <Text style={[styles.changeLabel, active && styles.changeLabelActive]}>{t(label)}</Text>
-              <Text style={[styles.changeValue, { color: !ch ? colors.muted : ch.diff >= 0 ? colors.success : colors.danger }]} numberOfLines={1} adjustsFontSizeToFit>
-                {ch?.pct != null ? `${ch.pct >= 0 ? '+' : ''}${ch.pct.toLocaleString(locale(), { maximumFractionDigits: 1 })} %` : '—'}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <PriceCurve key={range} points={shown} />
+      <PriceCurve key={range} points={shown} quiet={quiet} />
       {/* Dates sous la courbe : début, milieu, fin de la période (milieu dans le temps : points hebdomadaires anciens,
           quotidiens récents). */}
       <View style={styles.dates}>
         <Text style={styles.axisText}>{fmtDate(shown[0].date)}</Text>
         {shown.length > 2 ? <Text style={styles.axisText}>{fmtDate((Date.parse(shown[0].date) + Date.parse(shown[shown.length - 1].date)) / 2)}</Text> : null}
         <Text style={styles.axisText}>{fmtDate(shown[shown.length - 1].date)}</Text>
+      </View>
+      <View style={styles.changes}>
+        {RANGES.map(([days, label]) => {
+          const ch = changeOver(values, days);
+          const active = range === days;
+          return (
+            <Pressable key={days} style={[styles.change, active && styles.changeActive]} onPress={() => setRange(days)} accessibilityRole="button" accessibilityState={{ selected: active }}>
+              <Text style={[styles.changeLabel, active && styles.changeLabelActive]} numberOfLines={1}>{t(label)}</Text>
+              <Text style={[styles.changeValue, { color: !ch ? colors.muted : ch.diff >= 0 ? colors.success : colors.danger }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {ch?.pct != null ? `${ch.pct >= 0 ? '+' : ''}${ch.pct.toLocaleString(locale(), { maximumFractionDigits: 1 })} %` : '—'}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
       <View style={[styles.axis, { justifyContent: 'center' }]}>
         <Text style={styles.axisText}>{t('min {amount}', { amount: formatPrice(min, 'EUR') })} · {t('max {amount}', { amount: formatPrice(max, 'EUR') })}</Text>
@@ -116,7 +121,9 @@ function priceTicks(lo, span) {
   for (let v = Math.ceil(lo / step) * step; v <= lo + span + 1e-9; v += step) if (v > 0) out.push(Math.round(v * 100) / 100);
   return out;
 }
-function PriceCurve({ points }) {
+function PriceCurve({ points, quiet }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(null);
   const n = points.length;
@@ -176,7 +183,7 @@ function PriceCurve({ points }) {
   return (
     <View style={{ gap: 6 }}>
       <View style={styles.readout}>
-        <Text style={styles.readoutPrice}>{formatPrice(p.value, 'EUR')}</Text>
+        {quiet && index == null ? null : <Text style={styles.readoutPrice}>{formatPrice(p.value, 'EUR')}</Text>}
         {diff != null ? (
           <Text style={[styles.readoutDiff, { color: diff >= 0 ? colors.success : colors.danger }]}>
             {diff >= 0 ? '+' : ''}{diff.toLocaleString(locale(), { maximumFractionDigits: 1 })} %
@@ -189,19 +196,19 @@ function PriceCurve({ points }) {
           <Svg width={width} height={CHART_H} pointerEvents="none">
             <Defs>
               <LinearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={colors.accent} stopOpacity={0.35} />
+                <Stop offset="0" stopColor={colors.accent} stopOpacity={0.16} />
                 <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
               </LinearGradient>
             </Defs>
             {/* Lignes de repère des prix (valeurs écrites à droite). */}
             {ticks.map((v) => (
-              <Line key={v} x1={PAD} y1={y(v)} x2={PAD + plotW + 6} y2={y(v)} stroke={colors.border} strokeWidth={1} strokeDasharray="3 5" />
+              <Line key={v} x1={PAD} y1={y(v)} x2={PAD + plotW + 6} y2={y(v)} stroke={colors.border} strokeWidth={1} />
             ))}
             <Path d={area} fill="url(#fill)" />
             {dashed ? <Path d={dashed} stroke={colors.accent} strokeWidth={2} strokeOpacity={0.7} fill="none" strokeDasharray="5 5" strokeLinecap="round" /> : null}
             <Path d={solid} stroke={colors.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
             {index != null ? <Line x1={cx} y1={0} x2={cx} y2={CHART_H} stroke={colors.muted} strokeWidth={1} strokeDasharray="4 4" /> : null}
-            <Circle cx={cx} cy={cy} r={index != null ? 6 : 4} fill={colors.accent} stroke={colors.surface} strokeWidth={2} />
+            <Circle cx={cx} cy={cy} r={index != null ? 6 : 4} fill={colors.accent} stroke={colors.bg} strokeWidth={2} />
           </Svg>
         ) : null}
         {width
@@ -216,22 +223,23 @@ function PriceCurve({ points }) {
   );
 }
 
-const styles = StyleSheet.create({
-  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10 },
-  title: { color: colors.text, fontWeight: '700', fontSize: 15 },
+const useStyles = themedStyles((colors) => ({
+  box: { gap: 12 },
+  title: { color: colors.text, fontWeight: '700', fontSize: 19, letterSpacing: -0.4 },
   muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  changes: { flexDirection: 'row', gap: 6 },
-  change: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: colors.surfaceAlt },
-  changeActive: { borderWidth: 1, borderColor: colors.accent },
-  changeLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  changeLabelActive: { color: colors.accent },
-  changeValue: { fontWeight: '800', fontSize: 14 },
-  readout: { flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
-  readoutPrice: { color: colors.text, fontWeight: '800', fontSize: 20 },
-  readoutDiff: { fontWeight: '700', fontSize: 13 },
-  readoutDate: { color: colors.muted, fontSize: 12, marginLeft: 'auto' },
+  // périodes : onglets soulignés, avec la variation de chacune
+  changes: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
+  change: { flex: 1, alignItems: 'center', paddingTop: 4, paddingBottom: 8, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  changeActive: { borderBottomColor: colors.text },
+  changeLabel: { color: colors.muted, fontSize: 14, fontWeight: '600' },
+  changeLabelActive: { color: colors.text },
+  changeValue: { fontWeight: '600', fontSize: 12.5, marginTop: 1 },
+  readout: { flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', minHeight: 27 },
+  readoutPrice: { color: colors.text, fontWeight: '700', fontSize: 22, letterSpacing: -0.5 },
+  readoutDiff: { fontWeight: '600', fontSize: 13.5 },
+  readoutDate: { color: colors.muted, fontSize: 12.5, marginLeft: 'auto' },
   axis: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
-  axisText: { color: colors.muted, fontSize: 11 },
-  scaleText: { position: 'absolute', color: colors.muted, fontSize: 10, width: SCALE_W - 4 },
+  axisText: { color: colors.muted, fontSize: 11.5, lineHeight: 16 },
+  scaleText: { position: 'absolute', color: colors.muted, fontSize: 10.5, width: SCALE_W - 4 },
   dates: { flexDirection: 'row', justifyContent: 'space-between', paddingRight: SCALE_W },
-});
+}));

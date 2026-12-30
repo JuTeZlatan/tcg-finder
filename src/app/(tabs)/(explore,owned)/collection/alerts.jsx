@@ -2,7 +2,8 @@
 // l'historique des alertes envoyées. Tirer vers le bas ou « Vérifier maintenant » : nouvelle vérification des prix.
 import { useCallback, useEffect, useState } from 'react';
 import { router, Stack, useFocusEffect } from 'expo-router';
-import { AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Text } from '../../../../components/Text';
 import CardImage from '../../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
@@ -14,15 +15,17 @@ import {
 } from '../../../../lib/priceAlerts';
 import { askNotificationPermission } from '../../../../lib/notifications';
 import { formatPrice } from '../../../../lib/prices';
-import { Chip } from '../../../../components/FilterSheet';
+import { Button, Chip, RoundButton, Toggle, Trend } from '../../../../components/ui';
 import { LangBadge } from '../../../../components/collection';
 import { locale, t } from '../../../../lib/i18n';
-import { colors, radius } from '../../../../lib/theme';
+import { radius, themedStyles, useColors } from '../../../../lib/theme';
 
 const PERCENTS = [10, 15, 20, 30, 50];
 const MIN_PRICES = [0, 1, 5, 10, 20, 50];
 
 export default function AlertsScreen() {
+  const styles = useStyles();
+  const colors = useColors();
   const { settings, update } = useSettings();
   const { list, setPaused, remove } = useAlerts();
   const { items } = useCollection();
@@ -88,19 +91,18 @@ export default function AlertsScreen() {
           </Pressable>
         ) : null}
 
-        <Pressable style={styles.check} onPress={checkNow} disabled={checking}>
-          <Ionicons name="refresh" size={18} color="#1A1A1A" />
-          <Text style={styles.checkText}>{checking ? t('Vérification…') : t('Vérifier les prix maintenant')}</Text>
-        </Pressable>
+        <Button icon="refresh" label={checking ? t('Vérification…') : t('Vérifier les prix maintenant')} onPress={checkNow} disabled={checking} />
         <Text style={styles.muted}>
           {t('Les prix sont aussi vérifiés automatiquement environ deux fois par jour, même appli fermée.')}
         </Text>
 
-        <Text style={styles.section}>{t('Surveiller toute ma collection')}</Text>
         <View style={styles.card}>
-          <View style={styles.chips}>
-            <Chip label={t('Activée')} active={watch.enabled} onPress={() => setWatch({ enabled: true })} />
-            <Chip label={t('Désactivée')} active={!watch.enabled} onPress={() => setWatch({ enabled: false })} />
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t('Surveiller toute ma collection')}</Text>
+              <Text style={styles.muted}>{watch.enabled ? t('Activée') : t('Désactivée')}</Text>
+            </View>
+            <Toggle value={watch.enabled} onChange={(on) => setWatch({ enabled: on })} label={t('Surveiller toute ma collection')} />
           </View>
           <Text style={styles.muted}>
             {t('Une notification quand une de tes cartes monte ou baisse fortement, et quand la valeur de ta collection change beaucoup.')}
@@ -109,11 +111,11 @@ export default function AlertsScreen() {
             <>
               <Text style={styles.label}>{t('Variation minimum')}</Text>
               <View style={styles.chips}>
-                {PERCENTS.map((p) => <Chip key={p} label={`± ${p} %`} active={watch.percent === p} onPress={() => setWatch({ percent: p })} />)}
+                {PERCENTS.map((p) => <Chip raised key={p} label={`± ${p} %`} active={watch.percent === p} onPress={() => setWatch({ percent: p })} />)}
               </View>
               <Text style={styles.label}>{t('Cartes valant au moins')}</Text>
               <View style={styles.chips}>
-                {MIN_PRICES.map((v) => <Chip key={v} label={minLabel(v)} active={(watch.minPrice ?? 0) === v} onPress={() => setWatch({ minPrice: v })} />)}
+                {MIN_PRICES.map((v) => <Chip raised key={v} label={minLabel(v)} active={(watch.minPrice ?? 0) === v} onPress={() => setWatch({ minPrice: v })} />)}
               </View>
             </>
           ) : null}
@@ -133,7 +135,7 @@ export default function AlertsScreen() {
           return (
             <Pressable
               key={a.id}
-              style={[styles.row, a.triggered && !a.paused && styles.rowReached, a.paused && { opacity: 0.55 }]}
+              style={({ pressed }) => [styles.row, a.paused && { opacity: 0.55 }, pressed && { opacity: 0.7 }]}
               onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: a.tcg, cardId: a.cardId, setId: a.setId || '', lang: a.lang, finish: a.finish || '' } })}
             >
               <View style={styles.thumb}>
@@ -146,22 +148,19 @@ export default function AlertsScreen() {
                   {[getTcg(a.tcg)?.name, a.number && `#${a.number}`, a.finishName].filter(Boolean).join(' · ')}
                 </Text>
                 <Text style={styles.rule}>{ruleText(a)}</Text>
-                <Text style={[styles.muted, a.triggered && !a.paused && { color: colors.success }]}>
+                {!a.paused && (a.triggered || distance === 0) ? <Trend value={1} text={t('Seuil atteint')} style={{ marginTop: 3 }} /> : (
+                <Text style={styles.muted}>
                   {a.paused ? t('En pause')
-                    : a.triggered || distance === 0 ? t('Seuil atteint')
                       : distance != null ? t('Encore {pct} avant l’alerte', { pct: `${(distance * 100).toLocaleString(locale(), { maximumFractionDigits: 0 })} %` })
                         : t('En attente du prix')}
                 </Text>
+                )}
               </View>
-              <View style={{ alignItems: 'flex-end', gap: 10 }}>
+              <View style={{ alignItems: 'flex-end', gap: 8 }}>
                 <Text style={styles.price}>{a.price != null ? formatPrice(a.price, 'EUR') : '—'}</Text>
-                <View style={{ flexDirection: 'row', gap: 14 }}>
-                  <Pressable onPress={() => setPaused(a.id, !a.paused)} hitSlop={8} accessibilityLabel={a.paused ? t('Réactiver') : t('Mettre en pause')}>
-                    <Ionicons name={a.paused ? 'play-outline' : 'pause-outline'} size={20} color={colors.muted} />
-                  </Pressable>
-                  <Pressable onPress={() => remove(a.id)} hitSlop={8} accessibilityLabel={t('Supprimer')}>
-                    <Ionicons name="trash-outline" size={20} color={colors.muted} />
-                  </Pressable>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <RoundButton size={36} icon={a.paused ? 'play' : 'pause'} onPress={() => setPaused(a.id, !a.paused)} label={a.paused ? t('Réactiver') : t('Mettre en pause')} />
+                  <RoundButton size={36} icon="trash-outline" onPress={() => remove(a.id)} label={t('Supprimer')} />
                 </View>
               </View>
             </Pressable>
@@ -200,27 +199,25 @@ export default function AlertsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 10, paddingBottom: 40 },
-  warning: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: colors.surface, borderRadius: radius, padding: 12, borderWidth: 1, borderColor: colors.danger },
+const useStyles = themedStyles((colors) => ({
+  page: { padding: 16, paddingTop: 4, gap: 12, paddingBottom: 40 },
+  warning: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: colors.dangerSoft, borderRadius: radius, padding: 14 },
   warningText: { color: colors.text, flex: 1, lineHeight: 19 },
-  check: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 12 },
-  checkText: { color: '#1A1A1A', fontWeight: '800' },
-  section: { color: colors.text, fontSize: 17, fontWeight: '800', marginTop: 12 },
-  card: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10 },
+  section: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.4, marginTop: 10 },
+  card: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 12 },
+  cardTitle: { color: colors.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.3 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   label: { color: colors.text, fontWeight: '600' },
-  muted: { color: colors.muted, fontSize: 12, lineHeight: 17 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderRadius: radius, padding: 10 },
-  rowReached: { borderWidth: 1, borderColor: colors.success },
-  thumb: { width: 56, aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
-  name: { color: colors.text, fontWeight: '700' },
-  rule: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  price: { color: colors.accent, fontWeight: '800', fontSize: 16 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  link: { color: colors.accent, fontWeight: '600', marginTop: 12 },
-  logRow: { gap: 2, paddingVertical: 8 },
-  divider: { borderTopWidth: 1, borderTopColor: colors.border },
-  logTitle: { color: colors.text, fontWeight: '700' },
-  logDate: { color: colors.muted, fontSize: 11 },
-});
+  muted: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 6 },
+  thumb: { width: 62, aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
+  name: { color: colors.text, fontWeight: '600', fontSize: 15 },
+  rule: { color: colors.text, fontWeight: '600', fontSize: 13.5 },
+  price: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  link: { color: colors.muted, fontWeight: '600', marginTop: 10 },
+  logRow: { gap: 2, paddingVertical: 4 },
+  divider: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 },
+  logTitle: { color: colors.text, fontWeight: '600' },
+  logDate: { color: colors.muted, fontSize: 12 },
+}));

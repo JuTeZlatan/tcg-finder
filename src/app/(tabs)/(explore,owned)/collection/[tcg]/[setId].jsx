@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Animated, Pressable, View, useWindowDimensions } from 'react-native';
+import { Text } from '../../../../../components/Text';
+import BannerScreen, { BannerProgress } from '../../../../../components/Banner';
+import { LineTabs, Segmented } from '../../../../../components/ui';
 import CardImage from '../../../../../components/CardImage';
 import { getTcg, dataLang } from '../../../../../api';
 import { useCollection, summarize } from '../../../../../lib/collection';
 import { useCardLang } from '../../../../../lib/cardLang';
 import { useAsync } from '../../../../../lib/useAsync';
 import { formatPrice } from '../../../../../lib/prices';
-import { colors, radius, percent } from '../../../../../lib/theme';
-import { LangBadge, ProgressBar } from '../../../../../components/collection';
+import { percent, themedStyles } from '../../../../../lib/theme';
+import { LangBadge } from '../../../../../components/collection';
 import { finishName } from '../../../../../lib/finishes';
 import { Loading } from '../../../../../components/Status';
 import { openItem } from '../../../../../lib/openItem';
@@ -36,6 +39,7 @@ const ownedCard = (i) => ({
 });
 
 export default function CollectionSetScreen() {
+  const styles = useStyles();
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const { tcg: tcgId, setId, name } = useLocalSearchParams();
   const tcg = getTcg(tcgId);
@@ -103,106 +107,69 @@ export default function CollectionSetScreen() {
     ? (filter === 'owned' ? versionList.filter((v) => v.qty) : filter === 'missing' ? versionList.filter((v) => !v.qty) : versionList)
     : cards;
 
+  const best = mine.reduce((b, i) => (i.image && (i.price ?? 0) > (b?.price ?? -1) ? i : b), null);
+
+  const list = ({ top, ...props }) => (
+    <Animated.FlatList
+      {...props}
+      data={shown}
+      numColumns={3}
+      key="grid"
+      keyExtractor={(c, i) => `${c.id}-${c.finish || ''}-${i}`}
+      contentContainerStyle={{ padding: 16, paddingTop: top + 6, gap: GAP + 4 }}
+      columnWrapperStyle={{ gap: GAP }}
+      initialNumToRender={18}
+      ListHeaderComponent={(master ? versions.loading : filter !== 'owned' && full.loading) ? <Loading text={t('Chargement de l\'extension…')} /> : null}
+      renderItem={({ item: c }) => (
+        <Pressable
+          style={({ pressed }) => [{ width: tileWidth }, pressed && { opacity: 0.7 }]}
+          onPress={() => (c.key ? openItem({ ...c, tcg: tcgId, cardId: c.id, setId }) : router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: tcgId, cardId: c.id, setId, finish: c.finish ?? '' } }))}
+        >
+          <View style={[styles.imgBox, !c.qty && { opacity: 0.35 }]}>
+            {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : null}
+            {c.qty ? <Text style={styles.qty}>{t('×')}{c.qty}</Text> : null}
+            {c.key && c.lang && tcgId !== 'custom' ? <LangBadge lang={c.lang} /> : null}
+          </View>
+          <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
+          {c.label ? <Text style={styles.version} numberOfLines={2}>{c.label}</Text> : null}
+          {c.number ? <Text style={styles.meta} numberOfLines={1}>#{c.number}</Text> : null}
+          {c.qty && c.price != null ? <Text style={styles.price} numberOfLines={1}>{formatPrice(c.price, 'EUR')}</Text> : null}
+        </Pressable>
+      )}
+    />
+  );
+  // Avancement : cartes de l'extension, ou toutes leurs versions (master set).
+  const text = master && versionList.length
+    ? t('Master set : {owned}/{total} versions · {pct}', { owned: masterOwned, total: versionList.length, pct: percent(masterOwned / versionList.length) })
+      + (versionList.length > masterOwned ? t(' · il en manque {0}', { 0: versionList.length - masterOwned }) : t(' · master set complet !'))
+    : setTotal
+      ? `${t('{owned}/{total} cartes · {pct} complétée', { owned: distinct, total: setTotal, pct: percent(Math.min(1, distinct / setTotal)) })} · ${setTotal > distinct ? t('il en manque {n}', { n: setTotal - distinct }) : t('extension complète !')}`
+      : plural(distinct, '{n} carte différente', '{n} cartes différentes');
+
   return (
-    <>
-      <Stack.Screen options={{ title: name || setId }} />
-      {/* Onglets et filtres restent fixés en haut pendant le défilement */}
-      <View style={styles.fixed}>
-        {tcg.getVersions ? (
-          <View style={styles.chips}>
-            {MODES.map(([k, label]) => (
-              <Pressable key={k} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipActive]}>
-                <Text style={[styles.chipText, mode === k && styles.chipTextActive]}>{t(label)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        <View style={styles.chips}>
-          {FILTERS.map(([k, label]) => (
-            <Pressable key={k} onPress={() => setFilter(k)} style={[styles.chip, filter === k && styles.chipActive]}>
-              <Text style={[styles.chipText, filter === k && styles.chipTextActive]}>{t(label)}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-      <FlatList
-        style={{ flex: 1 }}
-        data={shown}
-        numColumns={3}
-        key="grid"
-        keyExtractor={(c, i) => `${c.id}-${c.finish || ''}-${i}`}
-        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: GAP }}
-        columnWrapperStyle={{ gap: GAP }}
-        initialNumToRender={18}
-        ListHeaderComponent={
-          <View style={{ gap: 12, marginBottom: 4 }}>
-            <View style={styles.hero}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.heroValue}>{formatPrice(s.value, 'EUR')}</Text>
-                <Text style={styles.heroCount}>{plural(s.cards, '{n} exemplaire', '{n} exemplaires')}</Text>
-              </View>
-              {setTotal ? (
-                <>
-                  <ProgressBar value={distinct / setTotal} color={distinct >= setTotal ? colors.success : tcg.color} height={8} />
-                  <Text style={styles.muted}>
-                    {t('{owned}/{total} cartes · {pct} complétée', { owned: distinct, total: setTotal, pct: percent(Math.min(1, distinct / setTotal)) })}
-                    {setTotal > distinct ? ` · ${t('il en manque {n}', { n: setTotal - distinct })}` : ` · ${t('extension complète !')}`}
-                  </Text>
-                  {extra ? <Text style={styles.muted}>{t('+ {n} cartes secrètes ou spéciales hors numérotation', { n: extra })}</Text> : null}
-                </>
-              ) : (
-                <Text style={styles.muted}>{plural(distinct, '{n} carte différente', '{n} cartes différentes')}</Text>
-              )}
-            </View>
-            {master && versionList.length ? (
-              <View style={styles.hero}>
-                <ProgressBar value={masterOwned / versionList.length} color={masterOwned >= versionList.length ? colors.success : tcg.color} height={8} />
-                <Text style={styles.muted}>
-                  {t('Master set : {owned}/{total} versions · {pct}', { owned: masterOwned, total: versionList.length, pct: percent(masterOwned / versionList.length) })}
-                  {versionList.length > masterOwned ? t(' · il en manque {0}', { 0: versionList.length - masterOwned }) : t(' · master set complet !')}
-                </Text>
-              </View>
-            ) : null}
-            {(master ? versions.loading : filter !== 'owned' && full.loading) ? <Loading text={t('Chargement de l\'extension…')} /> : null}
-          </View>
-        }
-        renderItem={({ item: c }) => (
-          <Pressable
-            style={({ pressed }) => [{ width: tileWidth }, pressed && { opacity: 0.7 }]}
-            onPress={() => (c.key ? openItem({ ...c, tcg: tcgId, cardId: c.id, setId }) : router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: tcgId, cardId: c.id, setId, finish: c.finish ?? '' } }))}
-          >
-            <View style={[styles.imgBox, !c.qty && { opacity: 0.35 }]}>
-              {c.image ? <CardImage source={c.image} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={c.id} /> : null}
-              {c.qty ? <Text style={styles.qty}>{t('×')}{c.qty}</Text> : null}
-              {c.key && c.lang && tcgId !== 'custom' ? <LangBadge lang={c.lang} /> : null}
-            </View>
-            <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
-            {c.label ? <Text style={styles.version} numberOfLines={2}>{c.label}</Text> : null}
-            <Text style={styles.meta} numberOfLines={1}>
-              {[c.number && `#${c.number}`, c.qty && c.price != null ? formatPrice(c.price, 'EUR') : null].filter(Boolean).join(' · ')}
-            </Text>
-          </Pressable>
-        )}
-      />
-    </>
+    <BannerScreen
+      image={best?.image} tcgId={tcgId} color={tcg.color} title={name || mine[0]?.setName || setId} height={extra && !master ? 236 : 220} render={list}
+      controls={(
+        <>
+          {tcg.getVersions ? <Segmented options={MODES.map(([k, label]) => [k, t(label)])} value={mode} onChange={setMode} /> : null}
+          <LineTabs options={FILTERS.map(([k, label]) => [k, t(label)])} value={filter} onChange={setFilter} right={<Text style={styles.meta}>{plural(shown.length, '{n} carte', '{n} cartes')}</Text>} />
+        </>
+      )}
+    >
+      <Text style={styles.value}>{formatPrice(s.value, 'EUR')}<Text style={styles.copies}>{'  ·  '}{plural(s.cards, '{n} exemplaire', '{n} exemplaires')}</Text></Text>
+      <BannerProgress value={master && versionList.length ? masterOwned / versionList.length : setTotal ? distinct / setTotal : null} text={text} />
+      {extra && !master ? <BannerProgress text={t('+ {n} cartes secrètes ou spéciales hors numérotation', { n: extra })} /> : null}
+    </BannerScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  fixed: { gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, backgroundColor: colors.bg },
-  hero: { backgroundColor: colors.surfaceAlt, borderRadius: radius, padding: 14, gap: 8 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroValue: { color: colors.accent, fontSize: 26, fontWeight: '800' },
-  heroCount: { color: colors.text, fontWeight: '600' },
-  muted: { color: colors.muted, fontSize: 13 },
-  chips: { flexDirection: 'row', gap: 8 },
-  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.surface },
-  chipActive: { backgroundColor: colors.accent },
-  chipText: { color: colors.muted, fontWeight: '600' },
-  chipTextActive: { color: '#1A1A1A' },
-  imgBox: { aspectRatio: 63 / 88, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
-  qty: { position: 'absolute', top: 5, right: 5, backgroundColor: colors.success, color: '#0B2A1C', fontWeight: '800', fontSize: 12, borderRadius: 10, paddingHorizontal: 6, overflow: 'hidden' },
-  name: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 4 },
-  meta: { color: colors.muted, fontSize: 11 },
-  version: { color: colors.accent, fontSize: 11, fontWeight: '600' },
-});
+const useStyles = themedStyles((colors) => ({
+  value: { color: '#fff', fontSize: 22, fontWeight: '700', letterSpacing: -0.6 },
+  copies: { fontSize: 14, fontWeight: '500', letterSpacing: 0 },
+  imgBox: { aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
+  qty: { position: 'absolute', top: 6, right: 6, backgroundColor: colors.owned, color: '#fff', fontWeight: '700', fontSize: 12, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, overflow: 'hidden' },
+  name: { color: colors.text, fontSize: 12.5, fontWeight: '600', marginTop: 6 },
+  meta: { color: colors.muted, fontSize: 12 },
+  version: { color: colors.text, fontSize: 11.5, fontWeight: '500' },
+  price: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+}));

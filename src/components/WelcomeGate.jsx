@@ -1,40 +1,38 @@
 // Écran d'accueil et de connexion, affiché au lancement avant l'appli tant qu'aucun compte n'est connecté
 // (et que l'utilisateur n'a pas choisi « Continuer sans compte », choix gardé dans les réglages : `guest`).
-// Mise en scène : éventail animé de dos de cartes des grands jeux sur un halo doré, reflet qui passe sur la carte
-// du centre, promesse de l'appli et trois atouts ; puis connexion Google en un geste, e-mail, ou sans compte.
+// Mur de cartes de tous les jeux, incliné, qui défile lentement sur fond noir ; dessous, la promesse de l'appli puis la
+// connexion Google en un geste, e-mail, ou sans compte. Toujours sombre, quel que soit le thème.
 // Posé par-dessus l'appli (src/app/_layout.jsx) : l'appli se charge derrière et apparaît dès la connexion.
 import { useEffect, useState } from 'react';
-import {
-  AccessibilityInfo, ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text,
-  TextInput, View, useWindowDimensions,
-} from 'react-native';
-import { Image } from './RemoteImage';
+import { ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authErrorMessage, resetPassword, signInWithEmail, signInWithGoogle, signUpWithEmail } from '../lib/firebase';
 import { useSettings } from '../lib/settings';
 import { useSync } from '../lib/sync';
-import { colors } from '../lib/theme';
+import { SHOWCASE_CARDS } from '../lib/showcase';
+import { CARD_BACKS } from '../lib/cardBacks';
+import { DarkTheme, themedStyles, useColors } from '../lib/theme';
 import { t } from '../lib/i18n';
+import CardImage from './CardImage';
 import LegalDocument from './LegalDocument';
+import { Image } from './RemoteImage';
+import { Text, TextInput } from './Text';
+import { RoundButton } from './ui';
 
-const GOLD = colors.accent;
-const INK = '#07080B';
-// Éventail : de gauche à droite, la carte du centre devant.
-const FAN = [
-  require('../../assets/backs/magic.webp'),
-  require('../../assets/backs/yugioh.webp'),
-  require('../../assets/backs/pokemon.webp'),
-  require('../../assets/backs/onepiece.webp'),
-  require('../../assets/backs/lorcana.webp'),
-];
+const INK = '#060608';
 
 export default function WelcomeGate() {
   const { user } = useSync();
   const { settings, loaded, update } = useSettings();
+  const colors = useColors();
   const known = loaded && user !== undefined;
   const wanted = !known || (!user && !settings.guest);
+  // Compte déjà connecté : fond de l'appli le temps de le savoir, puis plus rien (pas d'éclair noir en thème clair).
+  const [opened, setOpened] = useState(false);
+  if (known && wanted && !opened) setOpened(true);
   // Disparition en fondu une fois connecté (ou « sans compte ») ; plus rien n'est dessiné ensuite.
   const [shown, setShown] = useState(wanted);
   const [fade] = useState(() => new Animated.Value(1));
@@ -44,7 +42,10 @@ export default function WelcomeGate() {
       fade.setValue(1);
       return;
     }
-    Animated.timing(fade, { toValue: 0, duration: 350, useNativeDriver: true }).start(() => setShown(false));
+    Animated.timing(fade, { toValue: 0, duration: 350, useNativeDriver: true }).start(() => {
+      setShown(false);
+      setOpened(false);
+    });
   }, [wanted, fade]);
   // Retour Android sur cet écran : on quitte l'appli (rien derrière n'est encore accessible).
   useEffect(() => {
@@ -58,47 +59,59 @@ export default function WelcomeGate() {
 
   if (!shown) return null;
   return (
-    <Animated.View style={[styles.root, { opacity: fade }]} pointerEvents={wanted ? 'auto' : 'none'}>
-      <Backdrop />
-      {known ? <Welcome onGuest={() => update({ guest: true })} /> : null}
+    <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000, opacity: fade, backgroundColor: opened ? INK : colors.bg }]} pointerEvents={wanted ? 'auto' : 'none'}>
+      {opened ? (
+        <DarkTheme>
+          {wanted ? <StatusBar style="light" /> : null}
+          <CardWall />
+          <Welcome onGuest={() => update({ guest: true })} />
+        </DarkTheme>
+      ) : null}
     </Animated.View>
   );
 }
 
-// Fond : noir profond, halo doré derrière les cartes, lueur froide en bas pour la profondeur.
-function Backdrop() {
+// Trois colonnes de cartes inclinées qui défilent lentement, une sur deux dans l'autre sens. Sous chaque carte : le dos
+// du jeu (dans l'appli), visible tant que l'image n'est pas arrivée ou sans réseau. « Réduire les animations » : immobiles.
+const COLUMNS = [0, 1, 2].map((c) => SHOWCASE_CARDS.slice(0, 15).filter((_, i) => i % 3 === c));
+const GAP = 12;
+function CardWall() {
   const { width, height } = useWindowDimensions();
+  const still = useReducedMotion();
+  const w = Math.min(190, width * 0.37);
+  const h = w * (88 / 63);
+  const loop = (h + GAP) * COLUMNS[0].length;
+  const [drift] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (still) return undefined;
+    const run = Animated.loop(Animated.timing(drift, { toValue: 1, duration: 60000, easing: Easing.linear, useNativeDriver: true }));
+    run.start();
+    return () => run.stop();
+  }, [drift, still]);
+  const wide = w * 3 + GAP * 2;
   return (
-    <Svg style={StyleSheet.absoluteFill} width={width} height={height}>
-      <Defs>
-        <RadialGradient id="gold" cx="50%" cy="27%" rx="62%" ry="34%">
-          <Stop offset="0" stopColor={GOLD} stopOpacity="0.42" />
-          <Stop offset="0.45" stopColor={GOLD} stopOpacity="0.12" />
-          <Stop offset="1" stopColor={GOLD} stopOpacity="0" />
-        </RadialGradient>
-        <RadialGradient id="cold" cx="10%" cy="100%" rx="80%" ry="45%">
-          <Stop offset="0" stopColor="#4B5BFF" stopOpacity="0.22" />
-          <Stop offset="1" stopColor="#4B5BFF" stopOpacity="0" />
-        </RadialGradient>
-        <LinearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0.45" stopColor={INK} stopOpacity="0" />
-          <Stop offset="0.75" stopColor={INK} stopOpacity="0.85" />
-        </LinearGradient>
-      </Defs>
-      <Rect x="0" y="0" width={width} height={height} fill={INK} />
-      <Rect x="0" y="0" width={width} height={height} fill="url(#gold)" />
-      <Rect x="0" y="0" width={width} height={height} fill="url(#cold)" />
-      <Rect x="0" y="0" width={width} height={height} fill="url(#veil)" />
-    </Svg>
+    <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+      <View style={{ position: 'absolute', top: -h * 0.6, left: (width - wide) / 2, width: wide, height: height + h, flexDirection: 'row', gap: GAP, transform: [{ rotate: '-11deg' }] }}>
+        {COLUMNS.map((list, c) => (
+          <Animated.View key={c} style={{ gap: GAP, transform: [{ translateY: drift.interpolate({ inputRange: [0, 1], outputRange: c === 1 ? [-loop, 0] : [0, -loop] }) }] }}>
+            {[...list, ...list].map(([tcg, image], i) => (
+              <View key={i} style={{ width: w, height: h, borderRadius: w * 0.047, overflow: 'hidden', backgroundColor: '#1C1B22' }}>
+                {CARD_BACKS[tcg] ? <Image source={CARD_BACKS[tcg]} cachePolicy="memory" style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+                <CardImage source={image} style={StyleSheet.absoluteFill} contentFit="cover" transition={300} />
+              </View>
+            ))}
+          </Animated.View>
+        ))}
+      </View>
+      <View style={[StyleSheet.absoluteFill, { backgroundImage: 'linear-gradient(180deg, rgba(6,6,8,0.78) 0%, rgba(6,6,8,0.5) 5%, rgba(6,6,8,0.12) 14%, rgba(6,6,8,0.6) 52%, rgba(6,6,8,0.96) 74%)' }]} />
+    </View>
   );
 }
 
 function Welcome({ onGuest }) {
+  const styles = useStyles();
+  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  // Textes plus longs dans certaines langues (portugais, allemand…) : si la page dépasse l'écran, éventail réduit,
-  // pour que tout reste visible sans faire défiler (jusqu'aux liens des conditions).
-  const [tight, setTight] = useState(false);
   const [mode, setMode] = useState(null); // null : choix ; 'signin' / 'signup' : formulaire e-mail
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -135,23 +148,15 @@ function Welcome({ onGuest }) {
     }
   };
   const lift = { opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] };
-  const compact = height < 720 || !!mode || tight; // petits écrans, textes longs et formulaire : éventail réduit
 
   return (
     <>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        contentContainerStyle={[styles.page, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }]}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
-        onContentSizeChange={(_w, h) => {
-          if (!mode && h > height + 1) setTight(true);
-        }}
-      >
-        <CardFan compact={compact} />
-
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false}>
+        {/* Voile noir qui suit la hauteur du texte (plus long dans certaines langues) : toujours lisible sur les cartes. */}
+        <View style={[styles.page, { paddingTop: insets.top + 90, paddingBottom: insets.bottom + 18 }]}>
         <Animated.View style={[styles.copy, lift]}>
-          <Wordmark />
+          <Text style={styles.brand}>TCG Finder</Text>
           <Text style={styles.headline}>{t('Toutes tes cartes. Leur vraie valeur.')}</Text>
           {!mode ? (
             <>
@@ -169,21 +174,22 @@ function Welcome({ onGuest }) {
           {!mode ? (
             <>
               <Pressable style={({ pressed }) => [styles.primary, pressed && styles.pressed]} disabled={busy} onPress={() => attempt(signInWithGoogle)}>
-                <Ionicons name="logo-google" size={19} color="#1A1A1A" />
+                <Ionicons name="logo-google" size={19} color="#0B0B0D" />
                 <Text style={styles.primaryText}>{t('Continuer avec Google')}</Text>
               </Pressable>
-              <Pressable style={({ pressed }) => [styles.glass, pressed && styles.pressed]} disabled={busy} onPress={() => { setMode('signin'); setMessage(null); }}>
-                <Ionicons name="mail-outline" size={19} color={colors.text} />
-                <Text style={styles.glassText}>{t('Se connecter avec un e-mail')}</Text>
-              </Pressable>
               {/* Création de compte par e-mail, en un toucher */}
-              <Pressable style={({ pressed }) => [styles.signup, pressed && styles.pressed]} disabled={busy} onPress={() => { setMode('signup'); setMessage(null); }}>
-                <Text style={styles.signupText}>{t('Pas encore de compte ?')} <Text style={styles.link}>{t('Créer un compte avec un e-mail')}</Text></Text>
+              <Pressable style={({ pressed }) => [styles.glass, pressed && styles.pressed]} disabled={busy} onPress={() => { setMode('signup'); setMessage(null); }}>
+                <Ionicons name="mail" size={18} color="#fff" />
+                <Text style={styles.glassText}>{t('Créer un compte avec un e-mail')}</Text>
               </Pressable>
-              <Pressable style={styles.guest} disabled={busy} onPress={() => setGuestAsk(true)} hitSlop={8}>
-                <Text style={styles.guestText}>{t('Continuer sans compte')}</Text>
-                <Ionicons name="arrow-forward" size={16} color={colors.muted} />
-              </Pressable>
+              <View style={styles.links}>
+                <Pressable disabled={busy} hitSlop={10} onPress={() => { setMode('signin'); setMessage(null); }}>
+                  <Text style={styles.link}>{t('J’ai déjà un compte')}</Text>
+                </Pressable>
+                <Pressable disabled={busy} hitSlop={10} onPress={() => setGuestAsk(true)}>
+                  <Text style={styles.guestText}>{t('Continuer sans compte')}</Text>
+                </Pressable>
+              </View>
             </>
           ) : (
             <>
@@ -228,11 +234,12 @@ function Welcome({ onGuest }) {
               </Pressable>
             </>
           )}
-          {busy ? <ActivityIndicator color={GOLD} /> : null}
+          {busy ? <ActivityIndicator color="#fff" /> : null}
           {message ? <Text style={[styles.message, message.error && { color: colors.danger }]}>{message.text}</Text> : null}
           {mode ? <Text style={styles.note}>{t('Ta collection reste sur ton téléphone. Le compte la sauvegarde et la retrouve sur tous tes appareils.')}</Text> : null}
           <Consent onOpen={setLegal} />
         </Animated.View>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
     {legal ? <LegalSheet doc={legal} onClose={() => setLegal(null)} /> : null}
@@ -250,6 +257,7 @@ function Welcome({ onGuest }) {
 // « En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité » : les deux liens
 // ouvrent le texte par-dessus l'écran. Phrase traduite d'un bloc ({terms}, {privacy} : liens), pour l'ordre des mots.
 function Consent({ onOpen }) {
+  const styles = useStyles();
   const links = { terms: t('conditions d’utilisation'), privacy: t('politique de confidentialité') };
   const parts = t('En continuant, tu acceptes les {terms} et la {privacy}.').split(/\{(terms|privacy)\}/);
   return (
@@ -262,14 +270,13 @@ function Consent({ onOpen }) {
 }
 
 function LegalSheet({ doc, onClose }) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.legal, { paddingTop: insets.top + 8 }]}>
       <View style={styles.legalBar}>
         <Text style={styles.legalTitle} numberOfLines={1}>{doc === 'terms' ? t('Conditions d’utilisation') : t('Politique de confidentialité')}</Text>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('Fermer')}>
-          <Ionicons name="close" size={26} color={colors.text} />
-        </Pressable>
+        <RoundButton icon="close" onPress={onClose} label={t('Fermer')} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 24 }}>
         <LegalDocument doc={doc} showTitle={false} />
@@ -286,6 +293,8 @@ const GUEST_LIMITS = [
   ['shield-checkmark-outline', 'Pas de restauration', 'Aucune copie en ligne pour récupérer tes cartes en cas de problème.'],
 ];
 function GuestSheet({ onConfirm, onAccount, onClose }) {
+  const styles = useStyles();
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const [enter] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -311,11 +320,11 @@ function GuestSheet({ onConfirm, onAccount, onClose }) {
           </View>
         ))}
         <View style={styles.later}>
-          <Ionicons name="information-circle-outline" size={18} color={GOLD} />
+          <Ionicons name="information-circle-outline" size={18} color="#fff" />
           <Text style={styles.laterText}>{t('Tu pourras créer un compte à tout moment depuis « Profil » : ta collection y sera transférée.')}</Text>
         </View>
         <Pressable style={({ pressed }) => [styles.primary, pressed && styles.pressed]} onPress={onAccount}>
-          <Ionicons name="person-add-outline" size={19} color="#1A1A1A" />
+          <Ionicons name="person-add-outline" size={19} color={colors.onAccent} />
           <Text style={styles.primaryText}>{t('Créer un compte gratuit')}</Text>
         </Pressable>
         <Pressable style={styles.guest} onPress={onConfirm} hitSlop={8}>
@@ -326,167 +335,19 @@ function GuestSheet({ onConfirm, onAccount, onClose }) {
   );
 }
 
-// Éventail de dos de cartes : s'ouvre à l'arrivée, flotte doucement, reflet qui balaie la carte du centre.
-// « Supprimer les animations » (réglage d'accessibilité du téléphone) : éventail posé, sans mouvement continu.
-function useReduceMotion() {
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => alive && setStill(v)).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setStill);
-    return () => {
-      alive = false;
-      sub.remove();
-    };
-  }, []);
-  return still;
-}
-
-function CardFan({ compact }) {
-  const still = useReduceMotion();
-  const { width } = useWindowDimensions();
-  const cardW = Math.min(compact ? 104 : 140, width * (compact ? 0.25 : 0.33));
-  const cardH = cardW * (88 / 63);
-  const [open] = useState(() => new Animated.Value(0));
-  const [float] = useState(() => new Animated.Value(0));
-  const [shine] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    if (still) {
-      open.setValue(1);
-      return undefined;
-    }
-    Animated.spring(open, { toValue: 1, delay: 120, friction: 6, tension: 38, useNativeDriver: true }).start();
-    const floating = Animated.loop(Animated.sequence([
-      Animated.timing(float, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      Animated.timing(float, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-    ]));
-    const shining = Animated.loop(Animated.sequence([
-      Animated.delay(900),
-      Animated.timing(shine, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(shine, { toValue: 0, duration: 0, useNativeDriver: true }),
-      Animated.delay(1800),
-    ]));
-    floating.start();
-    shining.start();
-    return () => {
-      floating.stop();
-      shining.stop();
-    };
-  }, [open, float, shine, still]);
-
-  const spread = cardW * 0.42;
-  return (
-    <View style={[styles.fan, { height: cardH * 1.32 }]}>
-      <Sparkle size={14} style={{ top: '8%', left: '16%' }} delay={0} still={still} />
-      <Sparkle size={10} style={{ top: '20%', right: '14%' }} delay={700} still={still} />
-      <Sparkle size={8} style={{ bottom: '12%', left: '10%' }} delay={1400} still={still} />
-      <Sparkle size={12} style={{ bottom: '4%', right: '22%' }} delay={2100} still={still} />
-      {FAN.map((src, i) => {
-        const k = i - 2;
-        const lift = float.interpolate({ inputRange: [0, 1], outputRange: [0, (k % 2 ? 1 : -1) * 6 - 4] });
-        return (
-          <Animated.View
-            key={i}
-            style={[
-              styles.card,
-              {
-                width: cardW,
-                height: cardH,
-                zIndex: 10 - Math.abs(k),
-                transform: [
-                  { translateX: open.interpolate({ inputRange: [0, 1], outputRange: [0, k * spread] }) },
-                  { translateY: Animated.add(open.interpolate({ inputRange: [0, 1], outputRange: [0, Math.abs(k) * cardW * 0.1] }), lift) },
-                  { rotate: open.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${k * 11}deg`] }) },
-                  { scale: 1 - Math.abs(k) * 0.07 },
-                ],
-              },
-            ]}
-          >
-            <Image source={src} style={StyleSheet.absoluteFill} contentFit="cover" />
-            {k === 0 ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.shine, { width: cardW * 0.55, height: cardH * 1.6, transform: [{ translateX: shine.interpolate({ inputRange: [0, 1], outputRange: [-cardW, cardW * 1.4] }) }, { rotate: '18deg' }] }]}
-              >
-                <Svg width="100%" height="100%">
-                  <Defs>
-                    <LinearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
-                      <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="0.5" stopColor="#FFFFFF" stopOpacity="0.45" />
-                      <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect x="0" y="0" width="100%" height="100%" fill="url(#shine)" />
-                </Svg>
-              </Animated.View>
-            ) : null}
-            {k === 0 ? <View pointerEvents="none" style={styles.goldEdge} /> : null}
-          </Animated.View>
-        );
-      })}
-    </View>
-  );
-}
-
-// Petite étoile dorée qui scintille.
-function Sparkle({ size, style, delay, still }) {
-  const [glow] = useState(() => new Animated.Value(0.15));
-  useEffect(() => {
-    if (still) {
-      glow.setValue(0.8);
-      return undefined;
-    }
-    const loop = Animated.loop(Animated.sequence([
-      Animated.delay(delay),
-      Animated.timing(glow, { toValue: 1, duration: 900, useNativeDriver: true }),
-      Animated.timing(glow, { toValue: 0.15, duration: 1300, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [glow, delay, still]);
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', opacity: glow, transform: [{ scale: glow }] }, style]}>
-      <Svg width={size} height={size} viewBox="0 0 24 24">
-        <Path d="M12 0 C13 8 16 11 24 12 C16 13 13 16 12 24 C11 16 8 13 0 12 C8 11 11 8 12 0 Z" fill={GOLD} />
-      </Svg>
-    </Animated.View>
-  );
-}
-
-// Emblème (deux cartes inclinées et une étoile, en or) et nom de l'appli.
-function Wordmark() {
-  return (
-    <View style={styles.wordmark}>
-      <Svg width={34} height={34} viewBox="0 0 40 40">
-        <Defs>
-          <LinearGradient id="emblem" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="#FFE08A" />
-            <Stop offset="1" stopColor={GOLD} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="6" y="9" width="17" height="24" rx="3.5" transform="rotate(-14 14.5 21)" fill="none" stroke="url(#emblem)" strokeWidth="2.6" />
-        <Rect x="16" y="6" width="17" height="24" rx="3.5" transform="rotate(10 24.5 18)" fill="url(#emblem)" />
-        <Path d="M25 12 C25.5 15.5 26.5 16.5 30 17 C26.5 17.5 25.5 18.5 25 22 C24.5 18.5 23.5 17.5 20 17 C23.5 16.5 24.5 15.5 25 12 Z" fill={INK} />
-      </Svg>
-      <Text style={styles.brand}>
-        TCG <Text style={{ color: GOLD }}>Finder</Text>
-      </Text>
-    </View>
-  );
-}
-
 function Perk({ icon, label }) {
+  const styles = useStyles();
   return (
     <View style={styles.perk}>
-      <View style={styles.perkIcon}>
-        <Ionicons name={icon} size={18} color={GOLD} />
-      </View>
-      <Text style={styles.perkText} numberOfLines={2}>{label}</Text>
+      <Ionicons name={icon} size={14} color="#fff" />
+      <Text style={styles.perkText} numberOfLines={1}>{label}</Text>
     </View>
   );
 }
 
 function Field({ icon, ...props }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.field}>
       <Ionicons name={icon} size={18} color={colors.muted} />
@@ -495,71 +356,45 @@ function Field({ icon, ...props }) {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: INK, zIndex: 1000, elevation: 1000 },
-  page: { flexGrow: 1, paddingHorizontal: 24, justifyContent: 'space-between', gap: 18 },
-  fan: { alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  card: {
-    position: 'absolute', borderRadius: 10, overflow: 'hidden', backgroundColor: '#111',
-    shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 12,
-  },
-  goldEdge: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 10, borderWidth: 1.5, borderColor: 'rgba(245, 184, 46, 0.85)' },
-  shine: { position: 'absolute', top: '-30%', left: 0 },
-  copy: { alignItems: 'center', gap: 10 },
-  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brand: { color: colors.text, fontSize: 32, fontWeight: '800', letterSpacing: 0.3 },
-  headline: { color: colors.text, fontSize: 21, fontWeight: '700', textAlign: 'center', marginTop: 4 },
-  sub: { color: colors.muted, fontSize: 15, lineHeight: 21, textAlign: 'center', paddingHorizontal: 6 },
-  perks: { flexDirection: 'row', gap: 10, marginTop: 8, alignSelf: 'stretch' },
-  perk: {
-    flex: 1, alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 6, borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
-  },
-  perkIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(245, 184, 46, 0.12)' },
-  perkText: { color: colors.text, fontSize: 12.5, fontWeight: '600', textAlign: 'center' },
+const useStyles = themedStyles((colors) => ({
+  scroll: { flexGrow: 1, justifyContent: 'flex-end' },
+  page: { paddingHorizontal: 20, gap: 18, backgroundImage: 'linear-gradient(180deg, rgba(6,6,8,0) 0%, rgba(6,6,8,0.88) 34%, #060608 58%)' },
+  copy: { gap: 10 },
+  brand: { color: 'rgba(255,255,255,0.86)', fontSize: 15, fontWeight: '700', letterSpacing: -0.1 },
+  headline: { color: '#fff', fontSize: 33, lineHeight: 37, fontWeight: '700', letterSpacing: -1.2 },
+  sub: { color: 'rgba(255,255,255,0.78)', fontSize: 15.5, lineHeight: 22 },
+  perks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  perk: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, borderRadius: 16, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.14)' },
+  perkText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   actions: { gap: 12 },
-  primary: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 56, borderRadius: 18, backgroundColor: GOLD,
-    shadowColor: GOLD, shadowOpacity: 0.45, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8,
-  },
-  primaryText: { color: '#1A1A1A', fontSize: 16.5, fontWeight: '800' },
-  glass: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 56, borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
-  },
-  glassText: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56, borderRadius: 28, paddingHorizontal: 18, backgroundColor: '#fff' },
+  primaryText: { color: '#0B0B0D', fontSize: 16.5, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  glass: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56, borderRadius: 28, paddingHorizontal: 18, backgroundColor: 'rgba(255,255,255,0.18)' },
+  glassText: { color: '#fff', fontSize: 16, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   pressed: { transform: [{ scale: 0.98 }], opacity: 0.9 },
-  signup: { alignItems: 'center', paddingVertical: 4 },
-  signupText: { color: colors.muted, fontSize: 14.5, textAlign: 'center' },
-  guest: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6 },
-  guestText: { color: colors.muted, fontSize: 15, fontWeight: '600' },
-  formTitle: { color: colors.text, fontSize: 18, fontWeight: '700', textAlign: 'center' },
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, borderRadius: 16, paddingHorizontal: 16,
-    backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
-  },
-  fieldInput: { flex: 1, color: colors.text, fontSize: 16 },
-  links: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
-  link: { color: GOLD, fontSize: 14, fontWeight: '600' },
-  message: { color: colors.text, fontSize: 13.5, textAlign: 'center' },
+  guest: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8 },
+  guestText: { color: 'rgba(255,255,255,0.72)', fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  formTitle: { color: '#fff', fontSize: 20, fontWeight: '700', letterSpacing: -0.5 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, borderRadius: 27, paddingHorizontal: 18, backgroundColor: 'rgba(255,255,255,0.14)' },
+  fieldInput: { flex: 1, height: 54, color: '#fff', fontSize: 16, fontWeight: '500' },
+  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 26, rowGap: 14, paddingVertical: 8 },
+  link: { color: '#fff', fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  message: { color: '#fff', fontSize: 14, lineHeight: 20 },
   sheetRoot: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end' },
-  sheetBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: {
-    backgroundColor: '#14161C', borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 22, paddingTop: 10, gap: 14,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
-  },
-  sheetHandle: { alignSelf: 'center', width: 42, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)', marginBottom: 4 },
-  sheetTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
+  sheetBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.62)' },
+  sheet: { backgroundColor: '#17171B', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, gap: 14 },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)', marginBottom: 4 },
+  sheetTitle: { color: '#fff', fontSize: 21, fontWeight: '700', letterSpacing: -0.5 },
   limit: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  limitIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255, 107, 107, 0.12)' },
-  limitTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  limitIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerSoft },
+  limitTitle: { color: '#fff', fontSize: 15, fontWeight: '600' },
   limitText: { color: colors.muted, fontSize: 13.5, lineHeight: 19 },
-  later: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 14, backgroundColor: 'rgba(245, 184, 46, 0.08)' },
-  laterText: { flex: 1, color: colors.text, fontSize: 13.5, lineHeight: 19 },
-  consent: { color: colors.muted, fontSize: 12.5, lineHeight: 18, textAlign: 'center', paddingHorizontal: 8 },
-  consentLink: { color: colors.text, textDecorationLine: 'underline' },
+  later: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.08)' },
+  laterText: { flex: 1, color: '#fff', fontSize: 13.5, lineHeight: 19 },
+  consent: { color: 'rgba(255,255,255,0.62)', fontSize: 12.5, lineHeight: 18, textAlign: 'center' },
+  consentLink: { color: '#fff', textDecorationLine: 'underline' },
   legal: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg },
-  legalBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingBottom: 8 },
-  legalTitle: { flex: 1, color: colors.text, fontSize: 20, fontWeight: '800' },
-  note: { color: 'rgba(154, 161, 178, 0.75)', fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 4 },
-});
+  legalBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 8 },
+  legalTitle: { flex: 1, color: colors.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.5 },
+  note: { color: 'rgba(255,255,255,0.62)', fontSize: 12.5, lineHeight: 18 },
+}));

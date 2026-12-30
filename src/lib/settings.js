@@ -11,6 +11,8 @@ const DEFAULTS = {
   guest: false,
   // avatar : { type: 'photo', uri } ou { type: 'game', id } (icône d'un jeu), null = initiale du pseudo
   avatar: null,
+  // Thème : 'auto' (comme le téléphone), 'light' ou 'dark' (voir src/lib/theme.js)
+  theme: 'auto',
   // Vue d'une extension à l'ouverture : 'simple' (une carte par numéro) ou 'master' (chaque version)
   setView: 'simple',
   // Sites de prix retenus, ex. 'cardmarket,tcgplayer' (voir src/lib/prices.js)
@@ -31,6 +33,8 @@ const DEFAULTS = {
   collectionWatch: { enabled: false, percent: 20, minPrice: 5 },
   // Tri des cartes d'une extension (src/lib/cardFilters.js), gardé d'une extension à l'autre
   gridSort: 'number',
+  // Cartes par ligne dans une extension ou une recherche : 2 (grandes images) ou 3
+  gridColumns: 3,
   // Date du dernier changement (sauvegarde en ligne : le plus récent l'emporte)
   updatedAt: 0,
 };

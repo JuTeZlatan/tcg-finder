@@ -1,9 +1,14 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Text } from './Text';
+import { Button } from './ui';
 import { errorText } from '../lib/errors';
 import { t } from '../lib/i18n';
-import { colors } from '../lib/theme';
+import { radius, themedStyles, useColors } from '../lib/theme';
 
 export function Loading({ text }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.row}>
       <ActivityIndicator color={colors.accent} />
@@ -13,22 +18,23 @@ export function Loading({ text }) {
 }
 
 export function ErrorView({ error, onRetry }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.error}>
-      <Text style={styles.errorText}>{t('Impossible de charger les données : {error}', { error: errorText(error) })}</Text>
-      {onRetry && (
-        <Pressable onPress={onRetry}>
-          <Text style={styles.retry}>{t('Réessayer')}</Text>
-        </Pressable>
-      )}
+      <View style={styles.errorRow}>
+        <Ionicons name="cloud-offline-outline" size={20} color={colors.danger} />
+        <Text style={styles.errorText}>{t('Impossible de charger les données : {error}', { error: errorText(error) })}</Text>
+      </View>
+      {onRetry ? <Button label={t('Réessayer')} icon="refresh" onPress={onRetry} /> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 16 },
   muted: { color: colors.muted },
-  error: { backgroundColor: '#3A1D22', borderRadius: 10, padding: 12, gap: 8 },
-  errorText: { color: colors.danger },
-  retry: { color: colors.accent, fontWeight: '700' },
-});
+  error: { backgroundColor: colors.dangerSoft, borderRadius: radius, padding: 16, gap: 14 },
+  errorRow: { flexDirection: 'row', gap: 10 },
+  errorText: { flex: 1, color: colors.text, lineHeight: 20 },
+}));

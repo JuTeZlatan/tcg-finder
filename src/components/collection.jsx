@@ -1,6 +1,8 @@
 // Briques visuelles de la collection : chiffres clés, barres, graphique, bouton d'ajout rapide, bloc de la fiche.
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
+import { Button, Chip, Group, Row, Sheet } from './ui';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../api';
 import { useCollection, itemKey, ownedQty } from '../lib/collection';
@@ -8,7 +10,7 @@ import { CURRENCY_SYMBOLS, averagePrice, formatPrice, fromStoredEur, getDisplayC
 import { baseFinish, defaultFinish, finishLabel, finishesOf, isThinPrice, ownedVersions, storedFinish } from '../lib/finishes';
 import { copiesOfVersion } from '../lib/masterSet';
 import { useAsync } from '../lib/useAsync';
-import { colors, radius } from '../lib/theme';
+import { radius, themedStyles, useColors } from '../lib/theme';
 import { useSettings } from '../lib/settings';
 import { locale, t } from '../lib/i18n';
 import { LANG_NAMES } from '../lib/cardLang';
@@ -16,28 +18,29 @@ import { ValueCurve } from './PriceHistory';
 
 // Badge de langue posé sur l'image d'une carte de la collection (chaque langue est un exemplaire distinct).
 export function LangBadge({ lang }) {
+  const styles = useStyles();
   if (!lang) return null;
   return <Text style={styles.langOnImage}>{String(lang).toUpperCase()}</Text>;
 }
 
-// `onPress` : tuile touchable (ex. carte la plus chère → sa fiche).
-export function StatTile({ label, value, sub, accent, onPress }) {
-  const content = (
-    <>
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={[styles.statValue, accent && { color: accent }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      {sub ? <Text style={styles.statSub}>{sub}</Text> : null}
-    </>
+// Chiffre clé dans un cadre ; `onPress` : tuile touchable (ex. carte la plus chère → sa fiche).
+export function StatTile({ label, value, sub, onPress }) {
+  const styles = useStyles();
+  return (
+    <Pressable style={({ pressed }) => [styles.stat, pressed && { opacity: 0.7 }]} onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {sub ? <Text style={styles.statLabel} numberOfLines={1}>{sub}</Text> : null}
+    </Pressable>
   );
-  return onPress
-    ? <Pressable style={({ pressed }) => [styles.stat, pressed && { opacity: 0.7 }]} onPress={onPress}>{content}</Pressable>
-    : <View style={styles.stat}>{content}</View>;
 }
 
-export function ProgressBar({ value, color = colors.accent, height = 6 }) {
+export function ProgressBar({ value, color, height = 5 }) {
+  const styles = useStyles();
+  const v = Math.min(1, Math.max(0, value));
   return (
     <View style={[styles.track, { height }]}>
-      <View style={[styles.fill, { width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`, backgroundColor: color, height }]} />
+      <View style={[styles.fill, { width: `${v > 0 ? Math.max(1.5, v * 100) : 0}%`, height }, color && { backgroundColor: color }]} />
     </View>
   );
 }
@@ -45,57 +48,48 @@ export function ProgressBar({ value, color = colors.accent, height = 6 }) {
 // Évolution de la valeur totale (un point par jour, sur un an) : même courbe que le prix d'une carte, à parcourir au
 // doigt, avec les variations sur 7 j, 30 j, 90 j, 1 an et depuis le début.
 export function ValueChart({ history }) {
+  const styles = useStyles();
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   if (history.length < 2) {
     return <Text style={styles.chartEmpty}>{t('L’évolution de la valeur s’affichera ici au fil des jours.')}</Text>;
   }
-  return (
-    <View style={{ gap: 10 }}>
-      <Text style={styles.chartTitle}>{t('Évolution')}</Text>
-      <ValueCurve values={history} />
-    </View>
-  );
+  return <ValueCurve values={history} quiet />;
 }
 
 // Fenêtre « Quelle version ? » à l'ajout d'une carte qui existe en plusieurs versions (normale, foil, reverse,
 // 1re édition…) : une ligne par version avec son prix moyen, la valeur en collection en dépend.
 function FinishChooser({ request, onClose }) {
+  const styles = useStyles();
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const fx = useAsync(() => getUsdToEur(), []);
   if (!request) return null;
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.sheetWrap}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.sheet}>
+    <Sheet visible onClose={onClose} scroll>
+      <View style={{ gap: 3 }}>
         <Text style={styles.sheetTitle}>{t('Quelle version as-tu ?')}</Text>
-        <Text style={styles.sheetSub} numberOfLines={2}>{request.title} · {t('le prix dépend de la version')}</Text>
+        <Text style={styles.editorLabel} numberOfLines={2}>{request.title} · {t('le prix dépend de la version')}</Text>
+      </View>
+      <Group>
         {finishesOf(request.prices).map((f) => {
           const stored = storedFinish(request.prices, f);
           const avg = fx.data ? averagePrice(request.prices, fx.data, { finish: stored }) : null;
           return (
-            <Pressable
+            <Row
               key={f}
-              style={({ pressed }) => [styles.sheetRow, pressed && { opacity: 0.7 }]}
+              label={finishLabel(request.prices, f)}
+              sub={isThinPrice(request.prices, f) ? t('Peu de ventes : prix indicatif') : null}
               onPress={() => {
                 onClose();
                 request.onPick(stored, avg ? Math.round(avg.value * 100) / 100 : null, stored ? finishLabel(request.prices, f) : null);
               }}
             >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.sheetRowText}>{finishLabel(request.prices, f)}</Text>
-                {isThinPrice(request.prices, f) ? <Text style={styles.sheetRowNote}>{t('Peu de ventes : prix indicatif')}</Text> : null}
-              </View>
-              <Text style={styles.sheetRowPrice}>{avg ? formatPrice(avg.value, 'EUR') : '—'}</Text>
-            </Pressable>
+              <Text style={styles.sheetPrice}>{avg ? formatPrice(avg.value, 'EUR') : '—'}</Text>
+            </Row>
           );
         })}
-        <Pressable style={styles.sheetCancel} onPress={onClose}>
-          <Text style={styles.sheetCancelText}>{t('Annuler')}</Text>
-        </Pressable>
-        </View>
-      </View>
-    </Modal>
+      </Group>
+      <Button kind="soft" label={t('Annuler')} onPress={onClose} />
+    </Sheet>
   );
 }
 
@@ -115,6 +109,7 @@ export function useFinishChoice() {
 // La fiche est chargée pour connaître ses versions : s'il y en a plusieurs, on demande laquelle.
 // `version` ({ finish, label }) : vignette d'une version précise (master set), ajoutée directement.
 export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
+  const styles = useStyles();
   const { items, add } = useCollection();
   const { ask, chooser } = useFinishChoice();
   const [busy, setBusy] = useState(false);
@@ -141,8 +136,8 @@ export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
         style={({ pressed }) => [styles.quick, qty > 0 && styles.quickOwned, pressed && { transform: [{ scale: 0.9 }] }]}
         accessibilityLabel={t('Ajouter {0} à ma collection', { 0: card.name })}
       >
-        {busy ? <ActivityIndicator size="small" color="#1A1A1A" />
-          : qty > 0 ? <Text style={styles.quickText}>{t('×')}{qty}</Text> : <Ionicons name="add" size={18} color="#1A1A1A" />}
+        {busy ? <ActivityIndicator size="small" color="#fff" />
+          : qty > 0 ? <Text style={styles.quickText}>{t('×')}{qty}</Text> : <Ionicons name="add" size={18} color="#fff" />}
       </Pressable>
       {chooser}
     </>
@@ -153,21 +148,23 @@ export function QuickAdd({ tcgId, lang, setId, card, version = null }) {
 // `prices` : lignes de prix de la carte ; `ownedFinishes` : versions déjà en collection (marquées d'un point).
 // `extra` ([{ finish, label }]) : versions possédées que plus aucun site ne vend aujourd'hui, toujours proposées.
 export function FinishPicker({ prices, value, onChange, ownedFinishes = [], extra = [] }) {
+  const styles = useStyles();
   const sold = finishesOf(prices);
   if (sold.length < 2 && !extra.length) return null;
   const main = sold.length ? defaultFinish(sold) : baseFinish(prices) || 'normal';
   const finishes = [...(sold.length ? sold : [main]), ...extra.map((e) => e.finish)];
   const current = value || main;
   return (
-    <View style={styles.finishBox}>
+    <View style={{ gap: 8 }}>
       <Text style={styles.editorLabel}>{t('Version')}</Text>
       <View style={styles.finishRow}>
         {finishes.map((f) => (
-          <Pressable key={f} onPress={() => onChange(f)} style={[styles.finishChip, current === f && styles.finishChipActive]}>
-            <Text style={[styles.finishText, current === f && styles.finishTextActive]}>
-              {extra.find((e) => e.finish === f)?.label || finishLabel(prices, f)}{ownedFinishes.includes(f) ? ' •' : ''}
-            </Text>
-          </Pressable>
+          <Chip
+            key={f}
+            label={`${extra.find((e) => e.finish === f)?.label || finishLabel(prices, f)}${ownedFinishes.includes(f) ? ' •' : ''}`}
+            active={current === f}
+            onPress={() => onChange(f)}
+          />
         ))}
       </View>
     </View>
@@ -176,37 +173,26 @@ export function FinishPicker({ prices, value, onChange, ownedFinishes = [], extr
 
 // Fenêtre de choix de la langue de l'exemplaire (badge de langue du bloc « Ma collection »).
 function LangChooser({ langs, value, onPick, onClose }) {
+  const styles = useStyles();
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.sheetWrap}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.sheet}>
-          <Text style={styles.sheetTitle}>{t('Langue de ta carte')}</Text>
-          {langs.map((l) => (
-            <Pressable
-              key={l}
-              style={({ pressed }) => [styles.sheetRow, l === value && styles.sheetRowActive, pressed && { opacity: 0.7 }]}
-              onPress={() => { onClose(); onPick(l); }}
-            >
-              <Text style={styles.sheetRowText}>{t(LANG_NAMES[l] || l)}</Text>
-              <Text style={styles.sheetRowPrice}>{l.toUpperCase()}</Text>
-            </Pressable>
-          ))}
-          <Pressable style={styles.sheetCancel} onPress={onClose}>
-            <Text style={styles.sheetCancelText}>{t('Annuler')}</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Modal>
+    <Sheet visible onClose={onClose} scroll>
+      <Text style={styles.sheetTitle}>{t('Langue de ta carte')}</Text>
+      <Group>
+        {langs.map((l) => (
+          <Row key={l} label={t(LANG_NAMES[l] || l)} value={l.toUpperCase()} selected={l === value} onPress={() => { onClose(); onPick(l); }} />
+        ))}
+      </Group>
+      <Button kind="soft" label={t('Annuler')} onPress={onClose} />
+    </Sheet>
   );
 }
 
 // Cadre « Ma collection » d'une fiche (badges : version et langue de l'exemplaire).
 export function CollectionBox({ badges = null, children }) {
+  const styles = useStyles();
   return (
     <View style={styles.editor}>
       <View style={styles.editorHead}>
-        <Ionicons name="albums" size={18} color={colors.accent} />
         <Text style={styles.editorTitle}>{t('Ma collection')}</Text>
         {badges}
       </View>
@@ -219,6 +205,8 @@ export function CollectionBox({ badges = null, children }) {
 // `unit` : prix actuel à l'unité (€) ; `missing` : version que plus aucun site ne vend ; `onRemove` : dernier exemplaire
 // retiré (demande de confirmation), sinon retiré tout de suite.
 export function OwnedCopies({ item, unit, missing = false, onRemove }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { setQty, setPurchase } = useCollection();
   // Prix d'achat enregistré en euros, saisi et affiché dans la devise choisie.
   const fmtPurchase = (v) => (v != null ? String(fromStoredEur(v)).replace('.', ',') : '');
@@ -242,8 +230,8 @@ export function OwnedCopies({ item, unit, missing = false, onRemove }) {
             <Ionicons name={item.qty === 1 ? 'trash-outline' : 'remove'} size={18} color={colors.text} />
           </Pressable>
           <Text style={styles.qty}>{item.qty}</Text>
-          <Pressable style={styles.stepBtn} onPress={() => setQty(item.key, item.qty + 1)} hitSlop={6}>
-            <Ionicons name="add" size={18} color={colors.text} />
+          <Pressable style={[styles.stepBtn, styles.stepMore]} onPress={() => setQty(item.key, item.qty + 1)} hitSlop={6}>
+            <Ionicons name="add" size={18} color={colors.onAccent} />
           </Pressable>
         </View>
       </View>
@@ -282,6 +270,8 @@ export function OwnedCopies({ item, unit, missing = false, onRemove }) {
 // À l'ajout, la version est demandée ; `onFinishChosen` reporte le choix sur la fiche.
 // `langs` / `onLangChange` : le badge de langue se touche pour choisir la langue de l'exemplaire.
 export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish = null, onFinishChosen, langs = [], onLangChange }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [pickLang, setPickLang] = useState(false);
   useSettings(); // réaffiche les prix quand la devise (ou le taux du jour) change
   const { items, add } = useCollection();
@@ -309,7 +299,7 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
             accessibilityLabel={t('Changer la langue')}
           >
             <Text style={styles.langButtonText}>{lang.toUpperCase()}</Text>
-            <Ionicons name="chevron-down" size={14} color={colors.accent} />
+            <Ionicons name="chevron-down" size={14} color={colors.text} />
           </Pressable>
         ) : (
           <Text style={styles.langBadge}>{lang.toUpperCase()}</Text>
@@ -321,16 +311,14 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
       {chooser}
       {pickLang ? <LangChooser langs={langs} value={lang} onPick={onLangChange} onClose={() => setPickLang(false)} /> : null}
       {!item ? (
-        <Pressable
-          style={styles.addButton}
+        <Button
+          icon="add"
+          label={t('Ajouter à ma collection')}
           onPress={() => ask(card.name, card.prices || [], (chosen, price, label) => {
             add(tcgId, lang, setId ?? card.setId ?? null, { ...summary, finish: chosen, finishName: label, price: price ?? unitPrice }, 1);
             onFinishChosen?.(chosen);
           })}
-        >
-          <Ionicons name="add-circle" size={20} color="#1A1A1A" />
-          <Text style={styles.addButtonText}>{t('Ajouter à ma collection')}</Text>
-        </Pressable>
+        />
       ) : (
         <OwnedCopies key={item.key} item={item} unit={unit} missing={missing} />
       )}
@@ -343,69 +331,45 @@ export function CollectionEditor({ tcgId, lang, setId, card, unitPrice, finish =
   );
 }
 
-const styles = StyleSheet.create({
-  stat: { flex: 1, minWidth: 100, backgroundColor: colors.surface, borderRadius: radius, padding: 12, gap: 2 },
-  statLabel: { color: colors.muted, fontSize: 12 },
-  statValue: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  statSub: { color: colors.muted, fontSize: 11 },
-  track: { backgroundColor: colors.border, borderRadius: 999, overflow: 'hidden', width: '100%' },
-  fill: { borderRadius: 999 },
+const useStyles = themedStyles((colors) => ({
+  stat: { flex: 1, minWidth: 100, backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 3 },
+  statLabel: { color: colors.muted, fontSize: 12.5 },
+  statValue: { color: colors.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.5 },
+  track: { backgroundColor: colors.surfaceAlt, borderRadius: 999, overflow: 'hidden', width: '100%' },
+  fill: { borderRadius: 999, backgroundColor: colors.accent },
   chartEmpty: { color: colors.muted, fontSize: 13 },
-  chartTitle: { color: colors.text, fontWeight: '700', fontSize: 15 },
+  // sur l'image d'une carte : mêmes couleurs dans les deux thèmes
   quick: {
-    position: 'absolute', top: 6, right: 6, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 6,
-    backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 3, elevation: 3,
+    position: 'absolute', top: 6, right: 6, minWidth: 30, height: 30, borderRadius: 15, paddingHorizontal: 7,
+    backgroundColor: 'rgba(12,12,16,0.62)', alignItems: 'center', justifyContent: 'center',
   },
-  quickOwned: { backgroundColor: colors.success },
-  quickText: { color: '#0B2A1C', fontWeight: '800', fontSize: 13 },
-  editor: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10, borderWidth: 1, borderColor: colors.border },
-  editorHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  editorTitle: { color: colors.text, fontWeight: '700', fontSize: 16, flex: 1 },
-  langBadge: { color: colors.muted, borderColor: colors.border, borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, fontSize: 12, fontWeight: '700' },
-  langButton: { flexDirection: 'row', alignItems: 'center', gap: 2, borderColor: colors.accent, borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  langButtonText: { color: colors.accent, fontSize: 13, fontWeight: '800' },
-  sheetRowActive: { borderColor: colors.accent },
-  addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 12 },
-  addButtonText: { color: '#1A1A1A', fontWeight: '800', fontSize: 15 },
-  qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  editorLabel: { color: colors.muted },
-  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: {
-    backgroundColor: colors.surfaceAlt, borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    padding: 20, paddingBottom: 36, gap: 10,
-  },
-  sheetTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  sheetSub: { color: colors.muted, fontSize: 13, marginBottom: 4 },
-  sheetRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: colors.surface, borderRadius: radius, paddingVertical: 16, paddingHorizontal: 16,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  sheetRowText: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  sheetRowNote: { color: colors.muted, fontSize: 12, marginTop: 2 },
-  sheetRowPrice: { color: colors.accent, fontSize: 16, fontWeight: '800' },
-  sheetCancel: { alignItems: 'center', paddingVertical: 12 },
-  sheetCancelText: { color: colors.muted, fontWeight: '700' },
-  finishBox: { gap: 8 },
+  quickOwned: { backgroundColor: colors.owned },
+  quickText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   langOnImage: {
-    position: 'absolute', top: 5, left: 5, backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 10, fontWeight: '800',
-    borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, overflow: 'hidden',
+    position: 'absolute', top: 6, left: 6, backgroundColor: 'rgba(12,12,16,0.62)', color: '#fff', fontSize: 10.5, fontWeight: '700',
+    borderRadius: 7, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden',
   },
+  editor: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 13 },
+  editorHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  editorTitle: { color: colors.text, fontWeight: '700', fontSize: 17, letterSpacing: -0.3, flex: 1 },
+  langBadge: { color: colors.muted, backgroundColor: colors.surfaceAlt, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4, fontSize: 12, fontWeight: '600', overflow: 'hidden', flexShrink: 1 },
+  langButton: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.surfaceAlt, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4 },
+  langButtonText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  editorLabel: { color: colors.muted, fontSize: 14, flexShrink: 1 },
+  editorValue: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  editorHint: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  sheetTitle: { color: colors.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.5 },
+  sheetPrice: { color: colors.text, fontSize: 15.5, fontWeight: '700' },
   finishRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  finishChip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  finishChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  finishText: { color: colors.text, fontWeight: '600', fontSize: 14 },
-  finishTextActive: { color: '#1A1A1A' },
-  editorValue: { color: colors.accent, fontWeight: '800', fontSize: 16 },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceAlt, borderRadius: 999, padding: 3 },
-  stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  qty: { color: colors.text, fontWeight: '800', fontSize: 16, minWidth: 30, textAlign: 'center' },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt },
+  stepMore: { backgroundColor: colors.accent },
+  qty: { color: colors.text, fontWeight: '700', fontSize: 17, minWidth: 36, textAlign: 'center' },
   purchaseBox: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   purchaseInput: {
-    color: colors.text, backgroundColor: colors.surfaceAlt, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6,
-    minWidth: 80, textAlign: 'right', fontSize: 15,
+    color: colors.text, backgroundColor: colors.surfaceAlt, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8,
+    minWidth: 90, textAlign: 'right', fontSize: 15, fontWeight: '600',
   },
-  gain: { fontWeight: '700' },
-  editorHint: { color: colors.muted, fontSize: 12 },
-});
+  gain: { fontWeight: '600' },
+}));

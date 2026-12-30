@@ -1,13 +1,13 @@
 // Section « Compte » du menu : connexion (Google ou e-mail) pour sauvegarder la collection en ligne, et déconnexion.
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
+import { Button, Group, Row } from './ui';
 import { Ionicons } from '@expo/vector-icons';
 import { authErrorMessage, resendVerification, resetPassword, signInWithEmail, signInWithGoogle, signOut, signUpWithEmail } from '../lib/firebase';
 import { useSync } from '../lib/sync';
-import { colors, radius } from '../lib/theme';
+import { radius, themedStyles, useColors } from '../lib/theme';
 import { locale, t } from '../lib/i18n';
-
-const ITEM_BG = 'rgba(25, 28, 35, 0.85)'; // colors.surface, comme le reste du menu
 
 function syncLabel(status) {
   if (status.state === 'syncing') return t('Sauvegarde en cours…');
@@ -17,6 +17,8 @@ function syncLabel(status) {
 }
 
 export default function AccountSection() {
+  const styles = useStyles();
+  const colors = useColors();
   const { user, verified, checkVerified, status, syncNow } = useSync();
   const [form, setForm] = useState(null); // null, 'signin' ou 'signup'
   const [email, setEmail] = useState('');
@@ -48,34 +50,29 @@ export default function AccountSection() {
     return (
       <View style={styles.block}>
         <View style={styles.row}>
-          <Ionicons name="mail-unread-outline" size={20} color={colors.accent} />
+          <Ionicons name="mail-unread-outline" size={20} color={colors.text} />
           <Text style={[styles.title, { flex: 1 }]}>{t('Confirme ton adresse e-mail')}</Text>
         </View>
         <Text style={styles.muted}>
           {t('Un lien a été envoyé à {email}. Ouvre-le (pense aux spams), puis reviens ici : la sauvegarde démarrera ensuite.', { email: user.email })}
         </Text>
-        <Pressable
-          style={styles.primary}
+        <Button
+          label={t('J’ai confirmé mon adresse')}
           disabled={busy}
           onPress={() => attempt(async () => {
             if (!(await checkVerified())) setMessage({ error: true, text: t('Adresse pas encore confirmée : ouvre le lien reçu par e-mail.') });
           })}
-        >
-          <Text style={styles.primaryText}>{t('J’ai confirmé mon adresse')}</Text>
-        </Pressable>
-        <Pressable
-          style={styles.secondary}
+        />
+        <Button
+          kind="soft" style={styles.soft} icon="refresh" label={t('Renvoyer l’e-mail')}
           disabled={busy}
           onPress={() => attempt(async () => {
             await resendVerification();
             setMessage({ text: t('Nouvel e-mail de confirmation envoyé.') });
           })}
-        >
-          <Ionicons name="refresh" size={18} color={colors.text} />
-          <Text style={styles.secondaryText}>{t('Renvoyer l’e-mail')}</Text>
-        </Pressable>
-        <Pressable onPress={askSignOut}>
-          <Text style={[styles.muted, { textAlign: 'center' }]}>{t('Se déconnecter')}</Text>
+        />
+        <Pressable onPress={askSignOut} hitSlop={8}>
+          <Text style={styles.quiet}>{t('Se déconnecter')}</Text>
         </Pressable>
         {busy ? <ActivityIndicator color={colors.accent} /> : null}
         {message ? <Text style={[styles.muted, message.error && { color: colors.danger }]}>{message.text}</Text> : null}
@@ -96,13 +93,7 @@ export default function AccountSection() {
           </View>
           {status.state === 'syncing' ? <ActivityIndicator size="small" color={colors.accent} /> : null}
         </View>
-        <Pressable
-          style={styles.secondary}
-          onPress={askSignOut}
-        >
-          <Ionicons name="log-out-outline" size={18} color={colors.text} />
-          <Text style={styles.secondaryText}>{t('Se déconnecter')}</Text>
-        </Pressable>
+        <Button kind="soft" style={styles.soft} icon="log-out-outline" label={t('Se déconnecter')} onPress={askSignOut} />
       </View>
     );
   }
@@ -112,14 +103,8 @@ export default function AccountSection() {
       <Text style={styles.muted}>{t('Connecte-toi pour sauvegarder ta collection et la retrouver sur un autre téléphone.')}</Text>
       {!form ? (
         <>
-          <Pressable style={styles.primary} onPress={() => attempt(signInWithGoogle)} disabled={busy}>
-            <Ionicons name="logo-google" size={18} color="#1A1A1A" />
-            <Text style={styles.primaryText}>{t('Se connecter avec Google')}</Text>
-          </Pressable>
-          <Pressable style={styles.secondary} onPress={() => setForm('signin')} disabled={busy}>
-            <Ionicons name="mail-outline" size={18} color={colors.text} />
-            <Text style={styles.secondaryText}>{t('Se connecter avec un e-mail')}</Text>
-          </Pressable>
+          <Button icon="logo-google" label={t('Se connecter avec Google')} onPress={() => attempt(signInWithGoogle)} disabled={busy} />
+          <Button kind="soft" style={styles.soft} icon="mail-outline" label={t('Se connecter avec un e-mail')} onPress={() => setForm('signin')} disabled={busy} />
         </>
       ) : (
         <>
@@ -142,13 +127,11 @@ export default function AccountSection() {
             secureTextEntry
             autoComplete={form === 'signup' ? 'new-password' : 'current-password'}
           />
-          <Pressable
-            style={styles.primary}
+          <Button
+            label={form === 'signup' ? t('Créer mon compte') : t('Se connecter')}
             disabled={busy || !email || !password}
             onPress={() => attempt(() => (form === 'signup' ? signUpWithEmail : signInWithEmail)(email, password))}
-          >
-            <Text style={styles.primaryText}>{form === 'signup' ? t('Créer mon compte') : t('Se connecter')}</Text>
-          </Pressable>
+          />
           <View style={styles.links}>
             <Pressable onPress={() => { setForm(form === 'signup' ? 'signin' : 'signup'); setMessage(null); }}>
               <Text style={styles.link}>{form === 'signup' ? t('J’ai déjà un compte') : t('Créer un compte')}</Text>
@@ -166,8 +149,8 @@ export default function AccountSection() {
               </Pressable>
             ) : null}
           </View>
-          <Pressable onPress={() => { setForm(null); setMessage(null); }}>
-            <Text style={[styles.muted, { textAlign: 'center' }]}>{t('Retour')}</Text>
+          <Pressable onPress={() => { setForm(null); setMessage(null); }} hitSlop={8}>
+            <Text style={styles.quiet}>{t('Retour')}</Text>
           </Pressable>
         </>
       )}
@@ -179,6 +162,8 @@ export default function AccountSection() {
 
 // Boutons du menu (sous « Langue ») : tout effacer (téléphone et compte en ligne), supprimer le compte.
 export function DataActions() {
+  const styles = useStyles();
+  const colors = useColors();
   const { user, verified, resetAll, deleteAccount } = useSync();
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState(null); // null : champ caché ; texte : mot de passe demandé (compte e-mail)
@@ -226,17 +211,11 @@ export function DataActions() {
   );
 
   return (
-    <View style={{ gap: 8 }}>
-      <Pressable style={styles.danger} onPress={askReset} disabled={busy}>
-        <Ionicons name="refresh-circle-outline" size={20} color={colors.danger} />
-        <Text style={styles.dangerText}>{online ? t('Réinitialiser mon compte') : t('Réinitialiser mes données')}</Text>
-      </Pressable>
-      {user ? (
-        <Pressable style={styles.danger} onPress={askDelete} disabled={busy}>
-          <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          <Text style={styles.dangerText}>{t('Supprimer mon compte')}</Text>
-        </Pressable>
-      ) : null}
+    <View style={{ gap: 12 }}>
+      <Group>
+        <Row danger icon="refresh-circle-outline" label={online ? t('Réinitialiser mon compte') : t('Réinitialiser mes données')} onPress={busy ? undefined : askReset} />
+        {user ? <Row danger icon="trash-outline" label={t('Supprimer mon compte')} onPress={busy ? undefined : askDelete} /> : null}
+      </Group>
       {password !== null ? (
         <View style={styles.block}>
           <Text style={styles.muted}>{t('Pour supprimer ton compte, confirme ton mot de passe.')}</Text>
@@ -249,11 +228,9 @@ export function DataActions() {
             secureTextEntry
             autoComplete="current-password"
           />
-          <Pressable style={[styles.primary, { backgroundColor: colors.danger }]} disabled={busy || !password} onPress={() => remove(password)}>
-            <Text style={[styles.primaryText, { color: '#fff' }]}>{t('Supprimer définitivement')}</Text>
-          </Pressable>
-          <Pressable onPress={() => setPassword(null)}>
-            <Text style={[styles.muted, { textAlign: 'center' }]}>{t('Annuler')}</Text>
+          <Button kind="danger" style={{ backgroundColor: colors.dangerSoft }} label={t('Supprimer définitivement')} disabled={busy || !password} onPress={() => remove(password)} />
+          <Pressable onPress={() => setPassword(null)} hitSlop={8}>
+            <Text style={styles.quiet}>{t('Annuler')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -263,18 +240,14 @@ export function DataActions() {
   );
 }
 
-const styles = StyleSheet.create({
-  danger: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: ITEM_BG, borderRadius: radius, padding: 14, borderWidth: 1, borderColor: 'rgba(255, 107, 107, 0.35)' },
-  dangerText: { color: colors.danger, fontWeight: '700', fontSize: 16, flex: 1 },
-  block: { backgroundColor: ITEM_BG, borderRadius: radius, padding: 12, gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { color: colors.text, fontWeight: '700' },
-  muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: 999, paddingVertical: 10 },
-  primaryText: { color: '#1A1A1A', fontWeight: '800' },
-  secondary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, paddingVertical: 10, borderWidth: 1, borderColor: colors.border },
-  secondaryText: { color: colors.text, fontWeight: '700' },
-  input: { color: colors.text, backgroundColor: 'rgba(15,17,21,0.9)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: colors.border },
+const useStyles = themedStyles((colors) => ({
+  block: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 13 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  title: { color: colors.text, fontWeight: '600', fontSize: 15.5 },
+  muted: { color: colors.muted, fontSize: 13.5, lineHeight: 19 },
+  quiet: { color: colors.muted, fontSize: 14.5, fontWeight: '600', textAlign: 'center' },
+  soft: { backgroundColor: colors.surfaceAlt }, // boutons posés sur le cadre gris
+  input: { height: 50, color: colors.text, backgroundColor: colors.surfaceAlt, borderRadius: 25, paddingHorizontal: 18, fontSize: 15.5, fontWeight: '500' },
   links: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
-  link: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-});
+  link: { color: colors.text, fontWeight: '600', fontSize: 14 },
+}));

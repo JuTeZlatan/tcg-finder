@@ -58,7 +58,13 @@ export function tSense(text, sense, vars) {
 // Singulier ou pluriel selon n (les deux formes passent par la traduction ; 0 est au singulier en français seulement).
 export const plural = (n, one, many, vars) => t((lang === 'fr' ? n > 1 : n !== 1) ? many : one, { n, ...vars });
 
-// Après un changement de langue, l'appli est redessinée : le menu se rouvre sur la page « Langue ».
+// Pourcentage lisible même pour un petit avancement (« 0,3 % ») : une décimale sous 10 %, jamais « 0 % » dès qu'il y a
+// quelque chose.
+export const shareText = (v) => (v > 0 && v < 0.0005
+  ? `< ${(0.1).toLocaleString(locale())} %`
+  : `${(v * 100).toLocaleString(locale(), { maximumFractionDigits: v < 0.1 ? 1 : 0 })} %`);
+
+// Après un changement de langue, l'appli est redessinée : elle revient sur le profil.
 let reopenMenu = false;
 export function takeReopenMenu() {
   const v = reopenMenu;

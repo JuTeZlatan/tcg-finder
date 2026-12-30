@@ -2,14 +2,15 @@
 // Quatre règles : sous un montant, au-dessus d'un montant, baisse de N %, hausse de N %, avec des valeurs proposées
 // d'après le prix actuel. Une alerte suit la version affichée (normale, foil…) et la langue de collection.
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
+import { Button, RoundButton } from './ui';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { ALERT_KINDS, distanceOf, isPercentKind, ruleText, useAlerts } from '../lib/priceAlerts';
 import { askNotificationPermission } from '../lib/notifications';
 import { CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../lib/prices';
 import { locale, t } from '../lib/i18n';
-import { colors, radius } from '../lib/theme';
+import { radius, themedStyles, useColors } from '../lib/theme';
 
 const KIND_LABELS = { below: 'Passe sous', above: 'Passe au-dessus', drop: 'Baisse de', rise: 'Hausse de' };
 const PERCENTS = [10, 20, 30, 50];
@@ -18,6 +19,8 @@ const STEPS = { below: [-0.1, -0.2, -0.3], above: [0.1, 0.25, 0.5] };
 const round = (v) => (v >= 10 ? Math.round(v) : Math.round(v * 100) / 100);
 
 export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishName, unitPrice }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { forCard, add, setPaused, remove } = useAlerts();
   const mine = forCard(tcgId, lang, card.id, finish);
   const [open, setOpen] = useState(false);
@@ -48,7 +51,6 @@ export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishNa
   return (
     <View style={styles.box}>
       <View style={styles.head}>
-        <Ionicons name="notifications-outline" size={18} color={colors.accent} />
         <Text style={styles.title}>{t('Alertes de prix')}</Text>
         <Pressable onPress={() => router.push('/collection/alerts')} hitSlop={8}>
           <Text style={styles.link}>{t('Toutes')}</Text>
@@ -68,12 +70,8 @@ export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishNa
                       : t('En attente du prix')}
               </Text>
             </View>
-            <Pressable onPress={() => setPaused(a.id, !a.paused)} hitSlop={8} accessibilityLabel={a.paused ? t('Réactiver') : t('Mettre en pause')}>
-              <Ionicons name={a.paused ? 'play-outline' : 'pause-outline'} size={20} color={colors.muted} />
-            </Pressable>
-            <Pressable onPress={() => remove(a.id)} hitSlop={8} accessibilityLabel={t('Supprimer')}>
-              <Ionicons name="trash-outline" size={20} color={colors.muted} />
-            </Pressable>
+            <RoundButton size={38} style={styles.small} icon={a.paused ? 'play' : 'pause'} onPress={() => setPaused(a.id, !a.paused)} label={a.paused ? t('Réactiver') : t('Mettre en pause')} />
+            <RoundButton size={38} style={styles.small} icon="trash-outline" onPress={() => remove(a.id)} label={t('Supprimer')} />
           </View>
         );
       })}
@@ -82,8 +80,8 @@ export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishNa
         <View style={styles.form}>
           <View style={styles.chips}>
             {ALERT_KINDS.map((k) => (
-              <Pressable key={k} onPress={() => { setKind(k); setText(''); }} style={[styles.chip, kind === k && styles.chipActive]}>
-                <Text style={[styles.chipText, kind === k && styles.chipTextActive]}>{t(KIND_LABELS[k])}</Text>
+              <Pressable key={k} onPress={() => { setKind(k); setText(''); }} accessibilityRole="button" accessibilityState={{ selected: kind === k }} style={[styles.kind, kind === k && styles.kindActive]}>
+                <Text style={[styles.kindText, kind === k && styles.kindTextActive]}>{t(KIND_LABELS[k])}</Text>
               </Pressable>
             ))}
           </View>
@@ -103,8 +101,8 @@ export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishNa
           {presets.length ? (
             <View style={styles.chips}>
               {presets.map((p) => (
-                <Pressable key={p.label} onPress={() => setText(p.value)} style={styles.preset}>
-                  <Text style={styles.presetText}>{p.label}</Text>
+                <Pressable key={p.label} onPress={() => setText(p.value)} style={[styles.kind, text === p.value && styles.kindActive]}>
+                  <Text style={[styles.kindText, text === p.value && styles.kindTextActive]}>{p.label}</Text>
                 </Pressable>
               ))}
             </View>
@@ -116,48 +114,35 @@ export default function PriceAlerts({ tcgId, lang, setId, card, finish, finishNa
               : t('Une notification te prévient dès que le seuil est franchi, même appli fermée.')}
           </Text>
           <View style={styles.row}>
-            <Pressable style={styles.cancel} onPress={() => setOpen(false)}>
-              <Text style={styles.cancelText}>{t('Annuler')}</Text>
-            </Pressable>
-            <Pressable style={styles.save} onPress={create}>
-              <Text style={styles.saveText}>{t('Créer l’alerte')}</Text>
-            </Pressable>
+            <Button kind="soft" label={t('Annuler')} onPress={() => setOpen(false)} style={[styles.half, styles.small]} />
+            <Button label={t('Créer l’alerte')} onPress={create} style={styles.half} />
           </View>
         </View>
       ) : (
-        <Pressable style={styles.add} onPress={() => setOpen(true)}>
-          <Ionicons name="add" size={18} color={colors.accent} />
-          <Text style={styles.addText}>{mine.length ? t('Ajouter une autre alerte') : t('Créer une alerte de prix')}</Text>
-        </Pressable>
+        <Button kind="soft" icon="add" label={mine.length ? t('Ajouter une autre alerte') : t('Créer une alerte de prix')} onPress={() => setOpen(true)} style={styles.small} />
       )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10, borderWidth: 1, borderColor: colors.border },
+const useStyles = themedStyles((colors) => ({
+  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 13 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { color: colors.text, fontWeight: '700', flex: 1 },
-  link: { color: colors.accent, fontWeight: '600' },
-  alert: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.surfaceAlt, borderRadius: 10, padding: 10 },
-  rule: { color: colors.text, fontWeight: '700' },
-  status: { color: colors.muted, fontSize: 12, marginTop: 2 },
-  form: { gap: 10 },
+  title: { color: colors.text, fontWeight: '700', fontSize: 17, letterSpacing: -0.3, flex: 1 },
+  link: { color: colors.muted, fontWeight: '600', fontSize: 14 },
+  alert: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rule: { color: colors.text, fontWeight: '600', fontSize: 15 },
+  status: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
+  small: { backgroundColor: colors.surfaceAlt }, // boutons posés sur le cadre gris
+  form: { gap: 13 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border },
-  chipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { color: colors.text, fontWeight: '600', fontSize: 13 },
-  chipTextActive: { color: '#1A1A1A' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: colors.border, textAlign: 'right', fontSize: 16 },
-  unit: { color: colors.text, fontSize: 16, width: 18 },
-  preset: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.accent },
-  presetText: { color: colors.accent, fontWeight: '600', fontSize: 13 },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 17 },
-  cancel: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  cancelText: { color: colors.text, fontWeight: '600' },
-  save: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: 10, backgroundColor: colors.accent },
-  saveText: { color: '#1A1A1A', fontWeight: '800' },
-  add: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.accent, borderStyle: 'dashed' },
-  addText: { color: colors.accent, fontWeight: '700' },
-});
+  kind: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 19, backgroundColor: colors.surfaceAlt },
+  kindActive: { backgroundColor: colors.accent },
+  kindText: { color: colors.text, fontWeight: '600', fontSize: 14 },
+  kindTextActive: { color: colors.onAccent },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  input: { flex: 1, backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, textAlign: 'right', fontSize: 18, fontWeight: '600' },
+  unit: { color: colors.text, fontSize: 18, fontWeight: '600', minWidth: 18 },
+  hint: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  half: { flex: 1, paddingHorizontal: 10 },
+}));

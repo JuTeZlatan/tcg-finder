@@ -2,14 +2,16 @@
 // Chaque note est un exemplaire à part dans la collection, avec la valeur saisie (cote estimée) ;
 // les recherches eBay (ventes réussies) et Vinted de la note choisie aident à l'estimer.
 import { useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
+import { Button } from './ui';
 import { Ionicons } from '@expo/vector-icons';
 import { useCollection, gradingLabel } from '../lib/collection';
 import { gradedLinks } from '../lib/marketLinks';
 import { CURRENCY_SYMBOLS, formatPrice, fromStoredEur, getDisplayCurrency, toStoredEur } from '../lib/prices';
 import { finishLabel } from '../lib/finishes';
 import { t } from '../lib/i18n';
-import { colors, radius } from '../lib/theme';
+import { radius, themedStyles, useColors } from '../lib/theme';
 
 const COMPANIES = ['PSA', 'PCA', 'CGC', 'BGS'];
 const GRADES = ['10', '9.5', '9', '8.5', '8', '7.5', '7'];
@@ -20,6 +22,8 @@ const parse = (text) => {
 const fmt = (v) => (v != null ? String(fromStoredEur(v)).replace('.', ',') : '');
 
 export default function GradedSection({ tcgId, lang, setId, card, finish }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { items, add, setQty, setPrice } = useCollection();
   const owned = items.filter((i) => i.tcg === tcgId && i.lang === lang && i.cardId === card.id && i.grading);
   const [open, setOpen] = useState(false);
@@ -42,14 +46,13 @@ export default function GradedSection({ tcgId, lang, setId, card, finish }) {
   return (
     <View style={styles.box}>
       <View style={styles.head}>
-        <Ionicons name="ribbon-outline" size={18} color={colors.accent} />
         <Text style={styles.title}>{t('Exemplaires gradés')}</Text>
       </View>
 
       {owned.map((i) => <OwnedGraded key={i.key} item={i} setQty={setQty} setPrice={setPrice} symbol={symbol} />)}
 
       {open ? (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 12 }}>
           <Text style={styles.label}>{t('Société de gradation')}</Text>
           <View style={styles.chips}>
             {COMPANIES.map((c) => <Chip key={c} label={c} active={company === c} onPress={() => setCompany(c)} />)}
@@ -64,29 +67,24 @@ export default function GradedSection({ tcgId, lang, setId, card, finish }) {
           <View style={styles.links}>
             {gradedLinks(tcgId, card, lang, company, grade).map((l) => (
               <Pressable key={l.key} style={styles.link} onPress={() => Linking.openURL(l.url)}>
-                <Ionicons name={l.icon} size={16} color={colors.accent} />
+                <Ionicons name={l.icon} size={16} color={colors.text} />
                 <Text style={styles.linkText}>{l.label}</Text>
               </Pressable>
             ))}
           </View>
-          <Pressable style={styles.primary} onPress={addGraded}>
-            <Text style={styles.primaryText}>{t('Ajouter {grade} à ma collection', { grade: `${company} ${grade.replace('.', ',')}` })}</Text>
-          </Pressable>
-          <Pressable onPress={() => setOpen(false)}>
-            <Text style={[styles.hint, { textAlign: 'center' }]}>{t('Annuler')}</Text>
-          </Pressable>
+          <Button label={t('Ajouter {grade} à ma collection', { grade: `${company} ${grade.replace('.', ',')}` })} onPress={addGraded} />
+          <Button kind="soft" label={t('Annuler')} onPress={() => setOpen(false)} style={styles.soft} />
         </View>
       ) : (
-        <Pressable style={styles.secondary} onPress={() => setOpen(true)}>
-          <Ionicons name="add" size={18} color={colors.accent} />
-          <Text style={styles.secondaryText}>{t('Ajouter un exemplaire gradé (PSA, PCA…)')}</Text>
-        </Pressable>
+        <Button kind="soft" icon="add" label={t('Ajouter un exemplaire gradé (PSA, PCA…)')} onPress={() => setOpen(true)} style={styles.soft} />
       )}
     </View>
   );
 }
 
 function OwnedGraded({ item, setQty, setPrice, symbol }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [text, setText] = useState(fmt(item.price));
   const [synced, setSynced] = useState(item.price);
   if (item.price !== synced) {
@@ -98,11 +96,11 @@ function OwnedGraded({ item, setQty, setPrice, symbol }) {
       <Text style={styles.grade}>{gradingLabel(item.grading).replace('.', ',')}</Text>
       <View style={styles.qty}>
         <Pressable onPress={() => setQty(item.key, item.qty - 1)} hitSlop={6}>
-          <Ionicons name={item.qty > 1 ? 'remove-circle-outline' : 'trash-outline'} size={22} color={colors.muted} />
+          <Ionicons name={item.qty > 1 ? 'remove-circle-outline' : 'trash-outline'} size={24} color={colors.muted} />
         </Pressable>
         <Text style={styles.qtyText}>{item.qty}</Text>
         <Pressable onPress={() => setQty(item.key, item.qty + 1)} hitSlop={6}>
-          <Ionicons name="add-circle-outline" size={22} color={colors.accent} />
+          <Ionicons name="add-circle-outline" size={24} color={colors.text} />
         </Pressable>
       </View>
       <TextInput
@@ -122,6 +120,7 @@ function OwnedGraded({ item, setQty, setPrice, symbol }) {
 }
 
 function Chip({ label, active, onPress }) {
+  const styles = useStyles();
   return (
     <Pressable style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
       <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
@@ -129,29 +128,26 @@ function Chip({ label, active, onPress }) {
   );
 }
 
-const styles = StyleSheet.create({
-  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 14, gap: 10 },
+const useStyles = themedStyles((colors) => ({
+  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 13 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { color: colors.text, fontWeight: '700', fontSize: 15 },
-  label: { color: colors.text, fontWeight: '600' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.surfaceAlt },
+  title: { color: colors.text, fontWeight: '700', fontSize: 17, letterSpacing: -0.3 },
+  label: { color: colors.muted, fontSize: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 19, backgroundColor: colors.surfaceAlt },
   chipActive: { backgroundColor: colors.accent },
-  chipText: { color: colors.muted, fontWeight: '700' },
-  chipTextActive: { color: '#1A1A1A' },
-  input: { backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.border },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 17 },
-  links: { gap: 6 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  linkText: { color: colors.text, fontWeight: '600' },
-  primary: { alignItems: 'center', backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 12 },
-  primaryText: { color: '#1A1A1A', fontWeight: '800' },
-  secondary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: radius, paddingVertical: 10, borderWidth: 1, borderColor: colors.border },
-  secondaryText: { color: colors.accent, fontWeight: '700' },
-  owned: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  grade: { color: '#1A1A1A', backgroundColor: colors.accent, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
+  chipText: { color: colors.text, fontWeight: '600', fontSize: 14 },
+  chipTextActive: { color: colors.onAccent },
+  input: { backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, fontWeight: '600' },
+  hint: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  links: { gap: 8 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 42, paddingHorizontal: 14, borderRadius: 21, backgroundColor: colors.surfaceAlt },
+  linkText: { flex: 1, color: colors.text, fontWeight: '600', fontSize: 14 },
+  soft: { backgroundColor: colors.surfaceAlt }, // boutons posés sur le cadre gris
+  owned: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  grade: { color: colors.onAccent, backgroundColor: colors.accent, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, overflow: 'hidden' },
   qty: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  qtyText: { color: colors.text, fontWeight: '800', minWidth: 16, textAlign: 'center' },
+  qtyText: { color: colors.text, fontWeight: '700', minWidth: 18, textAlign: 'center' },
   ownedInput: { flex: 1, minWidth: 70, textAlign: 'right' },
-  raw: { color: colors.muted, fontSize: 12, width: '100%' },
-});
+  raw: { color: colors.muted, fontSize: 12.5, width: '100%' },
+}));

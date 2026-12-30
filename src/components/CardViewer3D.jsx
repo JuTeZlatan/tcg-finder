@@ -3,14 +3,14 @@
 // recto-verso, ou la photo du dos des cartes Hobby. Les versions de la carte se choisissent en bas pour comparer leurs
 // finitions (src/lib/cardFinish.js).
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { finishesOf, finishLabel, defaultFinish } from '../lib/finishes';
-import { backOf } from '../lib/cardBacks';
-import { EFFECTS, artWindow, finishEffect, soleFinish } from '../lib/cardFinish';
-import { blankBack, cardRatio, useCardImage } from '../lib/cardImages';
+import { artWindow, soleFinish } from '../lib/cardFinish';
+import { foilOf, useCardFaces } from '../lib/cardFaces';
 import CardScene, { FlatCard, sceneAvailable, useCardMotion } from './CardScene';
 import { t } from '../lib/i18n';
 
@@ -32,21 +32,9 @@ function Viewer({ onClose, image, tcgId, prices, rarity, treatment, initialFinis
   const [finish, setFinish] = useState(initialFinish || defaultFinish(finishes) || null);
   // Une seule version vendue (aucun choix proposé) : c'est la finition de la carte, ex. une rare qui n'existe qu'en foil.
   const shown = finish || soleFinish(prices);
-  const [zone, kind] = EFFECTS[finishEffect(tcgId, shown, shown ? finishLabel(prices, shown) : '', rarity, treatment)] || EFFECTS.none;
+  const [zone, kind] = foilOf({ tcgId, prices, rarity, treatment, finish: shown });
 
-  // Recto et verso ; repli : image de la carte si le recto officiel manque, dos du jeu si la seconde face manque.
-  const sides = useMemo(() => backOf(tcgId, card, { lang, setDate }), [tcgId, card, lang, setDate]);
-  const [failed, setFailed] = useState({}); // adresses illisibles
-  const fail = useCallback((source) => setFailed((f) => ({ ...f, [source]: true })), []);
-  const frontSource = sides.front && !failed[sides.front] ? sides.front : image;
-  const backSource = [sides.source, sides.fallback].find((s) => s && !failed[s]) || null;
-  const front = useCardImage(frontSource, () => fail(frontSource));
-  const backImage = useCardImage(backSource, () => fail(backSource));
-  const back = backSource ? backImage : blankBack();
-
-  const ratio = cardRatio(front);
-  // Verso imprimé dans l'autre sens que le recto (Leaders de Star Wars) : la carte pivote pour le montrer droit.
-  const turned = Boolean(back) && back.height() > back.width() !== ratio > 1;
+  const { frontSource, backSource, front, back, ratio, turned, failed } = useCardFaces({ image, tcgId, card, lang, setDate });
   const centreY = insets.top + 40 + (height - insets.top - insets.bottom - 230) / 2;
   const w = Math.min(width * (ratio < 1 ? 0.84 : 0.74), ((height - insets.top - insets.bottom - 280) * 0.94) / ratio, 460);
   const size = useMemo(() => ({ w, h: w * ratio }), [w, ratio]);
@@ -55,7 +43,7 @@ function Viewer({ onClose, image, tcgId, prices, rarity, treatment, initialFinis
   const [quality, setQuality] = useState(0);
   const onSlow = useCallback(() => setQuality((q) => Math.min(2, q + 1)), []);
   const motion = useCardMotion({ width: Math.min(size.w, size.h), turned, onSide: setBehind, onSlow });
-  const flat = !sceneAvailable || failed[image];
+  const flat = !sceneAvailable || failed;
   const waiting = !flat && !(front && back);
 
   return (

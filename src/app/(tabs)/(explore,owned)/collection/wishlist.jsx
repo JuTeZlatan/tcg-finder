@@ -2,7 +2,8 @@
 // Tirer vers le bas : nouvelle vérification de tous les prix.
 import { useState } from 'react';
 import { router, Stack } from 'expo-router';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { Text } from '../../../../components/Text';
 import CardImage from '../../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg } from '../../../../api';
@@ -11,10 +12,13 @@ import { ruleText, useAlerts } from '../../../../lib/priceAlerts';
 import { useSettings } from '../../../../lib/settings';
 import { formatPrice } from '../../../../lib/prices';
 import { LangBadge } from '../../../../components/collection';
+import { Trend } from '../../../../components/ui';
 import { t } from '../../../../lib/i18n';
-import { colors, radius } from '../../../../lib/theme';
+import { themedStyles, useColors } from '../../../../lib/theme';
 
 export default function WishlistScreen() {
+  const styles = useStyles();
+  const colors = useColors();
   const { list, wishlist } = useWishlist();
   const { update } = useSettings();
   const { list: alerts } = useAlerts();
@@ -37,7 +41,7 @@ export default function WishlistScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="heart-outline" size={56} color={colors.muted} />
+            <View style={styles.emptyIcon}><Ionicons name="heart-outline" size={36} color={colors.text} /></View>
             <Text style={styles.emptyText}>
               {t('Aucune carte recherchée. Sur la fiche d’une carte, touche « Ajouter à mes recherches », puis crée une alerte de prix : tu seras prévenu quand elle passe en dessous.')}
             </Text>
@@ -48,7 +52,7 @@ export default function WishlistScreen() {
           const reached = mine.some((a) => a.triggered);
           return (
             <Pressable
-              style={[styles.row, reached && styles.rowReached]}
+              style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
               onPress={() => router.push({ pathname: '/[tcg]/card/[cardId]', params: { tcg: w.tcg, cardId: w.cardId, setId: w.setId || '', lang: w.lang } })}
             >
               <View style={styles.thumb}>
@@ -64,7 +68,7 @@ export default function WishlistScreen() {
               </View>
               <View style={{ alignItems: 'flex-end', gap: 2 }}>
                 <Text style={[styles.price, reached && { color: colors.success }]}>{w.price != null ? formatPrice(w.price, 'EUR') : '—'}</Text>
-                {reached ? <Text style={styles.reached}>{t('Seuil atteint')}</Text> : null}
+                {reached ? <Trend value={1} text={t('Seuil atteint')} /> : null}
               </View>
             </Pressable>
           );
@@ -74,15 +78,14 @@ export default function WishlistScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 10, flexGrow: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderRadius: radius, padding: 10 },
-  rowReached: { borderWidth: 1, borderColor: colors.success },
-  thumb: { width: 56, aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
-  name: { color: colors.text, fontWeight: '700' },
-  muted: { color: colors.muted, fontSize: 12 },
-  price: { color: colors.accent, fontWeight: '800', fontSize: 16 },
-  reached: { color: colors.success, fontSize: 12, fontWeight: '700' },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+const useStyles = themedStyles((colors) => ({
+  page: { padding: 16, paddingTop: 2, gap: 4, flexGrow: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 8 },
+  thumb: { width: 62, aspectRatio: 63 / 88, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
+  name: { color: colors.text, fontWeight: '600', fontSize: 15 },
+  muted: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  price: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  emptyIcon: { width: 84, height: 84, borderRadius: 42, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   emptyText: { color: colors.muted, textAlign: 'center', lineHeight: 21 },
-});
+}));

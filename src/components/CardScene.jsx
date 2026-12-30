@@ -30,10 +30,13 @@ const clamp = (v, m) => {
 
 // Orientation de la carte. `width` : sa largeur ; `turned` : verso imprimé dans l'autre sens ; `onSide(dos)` :
 // appelé quand la carte change de face ; `onSlow` : images trop lentes à dessiner.
-export function useCardMotion({ width, turned, onSide, onSlow }) {
+// `inline` : carte posée en haut de sa fiche — elle tourne seulement de gauche à droite (le défilement de la page n'est pas
+// gêné), revient d'elle-même sur une face, et s'immobilise après quelques secondes sans y toucher ; `active` : à l'écran.
+const SLEEP = 9; // secondes
+export function useCardMotion({ width, turned, onSide, onSlow, inline = false, active = true }) {
   const still = useReducedMotion(); // réglage « réduire les animations » du téléphone : pas de mouvement tout seul
-  const ax = useSharedValue(still ? 0 : 0.22);
-  const ay = useSharedValue(still ? 0 : -1.15);
+  const ax = useSharedValue(still || inline ? 0 : 0.22);
+  const ay = useSharedValue(still ? 0 : inline ? -0.6 : -1.15);
   const vx = useSharedValue(0); // vitesses (radians par seconde)
   const vy = useSharedValue(0);
   const goal = useSharedValue({ x: 0, y: 0, on: !still }); // orientation visée (ressort)
@@ -46,6 +49,7 @@ export function useCardMotion({ width, turned, onSide, onSlow }) {
   const ang = useSharedValue([0, 0]);
   const back = useSharedValue(false);
   const pace = useSharedValue({ n: 0, sum: 0 });
+  const touched = useSharedValue(0); // moment du dernier geste
 
   const k = Math.PI / Math.max(1, width); // un glissé sur la largeur de la carte : un demi-tour
   // Carte tournée vers le bas (haut / bas au-delà d'un quart de tour) : la rotation gauche / droite se fait autour de
@@ -54,36 +58,50 @@ export function useCardMotion({ width, turned, onSide, onSlow }) {
     'worklet';
     return Math.cos(ax.value) < 0 ? -1 : 1;
   };
+  const grab = () => {
+    'worklet';
+    drag.value = true;
+    goal.value = { x: 0, y: 0, on: false };
+    vx.value = 0;
+    vy.value = 0;
+  };
   const gesture = usePanGesture({
-    minDistance: 0,
+    minDistance: inline ? undefined : 0,
+    activeOffsetX: inline ? [-10, 10] : undefined,
+    failOffsetY: inline ? [-12, 12] : undefined,
     onBegin: () => {
       'worklet';
-      drag.value = true;
-      goal.value = { x: 0, y: 0, on: false };
-      vx.value = 0;
-      vy.value = 0;
+      if (!inline) grab();
+    },
+    onActivate: () => {
+      'worklet';
+      if (inline) grab();
     },
     onUpdate: (e) => {
       'worklet';
-      ax.value -= e.changeY * k;
+      if (!inline) ax.value -= e.changeY * k;
       ay.value += e.changeX * k * side();
     },
     onDeactivate: (e) => {
       'worklet';
-      vx.value = clamp(-e.velocityY * k, 14);
+      vx.value = inline ? 0 : clamp(-e.velocityY * k, 14);
       vy.value = clamp(e.velocityX * k * side(), 14);
+      if (inline) goal.value = { x: 0, y: Math.round((ay.value + vy.value * 0.16) / Math.PI) * Math.PI, on: true };
     },
     onFinalize: () => {
       'worklet';
       drag.value = false;
+      touched.value = time.value;
     },
   });
 
-  useFrameCallback(({ timeSincePreviousFrame }) => {
+  const loop = useFrameCallback(({ timeSincePreviousFrame }) => {
     'worklet';
     const ms = Math.min(48, timeSincePreviousFrame || 16);
     const s = ms / 1000;
     if (!ready.value) return;
+    const calm = inline && !drag.value && !goal.value.on && time.value - touched.value > SLEEP;
+    if (calm && idle.value < 0.01) return;
     time.value += s;
     show.value = Math.min(1, show.value + s / 0.35);
     // Appareil trop lent (moyenne sur 50 images, une fois l'ouverture passée).
@@ -107,7 +125,7 @@ export function useCardMotion({ width, turned, onSide, onSlow }) {
       ax.value += vx.value * s;
       ay.value += vy.value * s;
     }
-    idle.value += ((drag.value || still ? 0 : 1) - idle.value) * Math.min(1, s * (drag.value ? 10 : 1.2));
+    idle.value += ((drag.value || still || calm ? 0 : 1) - idle.value) * Math.min(1, s * (drag.value ? 10 : 1.2));
     const x = ax.value + idle.value * 0.05 * Math.sin(time.value * 0.9);
     const y = ay.value + idle.value * 0.14 * Math.sin(time.value * 0.62);
     ang.value = [x, y];
@@ -118,6 +136,8 @@ export function useCardMotion({ width, turned, onSide, onSlow }) {
     }
     roll.value += ((turned && behind ? Math.PI / 2 : 0) - roll.value) * Math.min(1, s * 7);
   });
+
+  useEffect(() => loop.setActive(active), [loop, active]);
 
   // Demi-tour (retourner) ou retour de face, par le chemin le plus court.
   const turnTo = (flip) => scheduleOnUI(() => {
@@ -132,7 +152,8 @@ export function useCardMotion({ width, turned, onSide, onSlow }) {
   return { gesture, ang, roll, time, show, setReady, turnTo };
 }
 
-export default function CardScene({ width, height, centreY, size, front, back, turned, art, zone, kind, motion, quality = 0 }) {
+// `children` : dessiné sous la scène tant qu'elle n'est pas prête, et pour recevoir les touchers.
+export default function CardScene({ width, height, centreY, size, front, back, turned, art, zone, kind, motion, quality = 0, children }) {
   const amb = useAmbient(front);
   const q = QUALITIES[quality];
   const { ang, roll, time, show, setReady } = motion;
@@ -169,8 +190,9 @@ export default function CardScene({ width, height, centreY, size, front, back, t
   return (
     <GestureDetector gesture={motion.gesture}>
       <View style={StyleSheet.absoluteFill} collapsable={false}>
+        {children}
         {drawn ? (
-          <Canvas style={{ position: 'absolute', left: 0, top: 0, width: width * q, height: height * q, transformOrigin: '0 0', transform: [{ scale: 1 / q }] }}>
+          <Canvas key={`${width}x${Math.round(height)}`} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: width * q, height: height * q, transformOrigin: '0 0', transform: [{ scale: 1 / q }] }}>
             <Group transform={[{ scale: q }]}>
               <Fill>
                 <Shader source={effect} uniforms={uniforms}>
@@ -189,7 +211,7 @@ export default function CardScene({ width, height, centreY, size, front, back, t
 export const sceneAvailable = Boolean(effect);
 
 // Secours (dessin indisponible ou image illisible) : la carte seule, à plat, qui tourne aussi avec le doigt.
-export function FlatCard({ size, centreY, front, back, behind, motion }) {
+export function FlatCard({ size, centreY, front, back, behind, motion, children }) {
   const { ang, setReady } = motion;
   useEffect(() => setReady(true), [setReady]);
   const turn = useAnimatedStyle(() => ({ transform: [{ perspective: 1100 }, { rotateX: `${ang.value[0]}rad` }, { rotateY: `${ang.value[1]}rad` }] }));
@@ -199,6 +221,7 @@ export function FlatCard({ size, centreY, front, back, behind, motion }) {
         <Animated.View style={[{ marginTop: centreY - size.h / 2, width: size.w, height: size.h, borderRadius: size.w * 0.047, overflow: 'hidden', backgroundColor: '#24232B' }, turn]}>
           <Image source={behind ? back : front} style={[StyleSheet.absoluteFill, behind && { transform: [{ scaleX: -1 }] }]} contentFit="cover" cachePolicy={typeof (behind ? back : front) === 'number' ? 'memory' : 'disk'} />
         </Animated.View>
+        {children}
       </View>
     </GestureDetector>
   );

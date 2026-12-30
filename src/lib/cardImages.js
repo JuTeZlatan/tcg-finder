@@ -50,6 +50,23 @@ export function useAmbient(image) {
   }, [image]);
 }
 
+// Couleurs d'une carte pour le fond d'un écran, gardées en mémoire (32 × 32 chacune) : le fond de l'accueil et du profil
+// est là tout de suite quand on y revient.
+const ambients = new Map();
+export function useAmbientOf(source) {
+  const [known, setKnown] = useState(() => ({ source, amb: ambients.get(source) ?? null }));
+  const kept = known.source === source ? known.amb : null;
+  const made = useAmbient(useCardImage(kept ? null : source));
+  useEffect(() => {
+    const amb = made ?? ambients.get(source) ?? null;
+    if (!amb) return;
+    if (ambients.size > 40) ambients.clear();
+    ambients.set(source, amb);
+    setKnown((k) => (k.source === source && k.amb ? k : { source, amb })); // eslint-disable-line react-hooks/set-state-in-effect -- image gardée dès qu'elle est prête
+  }, [made, source]);
+  return kept ?? made;
+}
+
 // Verso d'une carte dont le dos n'a pas été photographié : carton uni, cadre clair.
 let blank;
 export function blankBack() {

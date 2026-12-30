@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
-import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../../components/Text';
+import AppHeader, { LightStatusBar } from '../../components/AppHeader';
+import { Button, Chip, RoundButton } from '../../components/ui';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Image } from '../../components/RemoteImage';
@@ -16,7 +20,8 @@ import { useCardLang, CARD_LANGS } from '../../lib/cardLang';
 import { useCollection, ownedQty } from '../../lib/collection';
 import { useAsync } from '../../lib/useAsync';
 import { averagePrice, formatPrice, getUsdToEur } from '../../lib/prices';
-import { colors, radius } from '../../lib/theme';
+import { DarkTheme, ThemeScope, radius, themedStyles, useColors, useThemeMode } from '../../lib/theme';
+import { GAME_ICONS } from '../../lib/gameIcons';
 import { useFinishChoice } from '../../components/collection';
 import { useSettings } from '../../lib/settings';
 import { readStore, writeStore } from '../../lib/fileStore';
@@ -131,6 +136,7 @@ const relang = (list, lang) => applyLanguage(list.map((x) => ({ ...x })), lang);
 // Langue de l'exemplaire scanné : seulement la langue détectée ; les autres n'apparaissent qu'en la touchant
 // (correction exceptionnelle).
 function LangPicker({ c, onPick }) {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const langs = langsOf(getTcg(c.tcgId));
   if (!open || langs.length < 2) {
@@ -158,7 +164,16 @@ async function cardValue(c, source) {
   return averagePrice(full.prices, fx, { source })?.value ?? null;
 }
 
+// Appareil photo toujours sombre ; résultats et liste de la rafale dans le thème de l'appli.
 export default function ScanScreen() {
+  const mode = useThemeMode();
+  return <DarkTheme><Scanner appMode={mode} /></DarkTheme>;
+}
+
+function Scanner({ appMode }) {
+  const insets = useSafeAreaInsets();
+  const styles = useStyles();
+  const colors = useColors();
   const { settings } = useSettings(); // réaffiche aussi les prix quand la devise (ou le taux du jour) change
   // Son / vibration d'une carte reconnue (réglages lus au moment du scan, sans relancer la boucle de lecture).
   const feedbackSettings = useRef(settings);
@@ -597,21 +612,20 @@ export default function ScanScreen() {
   if (!permission.granted) {
     return (
       <View style={styles.center}>
-        <Ionicons name="camera-outline" size={56} color={colors.muted} />
+        <LightStatusBar />
+        <View style={styles.bigIcon}><Ionicons name="camera-outline" size={36} color={colors.text} /></View>
         <Text style={styles.title}>{t('Scanner une carte')}</Text>
         <Text style={styles.muted}>
           {t('L’appareil photo sert à reconnaître tes cartes. Les photos des cartes de jeux restent sur ton téléphone ; celles du scan Hobby sont envoyées à un service de reconnaissance d’images, le temps de trouver la carte.')}
         </Text>
-        <Pressable style={styles.primary} onPress={requestPermission}>
-          <Text style={styles.primaryText}>{t('Autoriser l’appareil photo')}</Text>
-        </Pressable>
+        <Button label={t('Autoriser l’appareil photo')} onPress={requestPermission} style={{ marginTop: 8 }} />
       </View>
     );
   }
 
-  if (state.step === 'result') return <Result state={state} setState={setState} onRetry={() => setState({ step: 'camera' })} />;
+  if (state.step === 'result') return <ThemeScope mode={appMode}><Result state={state} setState={setState} onRetry={() => setState({ step: 'camera' })} /></ThemeScope>;
   if (state.step === 'batch') {
-    return <BatchReview batch={batch} setBatch={setBatch} onBack={() => setState({ step: 'camera' })} onDone={finishBatch} done={batchSaved} setDone={setBatchSaved} />;
+    return <ThemeScope mode={appMode}><BatchReview batch={batch} setBatch={setBatch} onBack={() => setState({ step: 'camera' })} onDone={finishBatch} done={batchSaved} setDone={setBatchSaved} /></ThemeScope>;
   }
 
   const batchMode = mode === 'batch';
@@ -621,6 +635,7 @@ export default function ScanScreen() {
   const cornerTint = batchMode ? { borderColor: look === 'added' ? colors.success : look === 'card' ? colors.text : colors.accent } : null;
   return (
     <View style={styles.page} onLayout={onViewLayout} {...swipe.panHandlers}>
+      <LightStatusBar />
       {focused && LIVE ? (
         <CardScannerView
           ref={scanner}
@@ -645,23 +660,19 @@ export default function ScanScreen() {
           onCameraReady={() => setReady(true)}
         />
       ) : null}
-      <View style={styles.overlay} pointerEvents="box-none">
-        {/* Rafale : flash en haut à droite (pas de rangée de boutons en bas). */}
-        {batchMode ? (
-          <Pressable style={[styles.sideBtn, styles.torchTop]} onPress={() => setTorch((tg) => !tg)} hitSlop={6} accessibilityLabel={t('Flash')}>
-            <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
-          </Pressable>
-        ) : null}
+      <View style={[styles.overlay, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
         <View style={styles.modeRow}>
           {MODES.map((k) => (
             <Pressable key={k} style={[styles.modeChip, mode === k && styles.modeChipActive]} onPress={() => { setMode(k); setToppsMiss(false); setToppsFront(null); }}>
-              <Text style={[styles.modeText, mode === k && styles.modeTextActive]}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Hobby') }[k]}</Text>
+              <Text style={[styles.modeText, mode === k && styles.modeTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{{ single: t('Une carte'), batch: t('En rafale'), topps: t('Hobby') }[k]}</Text>
             </Pressable>
           ))}
         </View>
         <Text style={styles.hint}>
           {batchMode ? t('Cartes une par une, code en bas bien net.') : mode === 'topps' ? (toppsFront ? t('2/2 · Retourne la carte : le dos dans le cadre, puis le bouton.') : t('1/2 · Recto de la carte Topps dans le cadre, bien éclairé et sans reflet, puis le bouton.')) : t('Carte bien éclairée, code en bas net, puis le bouton.')}
         </Text>
+        {/* Rafale : flash à droite, sous les modes (pas de rangée de boutons en bas). */}
+        {batchMode ? <RoundButton glass icon={torch ? 'flash' : 'flash-off'} onPress={() => setTorch((tg) => !tg)} label={t('Flash')} style={styles.torchTop} /> : null}
         {/* Cadre de visée seulement sans caméra en direct (la photo est recadrée dessus) ; avec la caméra en direct, la
             carte est repérée seule et l'espace libre laisse la place au bandeau et aux boutons, même sur petit écran. */}
         {LIVE && mode !== 'topps' ? <View style={{ flex: 1 }} /> : (
@@ -682,11 +693,9 @@ export default function ScanScreen() {
               dernière carte scannée), l'état de la lecture descend tout en bas. */}
           {batchMode ? null : (
             <View style={styles.controls}>
-              <Pressable style={styles.sideBtn} onPress={() => setTorch((tg) => !tg)}>
-                <Ionicons name={torch ? 'flash' : 'flash-off'} size={24} color={colors.text} />
-              </Pressable>
+              <RoundButton glass size={54} icon={torch ? 'flash' : 'flash-off'} onPress={() => setTorch((tg) => !tg)} label={t('Flash')} />
               <Pressable style={[styles.shutter, (!ready || state.step === 'analyzing') && { opacity: 0.5 }]} onPress={mode === 'topps' ? scanTopps : scan} disabled={!ready || state.step === 'analyzing'}>
-                {state.step === 'analyzing' ? <ActivityIndicator color="#1A1A1A" /> : <Ionicons name="scan" size={34} color="#1A1A1A" />}
+                {state.step === 'analyzing' ? <ActivityIndicator color={colors.onAccent} /> : <Ionicons name="scan" size={32} color={colors.onAccent} />}
               </Pressable>
               {mode === 'topps' && toppsFront ? (
                 // Dos illisible ou sans intérêt : fiche ouverte avec le recto seul.
@@ -714,6 +723,8 @@ export default function ScanScreen() {
 
 // Carte scannée déjà dans la collection (même carte, même langue) : nombre d'exemplaires possédés.
 function OwnedBadge({ c }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { items } = useCollection();
   const owned = ownedQty(items, c.tcgId, c.id, c.lang);
   if (!owned) return null;
@@ -751,6 +762,7 @@ function useRowVersions(row, onChange) {
 // Une seule version (ou prix introuvables) : fermée d'elle-même, la lecture reprend aussitôt.
 const SHEET_WAIT = 6000; // prix toujours en chargement après ce délai : on n'attend plus (version modifiable dans la liste)
 function VersionSheet({ row, onChange, onClose, onRemove }) {
+  const styles = useStyles();
   const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
   const many = finishes.length > 1;
   const done = !info.loading && !many;
@@ -796,6 +808,7 @@ function VersionSheet({ row, onChange, onClose, onRemove }) {
 }
 
 function LastScanned({ row, count, onPress, onChange, onRemove }) {
+  const styles = useStyles();
   const { card, info, prices, priceOf, finishes, pick } = useRowVersions(row, onChange);
   const avg = priceOf(row.finish ?? null);
   return (
@@ -820,12 +833,14 @@ function LastScanned({ row, count, onPress, onChange, onRemove }) {
 // Rafale : carte lue depuis quelques secondes sans être validée → ses possibilités les plus probables, avec leur
 // pourcentage ; un toucher ajoute la carte (puis la version est demandée si elle en a plusieurs).
 function Suggestions({ list, onPick, onClose }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.suggest}>
       <View style={styles.suggestHead}>
         <Text style={styles.sheetTitle}>{t('C’est laquelle ?')}</Text>
         <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('Fermer')}>
-          <Ionicons name="close" size={22} color={colors.muted} />
+          <Ionicons name="close" size={24} color={colors.text} />
         </Pressable>
       </View>
       {list.map(({ c, pct }) => (
@@ -844,14 +859,16 @@ function Suggestions({ list, onPick, onClose }) {
 
 // Petite croix en haut à droite : carte retirée de la rafale (mauvaise carte, erreur de lecture).
 function RemoveCross({ onPress }) {
+  const styles = useStyles();
   return (
     <Pressable onPress={onPress} hitSlop={10} accessibilityLabel={t('Retirer')} style={styles.removeCross}>
-      <Ionicons name="close" size={16} color={colors.text} />
+      <Ionicons name="close" size={16} color="#fff" />
     </Pressable>
   );
 }
 
 function LastStrip({ card, count, onPress, onRemove, price }) {
+  const styles = useStyles();
   const tcg = getTcg(card.tcgId);
   return (
     <Pressable style={styles.strip} onPress={onPress}>
@@ -872,17 +889,17 @@ function LastStrip({ card, count, onPress, onRemove, price }) {
   );
 }
 
-// Toujours visible en haut du résultat (le bouton du bas demande de faire défiler).
-function NewScanButton({ onPress }) {
+// En-tête des résultats : retour à l'appareil photo ; bouton toujours visible en haut (celui du bas demande de défiler).
+function ResultHeader({ title, onBack, label }) {
+  const colors = useColors();
   return (
-    <Pressable style={styles.newScan} onPress={onPress} hitSlop={8}>
-      <Ionicons name="scan" size={18} color={colors.accent} />
-      <Text style={styles.newScanText}>{t('Nouveau scan')}</Text>
-    </Pressable>
+    <AppHeader title={title} onBack={onBack} right={label ? <Chip label={label} onPress={onBack}><Ionicons name="scan" size={16} color={colors.text} /></Chip> : null} />
   );
 }
 
 function Result({ state, setState, onRetry }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { candidates: all = [], selected = 0 } = state;
   // 90-95 % : les deux possibilités les plus probables (toutes les versions à égalité si plus nombreuses).
   const twoChoices = state.confidence != null && state.confidence < SURE && state.confidence >= TWO_CHOICES && all.length > 1;
@@ -890,9 +907,10 @@ function Result({ state, setState, onRetry }) {
   const best = candidates[selected];
   if (!best) {
     return (
+      <>
+      <ResultHeader title="" onBack={onRetry} label={t('Nouveau scan')} />
       <ScrollView contentContainerStyle={styles.resultPage}>
-        <NewScanButton onPress={onRetry} />
-        <Ionicons name="help-circle-outline" size={56} color={colors.muted} style={{ alignSelf: 'center' }} />
+        <View style={[styles.bigIcon, { alignSelf: 'center' }]}><Ionicons name="help" size={36} color={colors.text} /></View>
         <Text style={styles.title}>{t('Carte non reconnue')}</Text>
         <Text style={styles.muted}>
           {state.error
@@ -902,32 +920,27 @@ function Result({ state, setState, onRetry }) {
         {state.text ? (
           <View style={styles.box}>
             <Text style={styles.boxTitle}>{t('Texte lu')}</Text>
-            <Text style={styles.muted} numberOfLines={8}>{state.text}</Text>
+            <Text style={[styles.muted, { textAlign: 'left' }]} numberOfLines={8}>{state.text}</Text>
           </View>
         ) : null}
-        <Pressable style={styles.primary} onPress={onRetry}>
-          <Ionicons name="scan" size={18} color="#1A1A1A" />
-          <Text style={styles.primaryText}>{t('Réessayer')}</Text>
-        </Pressable>
-        <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(explore)')}>
-          <Text style={styles.secondaryText}>{t('Chercher à la main')}</Text>
-        </Pressable>
+        <Button icon="scan" label={t('Réessayer')} onPress={onRetry} />
+        <Button kind="soft" icon="search" label={t('Chercher à la main')} onPress={() => router.navigate('/(tabs)/(explore)')} />
         {/* Carte hors catalogue : fiche Hobby remplie à la main, avec la photo et le nom lus. */}
-        <Pressable
-          style={styles.secondary}
+        <Button
+          kind="soft" icon="create-outline" label={t('L’ajouter à la main (carte Hobby)')}
           onPress={() => router.push({
             pathname: '/(tabs)/(owned)/collection/custom',
             params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '' },
           })}
-        >
-          <Text style={styles.secondaryText}>{t('L’ajouter à la main (carte Hobby)')}</Text>
-        </Pressable>
+        />
       </ScrollView>
+      </>
     );
   }
   return (
+    <>
+    <ResultHeader title="" onBack={onRetry} label={t('Nouveau scan')} />
     <ScrollView contentContainerStyle={styles.resultPage}>
-      <NewScanButton onPress={onRetry} />
       {state.confidence != null && state.confidence < TWO_CHOICES ? (
         <Text style={styles.nameOnly}>{t('⚠ Carte pas reconnue avec certitude : vérifie-la, ou rescanne-la plus près, bien éclairée et sans reflet.')}</Text>
       ) : null}
@@ -941,23 +954,22 @@ function Result({ state, setState, onRetry }) {
               <Pressable key={`${c.tcgId}|${c.id}|${c.lang}`} onPress={() => setState({ ...state, selected: i })} style={[styles.alt, i === selected && styles.altActive]}>
                 <AltThumb c={c} />
                 <Text style={styles.altName} numberOfLines={1}>{c.name}</Text>
-                <Text style={styles.altMeta} numberOfLines={1}>{getTcg(c.tcgId)?.name} · {c.number}</Text>
+                <Text style={styles.altMeta} numberOfLines={1}>{[c.number, getTcg(c.tcgId)?.name].filter(Boolean).join(' · ')}</Text>
               </Pressable>
             ))}
           </ScrollView>
         </>
       ) : null}
-      <Pressable style={styles.primary} onPress={onRetry}>
-        <Ionicons name="scan" size={18} color="#1A1A1A" />
-        <Text style={styles.primaryText}>{t('Scanner une autre carte')}</Text>
-      </Pressable>
+      <Button kind="soft" icon="scan" label={t('Scanner une autre carte')} onPress={onRetry} />
     </ScrollView>
+    </>
   );
 }
 
 // Miniature d'une autre possibilité : image de la candidate, sinon (candidate trouvée par l'index des illustrations
 // ou au-delà des premières, sans image) celle de sa fiche, chargée comme sur l'écran principal.
 function AltThumb({ c }) {
+  const styles = useStyles();
   const info = useAsync(async () => (c.image ? c.image : (await loadCard(getTcg(c.tcgId), c)).image), [c.tcgId, c.setId, c.id, c.lang, c.image]);
   const source = c.image || info.data;
   return source
@@ -967,6 +979,8 @@ function AltThumb({ c }) {
 
 // Carte reconnue : image, prix moyen et ajout direct à la collection.
 function ScannedCard({ c }) {
+  const styles = useStyles();
+  const colors = useColors();
   const tcg = getTcg(c.tcgId);
   const { items, add } = useCollection();
   const info = useAsync(async () => {
@@ -986,7 +1000,10 @@ function ScannedCard({ c }) {
   return (
     <View style={{ gap: 12 }}>
       <View style={styles.badgeRow}>
-        <Text style={[styles.badge, { backgroundColor: tcg.color }]}>{tcg.name}</Text>
+        <View style={styles.badge}>
+          {GAME_ICONS[c.tcgId] ? <Image source={GAME_ICONS[c.tcgId]} cachePolicy="memory" style={styles.badgeIcon} contentFit="contain" /> : null}
+          <Text style={styles.badgeText}>{tcg.name}</Text>
+        </View>
         <Text style={styles.badgeOutline}>{c.lang.toUpperCase()}</Text>
         <Text style={styles.why} numberOfLines={1}>{c.why === 'image' ? t('Reconnue par son illustration') : c.why.startsWith('nom') ? t('Reconnue par son nom') : t('Code lu : {0}', { 0: c.why })}</Text>
       </View>
@@ -1013,22 +1030,17 @@ function ScannedCard({ c }) {
           </>
         )}
       </View>
-      <Pressable
-        style={styles.primary}
+      <Button
+        icon="add" label={owned ? t('Ajouter un exemplaire (j\'en ai {0})', { 0: owned }) : t('Ajouter à ma collection')}
         onPress={() => ask(card?.name || c.name, card?.prices || [], (picked, price, label) => {
           setFinish(picked);
           add(c.tcgId, c.lang, c.setId, { id: c.id, name: card?.name || c.name, number: c.number, image, setName: c.setName || card?.setName, price: price ?? avg?.value ?? null, finish: picked, finishName: label }, 1);
         })}
-      >
-        <Ionicons name={owned ? 'add-circle' : 'albums'} size={20} color="#1A1A1A" />
-        <Text style={styles.primaryText}>{owned ? t('Ajouter un exemplaire (j\'en ai {0})', { 0: owned }) : t('Ajouter à ma collection')}</Text>
-      </Pressable>
-      <Pressable
-        style={styles.secondary}
+      />
+      <Button
+        kind="soft" label={t('Voir la fiche complète')}
         onPress={() => router.push({ pathname: '/(tabs)/(explore)/[tcg]/card/[cardId]', params: { tcg: c.tcgId, cardId: c.id, setId: c.setId ?? '', lang: c.lang } })}
-      >
-        <Text style={styles.secondaryText}>{t('Voir la fiche complète')}</Text>
-      </Pressable>
+      />
     </View>
   );
 }
@@ -1036,6 +1048,8 @@ function ScannedCard({ c }) {
 // Rafale : vérification des cartes scannées (bonne carte, version) puis ajout de toutes d'un coup.
 // `done` : nombre de cartes ajoutées (écran de fin), gardé par l'écran de scan (veille du téléphone de nouveau permise).
 function BatchReview({ batch, setBatch, onBack, onDone, done, setDone }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { add } = useCollection();
   const patch = useCallback((key, p) => setBatch((b) => b.map((r) => (r.key === key ? { ...r, ...p } : r))), [setBatch]);
   const addAll = () => {
@@ -1050,50 +1064,41 @@ function BatchReview({ batch, setBatch, onBack, onDone, done, setDone }) {
       <View style={styles.center}>
         <Ionicons name="checkmark-circle" size={64} color={colors.success} />
         <Text style={styles.title}>{plural(done, '{n} carte ajoutée à ta collection', '{n} cartes ajoutées à ta collection')}</Text>
-        <Pressable style={styles.primary} onPress={onDone}>
-          <Ionicons name="scan" size={18} color="#1A1A1A" />
-          <Text style={styles.primaryText}>{t('Nouvelle rafale')}</Text>
-        </Pressable>
-        <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(owned)/collection')}>
-          <Text style={[styles.secondaryText, { paddingHorizontal: 18 }]}>{t('Voir ma collection')}</Text>
-        </Pressable>
+        <Button icon="scan" label={t('Nouvelle rafale')} onPress={onDone} style={styles.wide} />
+        <Button kind="soft" label={t('Voir ma collection')} onPress={() => router.navigate('/(tabs)/(owned)/collection')} style={styles.wide} />
       </View>
     );
   }
   return (
+    <>
+    <ResultHeader title={plural(batch.length, '{n} carte scannée', '{n} cartes scannées')} onBack={onBack} />
     <ScrollView contentContainerStyle={styles.resultPage}>
-      <Pressable style={styles.newScan} onPress={onBack} hitSlop={8}>
-        <Ionicons name="scan" size={18} color={colors.accent} />
-        <Text style={styles.newScanText}>{t('Continuer à scanner')}</Text>
-      </Pressable>
-      <Text style={styles.title}>{plural(batch.length, '{n} carte scannée', '{n} cartes scannées')}</Text>
+      <Button kind="soft" icon="scan" label={t('Continuer à scanner')} onPress={onBack} />
       {batch.length ? <BatchTotal batch={batch} /> : null}
       {!batch.length ? <Text style={styles.muted}>{t('Scanne des cartes : elles s’ajoutent ici, tu les vérifies puis tu les ajoutes toutes d’un coup.')}</Text> : null}
       {batch.map((r) => <BatchRow key={r.key} row={r} onChange={patch} onRemove={() => setBatch((b) => b.filter((x) => x.key !== r.key))} />)}
       {batch.length ? (
-        <Pressable style={styles.primary} onPress={addAll}>
-          <Ionicons name="albums" size={20} color="#1A1A1A" />
-          <Text style={styles.primaryText}>{plural(batch.length, 'Ajouter {n} carte à ma collection', 'Ajouter les {n} cartes à ma collection')}</Text>
-        </Pressable>
+        <Button icon="add" label={plural(batch.length, 'Ajouter {n} carte à ma collection', 'Ajouter les {n} cartes à ma collection')} onPress={addAll} />
       ) : null}
       {batch.length ? (
         // Liste entière vidée (avec confirmation) : rien n'est ajouté à la collection.
-        <Pressable
-          style={styles.secondary}
+        <Button
+          kind="danger" label={t('Tout supprimer')}
           onPress={() => Alert.alert(t('Tout supprimer ?'), t('Les cartes scannées seront retirées de la liste, sans être ajoutées à ta collection.'), [
             { text: t('Annuler'), style: 'cancel' },
             { text: t('Tout supprimer'), style: 'destructive', onPress: () => setBatch([]) },
-          ])}>
-          <Text style={[styles.secondaryText, { color: colors.danger }]}>{t('Tout supprimer')}</Text>
-        </Pressable>
+          ])}
+        />
       ) : null}
     </ScrollView>
+    </>
   );
 }
 
 // Valeur des cartes scannées : total, puis sous-total par jeu (une rafale peut mélanger plusieurs jeux).
 // Les prix sont ceux retenus pour chaque ligne (version choisie) ; une carte sans prix est signalée à part.
 function BatchTotal({ batch }) {
+  const styles = useStyles();
   const games = new Map();
   let total = 0;
   let missing = 0;
@@ -1125,6 +1130,8 @@ function BatchTotal({ batch }) {
 }
 
 function BatchRow({ row, onChange, onRemove }) {
+  const styles = useStyles();
+  const colors = useColors();
   const c = row.candidates[row.selected];
   const tcg = getTcg(c.tcgId);
   const info = useAsync(async () => {
@@ -1179,89 +1186,89 @@ function BatchRow({ row, onChange, onRemove }) {
 }
 
 const FRAME_W = 260;
-const styles = StyleSheet.create({
+const GLASS = 'rgba(20,20,26,0.55)'; // sur l'image de l'appareil photo
+const useStyles = themedStyles((colors) => ({
   page: { flex: 1, backgroundColor: '#000' },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingVertical: 24 },
-  hint: { color: '#fff', textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, fontSize: 13, marginHorizontal: 16 },
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingBottom: 20, gap: 10 },
+  hint: { color: '#fff', textAlign: 'center', backgroundColor: GLASS, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 18, overflow: 'hidden', fontSize: 13.5, lineHeight: 18, fontWeight: '500', marginHorizontal: 16 },
   frame: { width: FRAME_W, height: FRAME_W * (88 / 63) },
-  skipText: { color: colors.text, fontWeight: '700', fontSize: 13 },
-  corner: { position: 'absolute', width: 34, height: 34, borderColor: colors.accent, borderRadius: 4 },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingHorizontal: 40 },
-  sideBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
-  shutter: { width: 78, height: 78, borderRadius: 39, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#fff' },
-  analyzing: { color: '#fff', marginTop: 8, fontWeight: '600' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 32, backgroundColor: colors.bg },
-  title: { color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  muted: { color: colors.muted, lineHeight: 20, textAlign: 'center' },
-  mutedCenter: { color: colors.muted, textAlign: 'center', fontSize: 13 },
-  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.accent, borderRadius: radius, paddingVertical: 14, paddingHorizontal: 18 },
-  primaryText: { color: '#1A1A1A', fontWeight: '800', fontSize: 15 },
-  secondary: { alignItems: 'center', borderRadius: radius, paddingVertical: 12, borderWidth: 1, borderColor: colors.border },
-  secondaryText: { color: colors.text, fontWeight: '700' },
-  newScan: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
-  newScanText: { color: colors.accent, fontWeight: '700' },
-  resultPage: { padding: 16, gap: 14, backgroundColor: colors.bg, flexGrow: 1 },
-  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 12, gap: 6 },
+  skipText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  corner: { position: 'absolute', width: 40, height: 40, borderColor: '#fff', borderRadius: 10 },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingHorizontal: 44 },
+  sideBtn: { minWidth: 54, height: 54, borderRadius: 27, paddingHorizontal: 8, backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center' },
+  shutter: { width: 78, height: 78, borderRadius: 39, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 5, borderColor: 'rgba(255,255,255,0.35)', backgroundClip: 'padding-box' },
+  analyzing: { color: '#fff', alignSelf: 'center', fontWeight: '600' },
+  modeRow: { flexDirection: 'row', alignSelf: 'stretch', marginHorizontal: 16, backgroundColor: GLASS, borderRadius: 24, padding: 4 },
+  modeChip: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 20 },
+  modeChipActive: { backgroundColor: '#fff' },
+  modeText: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+  modeTextActive: { color: '#0B0B0D' },
+  torchTop: { alignSelf: 'flex-end', marginRight: 16, backgroundColor: GLASS },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 32, backgroundColor: colors.bg },
+  bigIcon: { width: 84, height: 84, borderRadius: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  wide: { alignSelf: 'stretch' },
+  title: { color: colors.text, fontSize: 23, fontWeight: '700', letterSpacing: -0.6, textAlign: 'center' },
+  muted: { color: colors.muted, lineHeight: 21, textAlign: 'center' },
+  mutedCenter: { color: colors.muted, textAlign: 'center', fontSize: 13, lineHeight: 18 },
+  resultPage: { padding: 16, paddingTop: 4, paddingBottom: 28, gap: 14, backgroundColor: colors.bg, flexGrow: 1 },
+  box: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 6 },
   boxTitle: { color: colors.text, fontWeight: '700' },
-  section: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  section: { color: colors.text, fontWeight: '700', fontSize: 17, letterSpacing: -0.3 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  badge: { color: '#fff', fontWeight: '800', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
-  badgeOutline: { color: colors.muted, fontWeight: '700', borderWidth: 1, borderColor: colors.border, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  why: { color: colors.muted, fontSize: 12, flex: 1 },
-  nameOnly: { color: colors.accent, fontSize: 13, lineHeight: 18, backgroundColor: colors.surface, borderRadius: 10, padding: 10 },
-  cardImg: { width: '70%', aspectRatio: 63 / 88, alignSelf: 'center', borderRadius: 10 },
-  cardName: { color: colors.text, fontSize: 22, fontWeight: '800', textAlign: 'center' },
-  priceBox: { backgroundColor: colors.surfaceAlt, borderRadius: radius, padding: 14, alignItems: 'center', gap: 2, borderWidth: 1, borderColor: colors.accent, minHeight: 70, justifyContent: 'center' },
-  priceLabel: { color: colors.muted, fontSize: 12, textTransform: 'uppercase', letterSpacing: 1 },
-  priceValue: { color: colors.accent, fontSize: 28, fontWeight: '800' },
-  alt: { width: 92, gap: 3, padding: 4, borderRadius: 10, borderWidth: 2, borderColor: 'transparent' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, borderRadius: 16, paddingHorizontal: 12, backgroundColor: colors.surface },
+  badgeIcon: { width: 17, height: 17, borderRadius: 4 },
+  badgeText: { color: colors.text, fontWeight: '600', fontSize: 13 },
+  badgeOutline: { color: colors.text, fontWeight: '700', fontSize: 12.5, height: 32, lineHeight: 32, borderRadius: 16, paddingHorizontal: 12, backgroundColor: colors.surface, overflow: 'hidden' },
+  why: { color: colors.muted, fontSize: 12.5, flex: 1 },
+  nameOnly: { color: colors.text, fontSize: 13.5, lineHeight: 19, backgroundColor: colors.dangerSoft, borderRadius: radius, overflow: 'hidden', padding: 14 },
+  cardImg: { width: '64%', aspectRatio: 63 / 88, alignSelf: 'center', borderRadius: 11 },
+  cardName: { color: colors.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.7, textAlign: 'center' },
+  priceBox: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, alignItems: 'center', gap: 2, minHeight: 70, justifyContent: 'center' },
+  priceLabel: { color: colors.muted, fontSize: 13, textAlign: 'center' },
+  priceValue: { color: colors.text, fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -1.2 },
+  alt: { width: 100, gap: 3, padding: 4, borderRadius: 12, borderWidth: 2, borderColor: 'transparent' },
   altActive: { borderColor: colors.accent },
   altImg: { width: '100%', aspectRatio: 63 / 88, borderRadius: 6, backgroundColor: colors.surfaceAlt },
-  altName: { color: colors.text, fontSize: 11, fontWeight: '600' },
-  altMeta: { color: colors.muted, fontSize: 10 },
-  modeRow: { flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 999, padding: 3, marginBottom: 8 },
-  modeChip: { paddingVertical: 6, paddingHorizontal: 14, borderRadius: 999 },
-  modeChipActive: { backgroundColor: colors.accent },
-  modeText: { color: '#fff', fontWeight: '700' },
-  modeTextActive: { color: '#1A1A1A' },
-  torchTop: { position: 'absolute', top: 24, right: 16, width: 44, height: 44, borderRadius: 22 },
+  altName: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  altMeta: { color: colors.muted, fontSize: 11.5 },
   langRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignSelf: 'flex-start' },
-  langChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
-  langChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  langChipText: { color: colors.muted, fontWeight: '700', fontSize: 12 },
-  langChipTextActive: { color: '#1A1A1A' },
-  totalBox: { backgroundColor: colors.surfaceAlt, borderRadius: radius, padding: 14, alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.accent },
+  langChip: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.surfaceAlt },
+  langChipActive: { backgroundColor: colors.accent },
+  langChipText: { color: colors.text, fontWeight: '600', fontSize: 12.5 },
+  langChipTextActive: { color: colors.onAccent },
+  totalBox: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, alignItems: 'center', gap: 4 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignSelf: 'stretch', gap: 10 },
-  totalGame: { color: colors.text, flex: 1 },
-  totalGameValue: { color: colors.accent, fontWeight: '700' },
-  batchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius, padding: 10 },
-  batchImg: { width: 56, aspectRatio: 63 / 88, borderRadius: 6, backgroundColor: colors.surfaceAlt },
-  batchName: { color: colors.text, fontWeight: '700' },
-  stripCheck: { color: colors.accent, fontWeight: '800', fontSize: 11 },
-  batchLink: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  batchPrice: { color: colors.accent, fontWeight: '800' },
-  strip: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, padding: 8, borderRadius: radius, backgroundColor: 'rgba(15,17,21,0.92)', borderWidth: 1, borderColor: colors.success },
-  finishRow: { gap: 8, paddingHorizontal: 16 },
-  finishChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(15,17,21,0.92)', borderWidth: 1, borderColor: colors.border },
-  finishChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  finishChipText: { color: colors.text, fontWeight: '700', fontSize: 13 },
-  finishChipTextActive: { color: '#1A1A1A' },
-  stripImg: { width: 40, aspectRatio: 63 / 88, borderRadius: 4, backgroundColor: colors.surfaceAlt },
-  stripName: { color: colors.text, fontWeight: '700' },
-  stripMeta: { color: colors.muted, fontSize: 12 },
-  stripPrice: { color: colors.accent, fontWeight: '800' },
-  sheet: { marginHorizontal: 12, padding: 14, gap: 10, borderRadius: radius, backgroundColor: 'rgba(15,17,21,0.97)', borderWidth: 1, borderColor: colors.accent },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  sheetTitle: { color: colors.accent, fontWeight: '800', fontSize: 17 },
-  sheetBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingVertical: 14, borderRadius: radius, backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border },
-  sheetBtnText: { color: colors.text, fontWeight: '700', fontSize: 16, flexShrink: 1 },
-  ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ownedText: { color: colors.success, fontWeight: '700', fontSize: 12, flexShrink: 1 },
-  stripLang: { color: colors.muted, fontWeight: '700', fontSize: 11, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 5 },
-  suggest: { backgroundColor: 'rgba(15,17,21,0.92)', borderRadius: radius, padding: 12, gap: 8, borderWidth: 1, borderColor: colors.accent },
+  totalGame: { color: colors.muted, flex: 1 },
+  totalGameValue: { color: colors.text, fontWeight: '600' },
+  batchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderRadius: radius, padding: 12 },
+  batchImg: { width: 60, aspectRatio: 63 / 88, borderRadius: 6, backgroundColor: colors.surfaceAlt },
+  batchName: { color: colors.text, fontWeight: '600', fontSize: 15 },
+  batchLink: { color: colors.text, fontWeight: '600', fontSize: 13.5 },
+  batchPrice: { color: colors.text, fontWeight: '700', fontSize: 15 },
+  // rafale : panneaux posés sur l'image de l'appareil photo
+  strip: { flexDirection: 'row', alignItems: 'center', gap: 11, marginHorizontal: 12, backgroundColor: 'rgba(20,20,26,0.86)', borderRadius: radius, padding: 10 },
+  stripImg: { width: 44, aspectRatio: 63 / 88, borderRadius: 5, backgroundColor: colors.surfaceAlt },
+  stripName: { color: '#fff', fontWeight: '600', fontSize: 14.5 },
+  stripMeta: { color: 'rgba(255,255,255,0.7)', fontSize: 12.5 },
+  stripPrice: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  stripLang: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '600' },
+  stripCheck: { color: colors.danger, fontWeight: '700', fontSize: 12 },
+  stripCount: { color: '#0B0B0D', backgroundColor: '#fff', fontWeight: '700', minWidth: 30, textAlign: 'center', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5, overflow: 'hidden' },
+  sheet: { marginHorizontal: 12, backgroundColor: 'rgba(20,20,26,0.92)', borderRadius: 24, padding: 14, gap: 9 },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  sheetTitle: { color: '#fff', fontWeight: '700', fontSize: 17, letterSpacing: -0.3 },
+  sheetBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 50, borderRadius: 25, paddingHorizontal: 18, backgroundColor: 'rgba(255,255,255,0.14)' },
+  sheetBtnText: { color: '#fff', fontWeight: '600', fontSize: 15, flex: 1 },
+  finishRow: { gap: 8, paddingHorizontal: 12 },
+  finishChip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 19, backgroundColor: 'rgba(20,20,26,0.86)' },
+  finishChipActive: { backgroundColor: '#fff' },
+  finishChipText: { color: '#fff', fontWeight: '600', fontSize: 13.5 },
+  finishChipTextActive: { color: '#0B0B0D' },
+  suggest: { marginHorizontal: 12, backgroundColor: 'rgba(20,20,26,0.92)', borderRadius: 24, padding: 14, gap: 8 },
   suggestHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius, padding: 8 },
-  suggestPct: { color: colors.accent, fontWeight: '800', fontSize: 16 },
-  removeCross: { position: 'absolute', top: -10, right: -10, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger, borderWidth: 2, borderColor: 'rgba(15,17,21,0.92)' },
-  stripCount: { color: '#1A1A1A', backgroundColor: colors.success, fontWeight: '800', minWidth: 24, height: 24, lineHeight: 24, textAlign: 'center', borderRadius: 12, overflow: 'hidden' },
-});
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 4 },
+  suggestPct: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  removeCross: { position: 'absolute', top: -9, right: -9, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.heart },
+  ownedRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  ownedText: { color: colors.success, fontSize: 12, fontWeight: '600', flexShrink: 1 },
+}));
