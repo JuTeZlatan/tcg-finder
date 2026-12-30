@@ -5,7 +5,8 @@ import { Image as ExpoImage } from 'expo-image';
 const NEEDS_NAME = /^https:\/\/[\w-]+\.scryfall\.(io|com)\//;
 const HEADERS = { 'User-Agent': 'TCGFinder/1.0' };
 
-export const namedSource = (source) => (typeof source === 'string' && NEEDS_NAME.test(source) ? { uri: source, headers: HEADERS } : source);
+export const imageHeaders = (uri) => (NEEDS_NAME.test(uri) ? HEADERS : undefined);
+export const namedSource = (source) => (typeof source === 'string' && imageHeaders(source) ? { uri: source, headers: HEADERS } : source);
 
 export function Image({ source, ...props }) {
   return <ExpoImage source={namedSource(source)} {...props} />;
