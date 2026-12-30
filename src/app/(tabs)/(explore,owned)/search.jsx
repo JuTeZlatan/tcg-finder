@@ -4,13 +4,14 @@
 import { useEffect, useState } from 'react';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../../../components/RemoteImage';
 import CardImage from '../../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { TCGS, copyLang, dataLang } from '../../../api';
 import { useCardLang } from '../../../lib/cardLang';
 import { GAME_ICONS } from '../../../lib/gameIcons';
 import { colors, radius } from '../../../lib/theme';
+import { errorText } from '../../../lib/errors';
 import { plural, t } from '../../../lib/i18n';
 import { setLabel, setNameMap } from '../../../lib/setNames';
 import { halfWidth } from '../../../lib/pcMatch';
@@ -31,7 +32,8 @@ export default function GlobalSearchScreen() {
     setQuery(String(q || ''));
   }
   // Résultats de la recherche en cours : clé (texte + langue) et, par jeu, { cards } ou { error } dès qu'ils arrivent.
-  const key = `${String(q || '').trim()}|${cardLang}`;
+  const [tries, setTries] = useState(0);
+  const key = `${String(q || '').trim()}|${cardLang}|${tries}`;
   const [state, setState] = useState({ key: null, byGame: {} });
   const results = state.key === key ? state.byGame : {};
 
@@ -56,6 +58,8 @@ export default function GlobalSearchScreen() {
   const submit = () => query.trim() && router.setParams({ q: query.trim() });
   const pending = !!String(q || '').trim() && TCGS.some((g) => !results[g.id]);
   const found = TCGS.filter((g) => results[g.id]?.cards?.length);
+  // Jeux dont la recherche a échoué (pas de réseau, site en panne) : signalés, jamais « aucune carte trouvée ».
+  const failed = pending ? [] : TCGS.filter((g) => results[g.id]?.error);
   const total = found.reduce((n, g) => n + results[g.id].cards.length, 0);
 
   return (
@@ -80,12 +84,24 @@ export default function GlobalSearchScreen() {
         </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {q ? (
+        {q && (found.length || failed.length < TCGS.length) ? (
           <Text style={styles.muted}>
             {pending ? t('Recherche en cours…') : found.length ? plural(total, '{n} carte trouvée', '{n} cartes trouvées') : t('Aucune carte trouvée.')}
           </Text>
         ) : null}
         {pending ? <ActivityIndicator color={colors.accent} /> : null}
+        {failed.length ? (
+          <View style={styles.error}>
+            <Text style={styles.errorText}>
+              {failed.length === TCGS.length
+                ? t('Impossible de charger les données : {error}', { error: errorText(results[failed[0].id].error) })
+                : t('Recherche impossible dans {games} : {error}', { games: failed.map((g) => g.name).join(', '), error: errorText(results[failed[0].id].error) })}
+            </Text>
+            <Pressable hitSlop={8} onPress={() => setTries((n) => n + 1)}>
+              <Text style={styles.link}>{t('Réessayer')}</Text>
+            </Pressable>
+          </View>
+        ) : null}
   
         {found.map((g) => {
           const cards = results[g.id].cards;
@@ -134,6 +150,8 @@ export default function GlobalSearchScreen() {
 }
 
 const styles = StyleSheet.create({
+  error: { backgroundColor: '#3A1D22', borderRadius: 10, padding: 12, gap: 8 },
+  errorText: { color: colors.danger },
   page: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 32 },
   fixed: { padding: 16, paddingBottom: 10, backgroundColor: colors.bg },
   searchRow: { flexDirection: 'row', gap: 8 },

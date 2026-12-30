@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../../../../../components/RemoteImage';
 import { getTcg, dataLang, copyLang } from '../../../../../api';
 import { useAsync } from '../../../../../lib/useAsync';
 import { CARD_LANGS, useGameLang } from '../../../../../lib/cardLang';

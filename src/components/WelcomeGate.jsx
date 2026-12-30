@@ -8,7 +8,7 @@ import {
   AccessibilityInfo, ActivityIndicator, Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text,
   TextInput, View, useWindowDimensions,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from './RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

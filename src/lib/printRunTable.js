@@ -7,6 +7,7 @@
 //   parallelsWithRun(found, 25, numéro) : noms des parallèles tirés à 25 exemplaires (rubriques de ce numéro d'abord)
 // Fonctions pures (testables dans Node) ; printRunSet() charge les fichiers de l'année.
 import { loadData } from '../api/dataSource';
+import { onRenew } from '../api/http';
 import { brandOf } from './printRunBrand';
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -182,6 +183,7 @@ export function expand(e) {
 }
 
 const files = new Map();
+onRenew(() => { files.clear(); index = null; }); // (tableau complété chaque jour)
 const readFile = (name) => {
   if (!files.has(name)) files.set(name, loadData(`hobby/printruns/${name}.json`, () => []).then((l) => (Array.isArray(l) ? l.map(expand) : [])).catch(() => []));
   return files.get(name);

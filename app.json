@@ -18,6 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.tcgfinder.app",
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "googleServicesFile": "./google-services.json"
     },
     "web": {

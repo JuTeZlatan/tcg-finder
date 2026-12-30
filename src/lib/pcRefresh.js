@@ -9,7 +9,7 @@
 import { convert } from './prices';
 
 const DAY = 24 * 3600 * 1000;
-const PAST = 60; // jours gardés, pour les variations de prix
+const PAST = 400; // jours gardés : courbe et variations de prix d'une carte sur plus d'un an
 const CLOSE = 0.02; // écart dû au taux de change du jour de l'enregistrement
 export const PC_GRADES = [['ungraded', 'Sans grade'], ['grade7', 'Grade 7'], ['grade8', 'Grade 8'], ['grade9', 'Grade 9'], ['grade95', 'Grade 9.5'], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']];
 // Site de la cote : cartes de sport chez SportsCardsPro (site jumeau, identifiants « s:… »), les autres chez PriceCharting.

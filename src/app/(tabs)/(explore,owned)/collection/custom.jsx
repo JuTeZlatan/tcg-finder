@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { router, Stack, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../../../../components/RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -384,11 +384,14 @@ function CustomCardForm() {
     if (!res.canceled) set(side)(res.assets[0].uri);
   };
 
+  const saving = useRef(false); // (deux touchers rapprochés n'ajoutent pas la carte deux fois)
   const save = async () => {
+    if (saving.current) return;
     if (!form.name.trim()) {
       Alert.alert(t('Nom manquant'), t('Indique au moins le nom du joueur ou du personnage.'));
       return;
     }
+    saving.current = true;
     const image = await keepPhoto(form.image).catch(() => form.image);
     const back = await keepPhoto(form.back, '-back').catch(() => form.back);
     saveCustom({

@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { renewCount, subscribeRenew } from '../api/http';
 
 // Charge une donnée asynchrone. Le résultat est rattaché à la clé des dépendances :
 // tant que la réponse pour la clé courante n'est pas arrivée, on est « en chargement ».
 // Donnée déjà en mémoire (fonction mémorisée par `memo`, déjà résolue : autre langue préchargée, écran déjà visité) :
 // affichée immédiatement, sans passer par l'écran de chargement.
+// Données renouvelées (retour dans l'appli après quelques heures, src/api/http.js › renewData) : relues sans écran de
+// chargement ; en cas d'échec, ce qui est affiché reste affiché.
 export function useAsync(fn, deps) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([...deps, attempt]);
   const [state, setState] = useState({ key: null, data: null, error: null });
+  const renewal = useSyncExternalStore(subscribeRenew, renewCount, renewCount);
 
   const promise = useMemo(() => {
     try {
@@ -17,7 +21,7 @@ export function useAsync(fn, deps) {
       return Promise.reject(e);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, renewal]);
 
   useEffect(() => {
     let alive = true;
@@ -28,7 +32,7 @@ export function useAsync(fn, deps) {
         // seulement si elle a changé.
         promise.refresh?.then((fresh) => alive && fresh !== undefined && setState({ key, data: fresh, error: null }));
       },
-      (error) => alive && setState({ key, data: null, error }),
+      (error) => alive && setState((prev) => (prev.key === key && prev.data != null ? prev : { key, data: null, error })),
     );
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -53,7 +53,7 @@ export default function AlertsScreen() {
     setChecking(true);
     try {
       const next = await checkAlerts(settings.alerts, { force: true });
-      if (next) update({ alerts: mergeAlertResults(settings.alerts, next) }, { fromSync: true });
+      if (next) update((prev) => ({ alerts: mergeAlertResults(prev.alerts, next) }), { fromSync: true });
       if (watch.enabled) await checkCollection(items, watch);
     } catch {
       // réseau indisponible : nouvel essai plus tard

@@ -2,7 +2,7 @@
 // de la barre d'onglets. En haut : avatar rond et pseudo, puis prix et réglages.
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from './RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -58,7 +58,7 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
   const { settings, update } = useSettings();
   const { cardLang, setCardLang } = useCardLang();
   const { appLang, setAppLang } = useI18n();
-  const { items, refresh, refreshPrices } = useCollection();
+  const { items, refreshPrices } = useCollection();
   const total = useMemo(() => summarize(items), [items]);
 
   // Entrée depuis la droite ; à la fermeture, sortie animée puis disparition de la fenêtre.
@@ -183,7 +183,7 @@ export default function SideMenu({ open, onClose, initialPage = 'main' }) {
                     const next = toggleSource(settings.priceSource, k);
                     if (next === sourceKeys(settings.priceSource).join(',')) return; // dernier site retenu
                     update({ priceSource: next });
-                    if (!refresh) refreshPrices(); // valeur de la collection recalculée avec la nouvelle source
+                    refreshPrices({ recompute: true }); // valeur de la collection recalculée avec la nouvelle source
                   }}
                 />
               ))}

@@ -2,6 +2,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadRates, setDisplayCurrency, setPreferredSource } from './prices';
+import { subscribeRenew } from '../api/http';
 
 export const STORAGE_KEY = 'settings.v1';
 const DEFAULTS = {
@@ -42,7 +43,9 @@ export function SettingsProvider({ children }) {
   // Taux de change du jour : une fois chargés, les écrans qui lisent les réglages réaffichent leurs prix.
   const [ratesAt, setRatesAt] = useState(0);
   useEffect(() => {
-    loadRates().then(() => setRatesAt(Date.now()));
+    const load = () => loadRates().then(() => setRatesAt(Date.now()));
+    load();
+    return subscribeRenew(load);
   }, []);
 
   // Changements demandés avant la lecture des réglages enregistrés : appliqués après, sur les réglages lus
@@ -50,6 +53,8 @@ export function SettingsProvider({ children }) {
   const pending = useRef([]);
   const loadedRef = useRef(false);
 
+  // `patch` : ce qui change, ou une fonction (réglages actuels) → ce qui change (null : rien), pour ce qui a été calculé
+  // pendant un moment (vérification des alertes…) : les changements faits entre-temps ne sont pas écrasés.
   // `fromSync` : réglages venus du compte en ligne, qui gardent leur date.
   const update = useCallback((patch, { fromSync } = {}) => {
     if (!loadedRef.current) {
@@ -60,7 +65,9 @@ export function SettingsProvider({ children }) {
     if (patch.priceSource) setPreferredSource(patch.priceSource);
     if (patch.currency) setDisplayCurrency(patch.currency);
     setSettings((prev) => {
-      const next = { ...prev, ...patch, updatedAt: fromSync ? patch.updatedAt ?? prev.updatedAt : Date.now() };
+      const change = typeof patch === 'function' ? patch(prev) : patch;
+      if (!change) return prev;
+      const next = { ...prev, ...change, updatedAt: fromSync ? change.updatedAt ?? prev.updatedAt : Date.now() };
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });

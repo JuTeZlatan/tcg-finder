@@ -19,7 +19,9 @@ if ($Icons -or -not (Test-Path $index) -or ((Get-Date) - (Get-Item $index).LastW
 }
 
 if ($Full -or -not (Test-Path "$dst\android")) {
-  robocopy $src $dst /MIR /XD "$src\android" "$src\.expo" "$src\pipeline\out" "$dst\android" /XF *.apk *.log /NFL /NDL /NJH /NJS /NP | Out-Null
+  # Seulement les dossiers du projet : le reste de C:\tcgb (outils, essais) n'est ni copié ni effacé.
+  foreach ($d in 'node_modules', 'src', 'assets', 'modules') { robocopy "$src\$d" "$dst\$d" /MIR /MT:16 /NFL /NDL /NJH /NJS /NP | Out-Null }
+  Copy-Item "$src\app.json", "$src\package.json", "$src\package-lock.json", "$src\metro.config.js", "$src\google-services.json", "$src\.env" $dst -Force
   Push-Location $dst
   npx expo prebuild --platform android --clean
   Pop-Location

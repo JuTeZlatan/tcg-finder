@@ -3,7 +3,7 @@
 // la fiche récupère en plus l'impression française (nom, texte, image) quand elle existe.
 import { planeswalkerNameQuery } from '../lib/characterLinks';
 import { versionsOfCard } from '../lib/masterSet';
-import { getJSON, memo, num, clean } from './http';
+import { getJSON, memo, num, clean, onRenew } from './http';
 import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
 
@@ -13,6 +13,9 @@ const SCRYFALL_LANG = { zh: 'zhs' };
 const EXCLUDED_TYPES = new Set(['token', 'memorabilia', 'minigame', 'alchemy', 'treasure_chest']);
 
 const fullCards = new Map();
+onRenew(() => fullCards.clear());
+// Impressions traduites : elles ne changent presque jamais (seuls les prix changent, ceux de l'impression anglaise).
+const TRANSLATION_AGE = 7 * 86400000;
 const imageOf = (c, size = 'normal') => c.image_uris?.[size] ?? c.card_faces?.[0]?.image_uris?.[size] ?? null;
 
 function summary(c, withSet) {
@@ -134,15 +137,35 @@ const adapter = {
 
   getCards: memo(async (setCode, lang) => (await setPrints(setCode, lang)).map((c) => summary(c, false))),
 
-  searchCards: memo(async (query) => {
-    const cards = await fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(query)}&order=released&unique=prints`, 2);
-    return cards.map((c) => summary(c, true));
+  // Nom tapé en anglais ou dans la langue des cartes (« Foudre ») : dans ce dernier cas, Scryfall ne trouve que les
+  // impressions de cette langue ; on montre toutes les impressions (anglaises, celles qui ont un prix) des mêmes cartes.
+  searchCards: memo(async (query, lang) => {
+    const search = (q, more = '') => fetchAllPages(`${BASE}/cards/search?q=${encodeURIComponent(q)}&order=released&unique=prints${more}`, 2);
+    const sl = SCRYFALL_LANG[lang] || lang;
+    const [cards, local] = await Promise.all([
+      search(query),
+      !lang || lang === 'en' ? [] : getJSON(`${BASE}/cards/search?q=${encodeURIComponent(`${query} lang:${sl}`)}&unique=cards&include_multilingual=true`, { allowMissing: true })
+        .then((page) => page?.data || []).catch(() => []),
+    ]);
+    const known = new Set(cards.map((c) => c.oracle_id));
+    const ids = [...new Set(local.map((c) => c.oracle_id))].filter((id) => id && !known.has(id)).slice(0, 25);
+    const translated = ids.length ? await search(ids.map((id) => `oracleid:${id}`).join(' or ')).catch(() => []) : [];
+    return [...cards, ...translated].map((c) => summary(c, true));
   }),
+
+  // Cartes lues d'avance par paquets de 75 (mise à jour des prix de la collection : une demande au lieu de 75).
+  prefetch: async (ids) => {
+    const missing = ids.filter((id) => !fullCards.has(id));
+    for (let i = 0; i < missing.length; i += 75) {
+      const page = await getJSON(`${BASE}/cards/collection`, { body: { identifiers: missing.slice(i, i + 75).map((id) => ({ id })) } });
+      for (const c of page?.data || []) fullCards.set(c.id, c);
+    }
+  },
 
   getCard: memo(async (id, _setId, lang) => {
     const c = fullCards.get(id) ?? (await getJSON(`${BASE}/cards/${encodeURIComponent(id)}`));
     const local = lang !== 'en'
-      ? await getJSON(`${BASE}/cards/${c.set}/${encodeURIComponent(c.collector_number)}/${SCRYFALL_LANG[lang] || lang}`, { allowMissing: true }).catch(() => null)
+      ? await getJSON(`${BASE}/cards/${c.set}/${encodeURIComponent(c.collector_number)}/${SCRYFALL_LANG[lang] || lang}`, { allowMissing: true, maxAge: TRANSLATION_AGE }).catch(() => null)
       : null;
     const shown = local || c;
     const faces = shown.card_faces?.length ? shown.card_faces : [shown];

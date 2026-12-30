@@ -11,7 +11,7 @@
 // Finitions de chaque jeu : voir finishEffect. Les versions de la carte se choisissent en bas pour comparer.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image as RNImage, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from './RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import { finishesOf, finishLabel, defaultFinish } from '../lib/finishes';
 import { backOf } from '../lib/cardBacks';

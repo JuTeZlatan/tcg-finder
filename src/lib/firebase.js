@@ -9,7 +9,8 @@ import { initializeFirestore } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import services from '../../google-services.json';
-import { t } from './i18n';
+import { errorText } from './errors';
+import { getAppLang, t } from './i18n';
 
 const client = services.client.find((c) => c.client_info.android_client_info.package_name === 'com.tcgfinder.app') || services.client[0];
 const projectId = services.project_info.project_id;
@@ -25,8 +26,9 @@ const app = initializeApp({
 
 // Session gardée sur le téléphone : on reste connecté d'un lancement à l'autre.
 export const auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
-// E-mails de Firebase (confirmation d'adresse, mot de passe oublié) en français.
-auth.languageCode = 'fr';
+// E-mails de Firebase (confirmation d'adresse, mot de passe oublié) dans la langue de l'appli, choisie avant chaque envoi.
+const MAIL_LANGS = { zh: 'zh-CN', pt: 'pt-PT' };
+const inAppLanguage = () => { auth.languageCode = MAIL_LANGS[getAppLang()] || getAppLang(); };
 // Sur React Native, le canal temps réel par défaut de Firestore passe mal : on force le « long polling ».
 export const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 
@@ -50,10 +52,14 @@ export const signInWithEmail = (email, password) => signInWithEmailAndPassword(a
 // Nouveau compte e-mail : un lien de confirmation est envoyé ; la sauvegarde démarre une fois l'adresse confirmée.
 export async function signUpWithEmail(email, password) {
   const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  inAppLanguage();
   await sendEmailVerification(user).catch(() => {});
   return user;
 }
-export const resendVerification = () => sendEmailVerification(auth.currentUser);
+export const resendVerification = () => {
+  inAppLanguage();
+  return sendEmailVerification(auth.currentUser);
+};
 
 // Adresse confirmée ? (relit le compte : le lien a pu être ouvert depuis un autre appareil). Google l'est d'office.
 export async function isVerified(user, reload) {
@@ -62,7 +68,10 @@ export async function isVerified(user, reload) {
   if (reload) await user.reload().catch(() => {});
   return auth.currentUser?.emailVerified ?? user.emailVerified;
 }
-export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim());
+export const resetPassword = (email) => {
+  inAppLanguage();
+  return sendPasswordResetEmail(auth, email.trim());
+};
 
 export async function signOut() {
   await GoogleSignin.signOut().catch(() => {});
@@ -110,5 +119,5 @@ export function authErrorMessage(e) {
   if (code === 'needs-password' || code === 'cancelled') return e.message;
   if (code.includes('network')) return t('Pas de connexion internet.');
   if (code.includes('DEVELOPER_ERROR') || String(e?.message).includes('DEVELOPER_ERROR')) return t('Connexion Google mal configurée (empreinte SHA de l’appli manquante dans Firebase).');
-  return e?.message || t('Erreur inconnue.');
+  return errorText(e);
 }

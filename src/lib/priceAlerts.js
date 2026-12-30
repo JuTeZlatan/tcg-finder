@@ -169,7 +169,11 @@ export async function checkAlerts(alerts, { force = false } = {}) {
 export function useAlerts() {
   const { settings, update } = useSettings();
   const alerts = settings.alerts || {};
-  const save = useCallback((next) => update({ alerts: next }), [update]);
+  // (toujours à partir des alertes du moment : une vérification a pu les mettre à jour entre-temps)
+  const save = useCallback((fn) => update((prev) => {
+    const next = fn(prev.alerts || {});
+    return next && { alerts: next };
+  }), [update]);
   return {
     alerts,
     list: Object.values(alerts).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
@@ -180,23 +184,23 @@ export function useAlerts() {
     add: (entry) => {
       const id = newId();
       const percent = isPercentKind(entry.kind);
-      save({
-        ...alerts,
+      save((all) => ({
+        ...all,
         [id]: {
           id, createdAt: Date.now(), paused: false, triggered: false, notifiedPrice: null,
           ...entry, basePrice: percent ? entry.price ?? null : null, priceAt: entry.price != null ? Date.now() : null,
         },
-      });
+      }));
       return id;
     },
-    patch: (id, patch) => alerts[id] && save({ ...alerts, [id]: { ...alerts[id], ...patch } }),
+    patch: (id, patch) => save((all) => all[id] && { ...all, [id]: { ...all[id], ...patch } }),
     // Réactiver : le prix actuel redevient la référence des pourcentages (pas d'alerte pour la variation passée).
-    setPaused: (id, paused) => alerts[id] && save({ ...alerts, [id]: { ...alerts[id], paused, ...(paused ? {} : { basePrice: isPercentKind(alerts[id].kind) ? alerts[id].price ?? null : null, triggered: false, notifiedPrice: null }) } }),
-    remove: (id) => {
-      const next = { ...alerts };
+    setPaused: (id, paused) => save((all) => all[id] && { ...all, [id]: { ...all[id], paused, ...(paused ? {} : { basePrice: isPercentKind(all[id].kind) ? all[id].price ?? null : null, triggered: false, notifiedPrice: null }) } }),
+    remove: (id) => save((all) => {
+      const next = { ...all };
       delete next[id];
-      save(next);
-    },
+      return next;
+    }),
   };
 }
 

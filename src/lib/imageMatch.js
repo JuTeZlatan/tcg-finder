@@ -6,6 +6,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { available, fingerprint } from '../../modules/card-vision';
 import { loadData } from '../api/dataSource';
+import { onRenew } from '../api/http';
 import { readStore, writeStore } from './fileStore';
 
 export const imageMatchAvailable = available;
@@ -42,6 +43,7 @@ const compact = (fp) => fp.map((v) => Math.round(v * 100) / 100);
 // fp/<jeu>/<langue>/<extension>.json = { s: échelle, c: { adresse de l'image: octets signés en base64 } }.
 // Chargé une fois (puis gardé sur le téléphone) : toutes les versions de l'extension se comparent sans téléchargement.
 const setFiles = new Map();
+onRenew(() => setFiles.clear());
 const fileId = (id) => String(id).replace(/[^A-Za-z0-9._-]/g, '_');
 const SAME_IMAGES = new Set(['magic', 'yugioh']); // une seule image (anglaise) par impression
 function setFingerprints(card) {

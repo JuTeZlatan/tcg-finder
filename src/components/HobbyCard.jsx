@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Alert, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from './RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import { Loading } from './Status';
 import { CollectionBox, OwnedCopies } from './collection';

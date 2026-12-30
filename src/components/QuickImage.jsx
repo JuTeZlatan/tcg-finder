@@ -3,7 +3,7 @@
 // la remplace dès qu'elle est chargée (et reste en cache). Sinon : image en ligne seule, comme avant.
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from './RemoteImage';
 import { iconKey } from '../lib/iconKey';
 import { INDEX, SHEETS } from '../generated/icons';
 

@@ -88,11 +88,11 @@ export default function CollectionTcgScreen() {
             </View>
             {s.completion != null ? <ProgressBar value={s.completion} color={s.completion === 1 ? colors.success : tcg?.color} /> : null}
             <View style={styles.rowBetween}>
-              <Text style={styles.muted}>
+              <Text style={[styles.muted, { flexShrink: 1 }]}>
                 {s.setCount ? t('{owned}/{total} cartes · {pct}', { owned: s.distinct, total: s.setCount, pct: percent(s.completion) }) : plural(s.distinct, '{n} carte différente', '{n} cartes différentes')}
-                {s.cards > s.distinct ? ` · ${s.cards} exemplaires` : ''}
+                {s.cards > s.distinct ? ` · ${plural(s.cards, '{n} exemplaire', '{n} exemplaires')}` : ''}
               </Text>
-              <Text style={styles.muted}>{s.langs.map((l) => l.toUpperCase()).join(' / ')}</Text>
+              <Text style={[styles.muted, { flexShrink: 1, textAlign: 'right' }]}>{s.langs.map((l) => l.toUpperCase()).join(' / ')}</Text>
             </View>
           </Pressable>
         )}

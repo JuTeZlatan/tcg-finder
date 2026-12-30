@@ -2,7 +2,7 @@
 // Les noms d'extensions restent en anglais (c'est la clé utilisée par l'API).
 import { versionsOfCard } from '../lib/masterSet';
 import { finishName } from '../lib/finishes';
-import { getJSON, memo, num, clean } from './http';
+import { getJSON, memo, num, clean, onRenew } from './http';
 import { loadBundledFile } from './bundledData';
 import { loadData } from './dataSource';
 import { compareNumber } from '../lib/compare';
@@ -76,10 +76,19 @@ async function queryCards(param, lang) {
 
 const langParam = (lang) => (lang === 'en' ? '' : `&language=${lang}`);
 const fullCards = new Map();
+onRenew(() => fullCards.clear());
 
 // Cartes d'une extension absentes de YGOPRODeck, retrouvées dans la base officielle Konami (yugioh/completions.json,
 // contrôlé chaque jour) : nom d'extension → identifiants de cartes.
 const completions = memo(async () => loadData('yugioh/completions.json', async () => ({})).catch(() => ({})));
+// Toutes les cartes d'une extension, celles-là comprises (liste simple et master set : les mêmes cartes).
+async function setCards(setName, lang) {
+  const cards = await queryCards(`cardset=${encodeURIComponent(setName)}`, lang);
+  const known = new Set(cards.map((c) => c.id));
+  const extra = ((await completions())?.[setName] || []).filter((id) => !known.has(id));
+  const added = extra.length ? await queryCards(`id=${extra.join(',')}`, lang).catch(() => []) : [];
+  return [...cards, ...added];
+}
 
 // Prix d'une impression pour la liste d'une extension (tris et filtres) : Cardmarket de cette édition et TCGplayer
 // (Unlimited, sinon le premier tirage), comme la moyenne de la fiche ; fichiers collectés chaque jour.
@@ -171,25 +180,21 @@ const adapter = {
   }),
 
   getCards: memo(async (setName, lang) => {
-    const cards = await queryCards(`cardset=${encodeURIComponent(setName)}`, lang);
-    const known = new Set(cards.map((c) => c.id));
-    const extra = ((await completions())?.[setName] || []).filter((id) => !known.has(id));
-    const added = extra.length ? await queryCards(`id=${extra.join(',')}`, lang).catch(() => []) : [];
-    const [cm, tp] = await Promise.all([cardmarketByEdition(), tcgplayerByEdition()]);
-    return [...cards, ...added]
+    const [cards, cm, tp] = await Promise.all([setCards(setName, lang), cardmarketByEdition(), tcgplayerByEdition()]);
+    return cards
       .map((c) => summary(c, setName, lang, { cm, tp }))
       .sort((a, b) => compareNumber(a.number || '~', b.number || '~'));
   }),
 
   // Master set : chaque rareté et chaque tirage (1re édition, Unlimited, Limited) des cartes de l’extension.
   getVersions: memo(async (setName, lang) => {
-    const cards = await queryCards(`cardset=${encodeURIComponent(setName)}`, lang);
+    const cards = await setCards(setName, lang);
     const rows = await Promise.all(cards.map(async (c) => {
       const { items } = await printingsBlock((c.card_sets || []).filter((s) => s.set_name === setName));
       return { card: summary(c, setName, lang), prices: items.length ? [{ source: 'TCGplayer', items }] : [] };
     }));
     return rows
-      .sort((a, b) => compareNumber(a.card.number, b.card.number))
+      .sort((a, b) => compareNumber(a.card.number || '~', b.card.number || '~'))
       .flatMap(({ card, prices }) => versionsOfCard({ ...card, prices }, prices));
   }),
 
@@ -197,6 +202,15 @@ const adapter = {
     const res = await getJSON(`${BASE}/cardinfo.php?fname=${encodeURIComponent(query)}&num=120&offset=0${langParam(lang)}`, { allowMissing: true });
     return (res?.data || []).map((c) => summary(c, null, lang));
   }),
+
+  // Cartes lues d'avance par paquets (mise à jour des prix de la collection : une demande par langue au lieu de 80).
+  prefetch: async (ids, lang) => {
+    const missing = ids.filter((id) => !fullCards.has(`${lang}:${id}`));
+    for (let i = 0; i < missing.length; i += 80) {
+      const cards = await queryCards(`id=${missing.slice(i, i + 80).join(',')}`, lang);
+      for (const c of cards) fullCards.set(`${lang}:${c.id}`, c);
+    }
+  },
 
   getCard: memo(async (id, setName, lang) => {
     let c = fullCards.get(`${lang}:${id}`);
@@ -236,7 +250,7 @@ const adapter = {
       }
       // TCGplayer : prix par rareté et par tirage si collecté (référence : première impression, Unlimited).
       const { items, productId } = await printingsBlock(inSet);
-      const mainMarket = items.find((i) => i.label === 'market' && /(^||)unlimited$/.test(i.variant)) || items.find((i) => i.label === 'market');
+      const mainMarket = items.find((i) => i.label === 'market' && /(^|\|)unlimited$/.test(i.variant)) || items.find((i) => i.label === 'market');
       if (mainMarket) {
         prices.push({ source: 'TCGplayer', items, ref: { value: mainMarket.value, currency: 'USD' }, url: `https://www.tcgplayer.com/product/${productId}` });
       } else if (tcgEdition) {

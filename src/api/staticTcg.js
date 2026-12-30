@@ -28,7 +28,9 @@ export const facetsOf = (details) => Object.fromEntries(Object.entries(FACET_KEY
 export function createStaticTcg(meta) {
 
   const path = (lang, p) => `${meta.id}/${lang}/${p}`;
-  const loadSets = memo((lang) => loadData(path(lang, 'sets.json'), () => loadBundled(meta.id, lang).then((d) => d.sets)));
+  // (extension sans code : « · 2026-11-06 » → « 2026-11-06 »)
+  const loadSets = memo(async (lang) => (await loadData(path(lang, 'sets.json'), () => loadBundled(meta.id, lang).then((d) => d.sets)))
+    .map((s) => (/^\s*·/.test(s.subtitle || '') ? { ...s, subtitle: s.subtitle.replace(/^[\s·]+/, '') } : s)));
 
   // Cartes d'une extension, rangées par numéro (les fichiers suivent l'ordre des sources, pas toujours celui-là).
   const loadSet = memo(async (setId, lang) => sortByNumber(

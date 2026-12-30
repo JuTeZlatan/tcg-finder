@@ -1,10 +1,13 @@
-// Collection personnelle, enregistrée sur le téléphone (AsyncStorage).
+// Collection personnelle, enregistrée sur le téléphone (fichier, src/lib/fileStore.js).
 // Chaque carte garde sa langue, son extension et son dernier prix connu : la collection s'affiche sans réseau,
 // et « Mettre à jour les prix » rafraîchit les valeurs depuis les mêmes sources que la recherche.
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTcg, dataLang } from '../api';
+import { publication } from '../api/dataSource';
+import { renewData, troubles } from '../api/http';
+import { DATA_URL } from '../config';
 import { averagePrice, getUsdToEur, loadRates } from './prices';
 import { gradePatch, refreshQuotes, savedQuote } from './pcRefresh';
 import { lookupPrices, priceEnabled } from './webLens';
@@ -90,6 +93,14 @@ function itemPatch({ versionMissing, version, base, several, ...info }, item, { 
 const CollectionContext = createContext(null);
 
 const HOBBY_RETRIES = [2 * 60000, 5 * 60000];
+const HOUR = 3600 * 1000;
+const PATCH_DELAY = 1000; // prix reçus : appliqués ensemble, une fois par seconde (pas un affichage par carte)
+const SAVE_DELAY = 3000; // prix reçus : enregistrés peu après ; tout autre changement l'est immédiatement
+const RETRY_DELAY = 30 * 60000; // mise à jour des prix incomplète (réseau, site en panne) : pas de nouvel essai avant
+const GIVE_UP = 12; // cartes en échec d'affilée : le réseau est coupé, inutile d'essayer les autres
+
+// Carte introuvable sur son site : ce n'est pas une panne, la redemander ne servirait à rien.
+const isMissing = (e) => (e?.status >= 400 && e.status < 500 && e.status !== 429) || e?.message === 'Carte introuvable';
 
 export function CollectionProvider({ children }) {
   const [state, setState] = useState(EMPTY);
@@ -108,13 +119,34 @@ export function CollectionProvider({ children }) {
       .finally(() => setLoaded(true));
   }, []);
 
-  // Sauvegarde + point d'historique du jour (valeur totale) à chaque changement.
+  // Enregistrement : tout de suite pour ce que fait l'utilisateur ; peu après pour les prix reçus (une grande collection
+  // pèse plusieurs Mo), et au plus tard quand l'appli passe en arrière-plan.
+  const urgent = useRef(false);
+  const saveTimer = useRef(null);
+  const saveFailed = useRef(false);
+  const save = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    urgent.current = false;
+    if (writeStore(STORE_FILE, stateRef.current)) saveFailed.current = false;
+    else if (!saveFailed.current) {
+      saveFailed.current = true; // (un seul message, pas un à chaque changement)
+      Alert.alert(t('Collection non enregistrée'), t('L’enregistrement sur ce téléphone a échoué. Libère un peu d’espace de stockage, puis rouvre l’appli : tes derniers changements ne sont pas encore gardés.'));
+    }
+  }, []);
   useEffect(() => {
     if (!loaded) return;
-    writeStore(STORE_FILE, state);
-  }, [state, loaded]);
+    if (urgent.current) save();
+    else saveTimer.current ??= setTimeout(save, SAVE_DELAY);
+  }, [state, loaded, save]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { if (s !== 'active' && saveTimer.current) save(); });
+    return () => sub.remove();
+  }, [save]);
 
-  const update = useCallback((fn) => {
+  // `quiet` : prix reçus, à enregistrer un peu plus tard. Point d'historique du jour (valeur totale) à chaque changement.
+  const update = useCallback((fn, { quiet = false } = {}) => {
+    if (!quiet) urgent.current = true;
     setState((prev) => {
       const next = fn(prev);
       const value = Object.values(next.items).reduce((s, i) => s + (i.price || 0) * i.qty, 0);
@@ -129,6 +161,27 @@ export function CollectionProvider({ children }) {
   const patchItem = useCallback((key, patch) => {
     update((prev) => (prev.items[key] ? { ...prev, items: { ...prev.items, [key]: { ...prev.items[key], ...patch } } } : prev));
   }, [update]);
+
+  // Prix et informations reçus pour une carte : appliqués par groupes (cent cartes scannées à la suite, mise à jour de
+  // toute la collection…).
+  const received = useRef(new Map()); // clé → changements
+  const receivedTimer = useRef(null);
+  const applyReceived = useCallback(() => {
+    clearTimeout(receivedTimer.current);
+    receivedTimer.current = null;
+    if (!received.current.size) return;
+    const patches = [...received.current];
+    received.current = new Map();
+    update((prev) => {
+      const items = { ...prev.items };
+      for (const [key, patch] of patches) if (items[key]) items[key] = { ...items[key], ...patch };
+      return { ...prev, items };
+    }, { quiet: true });
+  }, [update]);
+  const receive = useCallback((key, patch) => {
+    received.current.set(key, { ...received.current.get(key), ...patch });
+    receivedTimer.current ??= setTimeout(applyReceived, PATCH_DELAY);
+  }, [applyReceived]);
 
   // Ajoute `delta` exemplaires d'une carte (summary = ce qu'on connaît déjà : nom, image, numéro…).
   const add = useCallback((tcgId, lang, setId, summary, delta = 1) => {
@@ -157,14 +210,14 @@ export function CollectionProvider({ children }) {
         // Exemplaire gradé : sa valeur est celle saisie ; le prix de la carte brute est gardé à côté (rawPrice).
         .then((info) => {
           const patch = itemPatch(info, summary, { adding: true });
-          patchItem(key, summary.grading
+          receive(key, summary.grading
             ? { ...patch, price: summary.price ?? null, rawPrice: info.price, image: summary.image || info.image }
             : { ...patch, image: summary.image || info.image });
         })
         .catch(() => {});
     }
     return key;
-  }, [update, patchItem]);
+  }, [update, receive]);
 
   const setQty = useCallback((key, qty) => {
     update((prev) => {
@@ -225,11 +278,11 @@ export function CollectionProvider({ children }) {
       fetchCardInfo(i.tcg, i.cardId, i.setId, i.lang, i.finish)
         .then((info) => {
           const patch = { ...itemPatch(info, i), image: photo || info.image || i.image };
-          patchItem(i.key, i.grading ? { ...patch, price: i.price, rawPrice: info.price } : patch);
+          receive(i.key, i.grading ? { ...patch, price: i.price, rawPrice: info.price } : patch);
         })
         .catch(() => {});
     }
-  }, [update, patchItem]);
+  }, [update, receive]);
 
   // Cartes dont l'identifiant ou la version a changé dans le catalogue (src/lib/cardMoves.js) : suivies au lancement,
   // après chaque ajout, et quand la sauvegarde en ligne en ramène une. Un exemplaire n'est jamais retiré autrement
@@ -295,13 +348,31 @@ export function CollectionProvider({ children }) {
 
   const remove = useCallback((key) => setQty(key, 0), [setQty]);
 
-  const refreshPrices = useCallback(async () => {
-    // (cartes Hobby : à part, voir refreshQuotes plus bas)
-    const items = Object.values(stateRef.current.items).filter((i) => i.tcg !== 'custom');
-    if (!items.length) return;
+  // Prix de toute la collection, avec les données du jour. `recompute` : seulement recalculés (site de prix changé), même
+  // hors ligne ; `missing` : seulement les cartes jamais chiffrées (reçues du compte). Mise à jour incomplète (réseau, site en panne) : les prix déjà connus restent, la date de mise à jour
+  // aussi, et l'appli réessaie plus tard. Renvoie true si tout a été mis à jour.
+  const running = useRef(null);
+  const retryAt = useRef(0);
+  const refreshAll = useCallback(async ({ recompute, missing }) => {
+    // (cartes Hobby : à part, voir refreshQuotes plus bas) ; les prix les plus anciens d'abord
+    const items = Object.values(stateRef.current.items).filter((i) => i.tcg !== 'custom' && !(missing && i.priceAt)).sort((a, b) => (a.priceAt || 0) - (b.priceAt || 0));
+    if (!items.length) return true;
     let done = 0;
+    let failed = 0;
+    let inRow = 0;
     const moves = [];
     setRefresh({ done, total: items.length });
+    if (!recompute) renewData(HOUR);
+    const from = DATA_URL ? await publication() : { ok: true, id: null };
+    if (!from.ok && !recompute) return false;
+    const before = troubles.files + troubles.requests;
+    let shown = Date.now();
+    // Cartes demandées par paquets aux sites qui le permettent (Scryfall, YGOPRODeck) : une demande pour 75 cartes.
+    for (const [key, list] of groupBy(items, (i) => `${i.tcg}|${i.lang}`)) {
+      const [tcgId, lang] = key.split('|');
+      const tcg = getTcg(tcgId);
+      if (tcg?.prefetch) await tcg.prefetch([...new Set(list.map((i) => i.cardId))], dataLang(tcg, lang)).catch(() => {});
+    }
     const queue = [...items];
     const worker = async () => {
       while (queue.length) {
@@ -314,43 +385,75 @@ export function CollectionProvider({ children }) {
           const pricePatch = info.versionMissing ? {} : it.grading ? { rawPrice: info.price } : { price: info.price, divergent: info.divergent };
           // La référence de la carte a changé (normale vendue après coup…) : l'exemplaire garde sa version d'origine.
           if (!it.finish && it.base && info.version && !info.versionMissing) moves.push({ item: it, setId: it.setId, cardId: it.cardId, finish: info.version });
-          patchItem(it.key, { ...fallback, ...pricePatch, ...(patch.base ? { base: patch.base } : {}), priceAt: Date.now(), setCount: info.setCount ?? it.setCount, setName: it.setName || info.setName, rarity: it.rarity || info.rarity });
-        } catch {
+          receive(it.key, { ...fallback, ...pricePatch, ...(patch.base ? { base: patch.base } : {}), priceAt: Date.now(), setCount: info.setCount ?? it.setCount, setName: it.setName || info.setName, rarity: it.rarity || info.rarity });
+          inRow = 0;
+        } catch (e) {
           // carte momentanément indisponible : on garde l'ancien prix
+          if (!isMissing(e)) {
+            failed++;
+            if (++inRow >= GIVE_UP) queue.length = 0;
+          }
         }
         done++;
-        setRefresh({ done, total: items.length });
+        if (Date.now() - shown > PATCH_DELAY) {
+          shown = Date.now();
+          setRefresh({ done, total: items.length });
+        }
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    applyReceived();
     applyMoves(moves);
-    update((prev) => ({ ...prev, pricesUpdatedAt: Date.now() }));
-    setRefresh(null);
-  }, [patchItem, update, applyMoves]);
+    const complete = from.ok && !failed && troubles.files + troubles.requests === before;
+    if (complete && !missing) update((prev) => ({ ...prev, pricesUpdatedAt: Date.now(), pricesFrom: from.id }), { quiet: true });
+    return complete;
+  }, [receive, applyReceived, update, applyMoves]);
+  const refreshPrices = useCallback(({ recompute = false, missing = false } = {}) => {
+    if (running.current && !recompute && !missing) return running.current; // déjà en cours
+    const p = (running.current || Promise.resolve()).then(() => refreshAll({ recompute, missing })).catch(() => false).then((complete) => {
+      if (running.current === p) {
+        running.current = null;
+        setRefresh(null);
+      }
+      if (!recompute && !missing) retryAt.current = complete ? 0 : Date.now() + RETRY_DELAY;
+      return complete;
+    });
+    running.current = p;
+    return p;
+  }, [refreshAll]);
 
-  // Prix vieux de plus d'un jour : mise à jour automatique dès le démarrage de l'appli (une fois par jour),
-  // avec les données publiées chaque matin — pas besoin d'ouvrir « Ma collection » ni de bouton.
-  // `wake` : retour dans l'appli restée ouverte en arrière-plan (parfois plusieurs jours) — même contrôle.
+  // Mise à jour automatique dès le démarrage de l'appli, une fois par jour : prix de plus d'un jour, ou nouvelle
+  // publication depuis — pas besoin d'ouvrir « Ma collection » ni de bouton.
+  // `wake` : retour dans l'appli restée ouverte en arrière-plan (parfois plusieurs jours) — même contrôle, et les données
+  // gardées en mémoire depuis plus de 3 heures sont relues (tout de suite si le réseau manquait la dernière fois).
   const [wake, setWake] = useState(0);
+  const troublesSeen = useRef(0);
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') setWake((n) => n + 1); });
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      const now = troubles.files + troubles.requests;
+      if (renewData(now > troublesSeen.current ? 60000 : 3 * HOUR)) troublesSeen.current = now;
+      setWake((n) => n + 1);
+    });
     return () => sub.remove();
   }, []);
   const checked = useRef(-1);
-  const refreshing = useRef(false);
   useEffect(() => {
-    if (!loaded || checked.current === wake || refreshing.current) return;
+    if (!loaded || checked.current === wake || running.current || Date.now() < retryAt.current) return;
     const first = checked.current < 0;
     checked.current = wake;
-    const stale = !state.pricesUpdatedAt || Date.now() - state.pricesUpdatedAt > 24 * 3600 * 1000;
+    const age = Date.now() - (state.pricesUpdatedAt || 0);
+    const stale = age > 24 * HOUR;
     // Cartes dont la langue n'a plus de version (traduction maison retirée) : nom officiel à reprendre tout de suite.
     const renamed = first && Object.values(state.items).some((i) => i.tcg !== 'custom' && getTcg(i.tcg) && dataLang(getTcg(i.tcg), i.lang) !== i.lang && !i.officialName);
     // Cartes jamais chiffrées (reçues du compte en ligne, qui ne garde pas les prix) : calculées tout de suite.
     const unpriced = first && Object.values(state.items).some((i) => i.tcg !== 'custom' && !i.priceAt);
-    if (!Object.keys(state.items).length || !(stale || renamed || unpriced)) return;
-    refreshing.current = true;
-    refreshPrices().finally(() => { refreshing.current = false; });
-  }, [loaded, wake, state.items, state.pricesUpdatedAt, refreshPrices]);
+    if (!Object.keys(state.items).length) return;
+    if (stale || renamed || unpriced) refreshPrices();
+    else if (age > 3 * HOUR && DATA_URL) {
+      publication().then((p) => p.ok && p.settled && p.id !== state.pricesFrom && refreshPrices()).catch(() => {});
+    }
+  }, [loaded, wake, state.items, state.pricesUpdatedAt, state.pricesFrom, refreshPrices]);
 
   // Cartes Hobby : cotes de plus d'un jour demandées en une fois au relais, en arrière-plan (src/lib/pcRefresh.js).
   // Cotes que le relais n'a pas encore : au plus une nouvelle demande toutes les 3 heures (ou une carte ajoutée).
@@ -407,15 +510,17 @@ export function ownedQty(items, tcgId, cardId, lang) {
 }
 
 // ---------- Statistiques ----------
+// Gain : seulement sur les cartes dont on connaît à la fois le prix d'achat et le prix actuel (une carte sans prix
+// actuel compterait sinon comme entièrement perdue).
 export function summarize(items) {
   const s = { cards: 0, unique: 0, value: 0, invested: 0, investedValue: 0, priced: 0 };
   for (const i of items) {
     s.cards += i.qty;
     s.unique++;
     if (i.price != null) { s.value += i.price * i.qty; s.priced++; }
-    if (i.purchase != null) {
+    if (i.purchase != null && i.price != null) {
       s.invested += i.purchase * i.qty;
-      s.investedValue += (i.price ?? 0) * i.qty;
+      s.investedValue += i.price * i.qty;
     }
   }
   s.gain = s.invested ? s.investedValue - s.invested : null;

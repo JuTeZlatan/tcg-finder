@@ -68,9 +68,9 @@ async function riftbound(d, text, preferred) {
 
 // Jeux dont le numéro imprimé porte le total de l'extension (« 030/298 », « 019/252 », « 133/130 ») : sans code
 // d'extension lisible, le numéro et le total suffisent à retrouver quelques cartes, que l'illustration départage.
-// Star Wars Unlimited imprime aussi « SOR-FR » / « SOR-EN » : extension et langue de la carte.
+// Star Wars Unlimited imprime aussi « SOR-FR » / « SOR-EN » / « SOR-DE »… : extension et langue de la carte.
 const BY_NUMBER_GAMES = ['riftbound', 'swu', 'naruto'];
-const SWU_LANGS = { EN: 'en', FR: 'fr' };
+const SWU_LANGS = { EN: 'en', FR: 'fr', DE: 'de', IT: 'it', ES: 'es' };
 
 function numberPairs(text) {
   // (chiffres mal lus tolérés : « 261/29B », « 2G1/298 » ; au moins un vrai chiffre de chaque côté)
@@ -341,7 +341,8 @@ async function namedInstead(text, preferred, games) {
       if (!tcg?.searchCards) continue;
       const lang = dataLang(tcg, preferred);
       if (lang !== preferred) continue;
-      const res = await tcg.searchCards(name, lang).catch(() => []);
+      // (Magic : les noms des résultats sont anglais, chercher aussi le nom traduit ne servirait à rien ici)
+      const res = await tcg.searchCards(name, id === 'magic' ? 'en' : lang).catch(() => []);
       for (const r of res.slice(0, 40)) {
         // La ligne lue EST le nom de la carte (pas quelques mots épars dans le texte), assez long pour ne pas se lire
         // par hasard.

@@ -1,61 +1,33 @@
 // Sauvegarde de la collection et du profil sur le compte (Firestore), dans les deux sens :
-// - à la connexion, la collection du téléphone et celle du compte sont fusionnées (pour chaque carte, la modification
-//   la plus récente l'emporte ; une carte retirée reste retirée) ;
+// - à la connexion, à l'ouverture et au retour dans l'appli, la collection du téléphone et celle du compte sont réunies
+//   (pour chaque carte, la modification la plus récente l'emporte ; une carte retirée reste retirée) ;
 // - ensuite, chaque changement est envoyé quelques secondes après.
-// Données : users/{uid} (profil, réglages, historique de valeur), users/{uid}/items/{carte},
-// users/{uid}/photos/{id} (photos des cartes « Autres » et de l'avatar, réduites, en base64 : sans Firebase Storage).
+// Données : users/{uid} (profil, réglages, historique de valeur, marque de chaque téléphone), users/{uid}/items/{carte},
+// users/{uid}/photos/{id} (photos des cartes Hobby et de l'avatar, réduites, en base64 : sans Firebase Storage).
 // Les prix des cartes du catalogue ne sont pas envoyés : chaque téléphone les recalcule.
+// Ce qui est lu et écrit, et comment les changements sont réunis : src/lib/syncCore.js.
 // Données du téléphone qui n'appartiennent pas au compte qui se connecte (appli utilisée sans compte, ou données d'un
 // autre compte restées après une déconnexion) : on demande d'abord s'il faut les transférer sur ce compte (fusion)
 // ou les effacer (le compte garde seulement ses propres données).
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, setDoc, writeBatch } from 'firebase/firestore';
+import {
+  FieldPath, Timestamp, collection, deleteDoc, doc, getCountFromServer, getDocFromServer, getDocsFromServer, query, serverTimestamp, setDoc, where, writeBatch,
+} from 'firebase/firestore';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
 import { confirmIdentity, db, deleteAuthAccount, isVerified, onUser } from './firebase';
 import { useCollection } from './collection';
-import { syncedCustom } from './pcRefresh';
+import { readStore, writeStore } from './fileStore';
+import { createSync, docId, isLocalFile } from './syncCore';
 import { useSettings } from './settings';
+import { errorText } from './errors';
 import { plural, t } from './i18n';
 
 const PUSH_DELAY = 3000;
 const RETRY_DELAY = 30000; // nouvel essai après un échec (réseau…)
-const SYNCED_SETTINGS = ['pseudo', 'avatar', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
-const PRICE_FIELDS = ['price', 'priceAt', 'divergent'];
-
-const BACK_WIDTH = 400; // dos d'une carte Hobby : plus petit que le recto (place partagée entre tous les comptes)
-
-const docId = (key) => encodeURIComponent(key);
-const isLocalFile = (uri) => typeof uri === 'string' && uri.startsWith('file:');
-const fileName = (uri) => uri.split('/').pop();
-// JSON aux clés triées : pour comparer une carte du téléphone avec sa copie en ligne.
-const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
-
-// Ce qui part en ligne pour une carte : sans les prix du catalogue ni le chemin local de la photo.
-function payloadOf(item) {
-  // Carte Hobby : le prix enregistré avec elle, pas sa cote du jour (elle serait renvoyée chaque jour).
-  const out = item.tcg === 'custom' ? syncedCustom(item) : { ...item };
-  // (valeur saisie à la main des cartes « Autres » et des exemplaires gradés : gardée)
-  if (item.tcg !== 'custom' && !item.grading) for (const f of PRICE_FIELDS) delete out[f];
-  if (isLocalFile(item.image)) {
-    out.photo = fileName(item.image);
-    delete out.image;
-  }
-  if (isLocalFile(item.custom?.back)) {
-    out.photoBack = fileName(item.custom.back);
-    out.custom = { ...out.custom, back: null };
-  }
-  return JSON.parse(JSON.stringify(out)); // Firestore refuse les `undefined`
-}
-
-function profilePayload(settings) {
-  const out = {};
-  for (const k of SYNCED_SETTINGS) out[k] = settings[k] ?? null;
-  if (out.avatar?.type === 'photo') out.avatar = { type: 'photo', photo: fileName(out.avatar.uri) };
-  return JSON.parse(JSON.stringify(out));
-}
+const CHECK_EVERY = 60000; // retour dans l'appli : au plus une vérification par minute (une lecture)
 
 // Photo réduite (500 px de large, JPEG) : tient largement dans un document Firestore (1 Mo maximum).
 async function photoBase64(uri, width = 500) {
@@ -65,15 +37,79 @@ async function photoBase64(uri, width = 500) {
 }
 
 // Photo téléchargée du compte, rangée avec les autres photos de l'appli (même nom de fichier que sur l'autre téléphone).
-async function restorePhoto(uid, name, folder) {
+// Écrite à côté puis renommée : une coupure pendant l'écriture ne laisse pas une photo abîmée.
+const photoFile = (name, folder) => {
   const dir = new Directory(Paths.document, folder);
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-  const file = new File(dir, name);
-  if (file.exists) return file.uri;
-  const snap = await getDoc(doc(db, 'users', uid, 'photos', docId(name)));
-  if (!snap.exists()) return null;
-  file.write(snap.data().data, { encoding: 'base64' });
-  return file.uri;
+  return new File(dir, name);
+};
+const files = {
+  find: (name, folder) => {
+    const file = photoFile(name, folder);
+    return file.exists && file.size > 0 ? file.uri : null;
+  },
+  restore: async (name, folder, data) => {
+    const part = photoFile(`${name}.part`, folder);
+    await part.write(data, { encoding: 'base64' });
+    await part.move(photoFile(name, folder), { overwrite: true });
+    return photoFile(name, folder).uri;
+  },
+  encode: photoBase64,
+};
+
+// Base du compte (Firestore). Toujours lue sur le serveur : la copie du téléphone peut être vide ou incomplète.
+const itemRef = (uid, id) => doc(db, 'users', uid, 'items', id);
+const photoRef = (uid, name) => doc(db, 'users', uid, 'photos', docId(name));
+const cloud = {
+  profile: async (uid) => {
+    const snap = await getDocFromServer(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return { ...data, syncedAt: data.syncedAt?.toMillis?.() ?? 0 };
+  },
+  items: async (uid, since) => {
+    const all = collection(db, 'users', uid, 'items');
+    const snap = await getDocsFromServer(since == null ? all : query(all, where('syncedAt', '>', Timestamp.fromMillis(since))));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return { id: d.id, data: { ...data, syncedAt: data.syncedAt?.toMillis?.() ?? 0 } };
+    });
+  },
+  photoCount: async (uid) => (await getCountFromServer(collection(db, 'users', uid, 'photos'))).data().count,
+  photo: async (uid, name) => {
+    const snap = await getDocFromServer(photoRef(uid, name));
+    return snap.exists() ? snap.data().data : null;
+  },
+  putPhoto: (uid, name, data) => setDoc(photoRef(uid, name), { data }),
+  commit: async (uid, writes) => {
+    const batch = writeBatch(db);
+    for (const w of writes) {
+      if (w.item) batch.set(itemRef(uid, w.item), { ...w.data, syncedAt: serverTimestamp() });
+      else if (w.profile) {
+        // Seuls les champs donnés sont remplacés : les marques des autres téléphones restent.
+        batch.set(
+          doc(db, 'users', uid),
+          { ...w.profile, syncedAt: serverTimestamp(), revs: { [w.device]: w.rev } },
+          { mergeFields: [...Object.keys(w.profile), 'syncedAt', new FieldPath('revs', w.device)] },
+        );
+      } else if (w.dropItem) batch.delete(itemRef(uid, w.dropItem));
+      else if (w.dropPhoto) batch.delete(photoRef(uid, w.dropPhoto));
+    }
+    await batch.commit();
+  },
+};
+const store = {
+  read: async () => { const r = await readStore('sync'); return r.status === 'ok' ? r.data : null; },
+  write: (record) => writeStore('sync', record),
+};
+// Marque de ce téléphone dans le compte.
+const DEVICE_KEY = 'sync.device';
+async function deviceId() {
+  const known = await AsyncStorage.getItem(DEVICE_KEY).catch(() => null);
+  if (known) return known;
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  await AsyncStorage.setItem(DEVICE_KEY, id).catch(() => {});
+  return id;
 }
 
 // Propriétaire des données du téléphone : identifiant du compte, « guest » (utilisées sans compte), absent (appli
@@ -135,7 +171,9 @@ export function SyncProvider({ children }) {
     failed.current = status.state === 'error';
   }, [status]);
   const ready = useRef(false); // fusion initiale terminée : les envois peuvent commencer
-  const sent = useRef({ items: {}, profile: null, photos: new Set() }); // dernier état envoyé
+  const syncing = useRef(false); // réunion téléphone / compte en cours
+  const checkedAt = useRef(0); // dernière lecture du compte
+  const [pushes, setPushes] = useState(0); // envoi à programmer (changements faits pendant une réunion)
   // Date de la dernière réinitialisation du compte (gardée dans sa fiche : les autres téléphones effacent alors leur copie
   // au lieu de la renvoyer) ; sauvegarde en cours (attendue avant un effacement).
   const resetAt = useRef(0);
@@ -161,63 +199,40 @@ export function SyncProvider({ children }) {
     return ok;
   }, [user]);
 
-  // Envoie ce qui a changé depuis le dernier envoi.
-  const push = useCallback(async (uid) => {
-    const s = getState();
-    const writes = [];
-    const nextItems = { ...sent.current.items };
-    for (const item of Object.values(s.items)) {
-      const id = docId(item.key);
-      const json = stable(payloadOf(item));
-      if (nextItems[id] !== json) {
-        writes.push([doc(db, 'users', uid, 'items', id), payloadOf(item)]);
-        nextItems[id] = json;
-      }
-      if (isLocalFile(item.image)) writes.push(['photo', item.image]);
-      if (isLocalFile(item.custom?.back)) writes.push(['photo', item.custom.back, BACK_WIDTH]);
-    }
-    for (const [key, at] of Object.entries(s.deleted || {})) {
-      const id = docId(key);
-      if (s.items[key] || nextItems[id] === `deleted:${at}`) continue;
-      writes.push([doc(db, 'users', uid, 'items', id), { key, deleted: true, updatedAt: at }]);
-      nextItems[id] = `deleted:${at}`;
-    }
-    const profile = { ...profilePayload(settingsRef.current), history: s.history, resetAt: resetAt.current || null };
-    const profileJson = JSON.stringify(profile);
-    if (profileJson !== sent.current.profile) writes.push([doc(db, 'users', uid), profile]);
-    if (settingsRef.current.avatar?.type === 'photo') writes.push(['photo', settingsRef.current.avatar.uri]);
+  // Moteur des échanges (src/lib/syncCore.js), avec l'état du téléphone et la base du compte.
+  const engine = useRef(null);
+  const getEngine = useCallback(async () => {
+    const device = await deviceId();
+    engine.current ??= createSync({
+      cloud,
+      files,
+      store,
+      device,
+      app: {
+        getState,
+        applySync,
+        getSettings: () => settingsRef.current,
+        updateSettings: (patch) => updateSettings(patch, { fromSync: true }),
+        settle: () => new Promise((r) => setTimeout(r, 300)), // laisse React appliquer les changements
+      },
+    });
+    return engine.current;
+  }, [getState, applySync, updateSettings]);
+  const forget = useCallback(async (uid = null) => (await getEngine()).forget(uid), [getEngine]);
 
-    // Photos : envoyées une seule fois chacune (le nom du fichier change quand la photo change).
-    const photos = writes.filter(([w, uri]) => w === 'photo' && !sent.current.photos.has(fileName(uri)));
-    for (const [, uri, width] of photos) {
-      try {
-        const data = await photoBase64(uri, width);
-        await setDoc(doc(db, 'users', uid, 'photos', docId(fileName(uri))), { data });
-      } catch {
-        // photo illisible : la carte est quand même sauvegardée
-      }
-      sent.current.photos.add(fileName(uri));
-    }
-    const docs = writes.filter(([w]) => w !== 'photo');
-    for (let i = 0; i < docs.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const [ref, data] of docs.slice(i, i + 400)) batch.set(ref, data);
-      await batch.commit();
-    }
-    sent.current.items = nextItems;
-    sent.current.profile = profileJson;
-  }, [getState]);
+  // Envoie ce qui a changé depuis le dernier envoi.
+  const push = useCallback(async (uid) => (await getEngine()).push(uid, { resetAt: resetAt.current }), [getEngine]);
 
   const run = useCallback(async (uid, job) => {
     setStatus((s) => ({ ...s, state: 'syncing', error: null }));
     try {
-      const p = job();
+      const p = busy.current.then(job); // un échange à la fois
       busy.current = p.catch(() => {});
       await p;
       setStatus({ state: 'ok', at: Date.now(), error: null });
       return true;
     } catch (e) {
-      setStatus({ state: 'error', at: Date.now(), error: e?.code === 'permission-denied' ? t('Accès refusé par Firebase (règles Firestore).') : e?.message || t('Erreur') });
+      setStatus({ state: 'error', at: Date.now(), error: e?.code === 'permission-denied' ? t('Accès refusé par Firebase (règles Firestore).') : errorText(e) });
       return false;
     }
   }, []);
@@ -280,10 +295,10 @@ export function SyncProvider({ children }) {
       await eraseLocal();
       return online;
     } finally {
-      sent.current = { items: {}, profile: null, photos: new Set() };
+      await forget(user?.uid ?? null);
       if (user && verified) ready.current = true; // sauvegarde reprise sur un compte vide
     }
-  }, [user, verified, eraseCloud, eraseLocal]);
+  }, [user, verified, eraseCloud, eraseLocal, forget]);
 
   // « Supprimer mon compte » : identité reconfirmée, données en ligne supprimées, compte supprimé, puis données de ce
   // téléphone effacées. `password` : comptes e-mail (erreur « needs-password » s'il manque).
@@ -301,17 +316,40 @@ export function SyncProvider({ children }) {
     }
     await eraseLocal();
     await AsyncStorage.setItem(OWNER_KEY, GUEST).catch(() => {});
-    sent.current = { items: {}, profile: null, photos: new Set() };
-  }, [user, verified, eraseCloud, eraseLocal]);
+    await forget();
+  }, [user, verified, eraseCloud, eraseLocal, forget]);
 
-  // Connexion : fusion du téléphone et du compte, puis premier envoi.
+  // Réunion du téléphone et du compte, puis envoi de ce qui a changé ici. `cancelled()` : utilisateur déconnecté entre-temps.
+  const exchange = useCallback(async (uid, { transfer = false, cancelled = () => false } = {}) => {
+    const sync = await getEngine();
+    const profile = await cloud.profile(uid);
+    if (cancelled()) return;
+    checkedAt.current = Date.now();
+    // Compte réinitialisé depuis un autre téléphone (ou avant une réinstallation) : la copie de ce téléphone date
+    // d'avant, elle est effacée au lieu d'être renvoyée.
+    const markedAt = profile?.resetAt || 0;
+    resetAt.current = markedAt;
+    const seen = Number(await AsyncStorage.getItem(RESET_KEY).catch(() => 0)) || 0;
+    if (markedAt > seen && !transfer) {
+      await eraseLocal();
+      await sync.forget(uid);
+      await AsyncStorage.setItem(RESET_KEY, String(markedAt)).catch(() => {});
+      if (cancelled()) return;
+    }
+    const res = await sync.merge(uid, { profile, transfer, markedAt, cancelled });
+    if (!res || cancelled()) return;
+    if (res.received) refreshPrices({ missing: true }); // cartes reçues : prix du catalogue recalculés (non gardés en ligne)
+    await push(uid);
+  }, [getEngine, eraseLocal, refreshPrices, push]);
+
+  // Connexion et ouverture de l'appli : réunion du téléphone et du compte, puis premier envoi.
   useEffect(() => {
     ready.current = false;
-    sent.current = { items: {}, profile: null, photos: new Set() };
     if (!user || !verified || !loaded || !settingsLoaded) return;
     const uid = user.uid;
     let cancelled = false;
     let retryTimer = null;
+    syncing.current = true;
     run(uid, async () => {
       // Données du téléphone d'un autre propriétaire (sans compte, autre compte) : transférer ou effacer ?
       const owner = await AsyncStorage.getItem(OWNER_KEY).catch(() => null);
@@ -326,122 +364,16 @@ export function SyncProvider({ children }) {
       if (cancelled) return;
       if (mode === 'erase') {
         await eraseLocal();
+        await forget(uid);
         if (cancelled) return;
       }
-      const [profileSnap, itemsSnap, photosSnap] = await Promise.all([
-        getDoc(doc(db, 'users', uid)),
-        getDocs(collection(db, 'users', uid, 'items')),
-        getDocs(collection(db, 'users', uid, 'photos')),
-      ]);
+      await exchange(uid, { transfer: mode === 'transfer', cancelled: () => cancelled });
       if (cancelled) return;
-      for (const p of photosSnap.docs) sent.current.photos.add(decodeURIComponent(p.id));
-
-      // Compte réinitialisé depuis un autre téléphone (ou avant une réinstallation) : la copie de ce téléphone date
-      // d'avant, elle est effacée au lieu d'être renvoyée. Cartes en ligne antérieures à la réinitialisation (renvoyées
-      // par une ancienne copie) : supprimées.
-      const markedAt = profileSnap.exists() ? profileSnap.data().resetAt || 0 : 0;
-      resetAt.current = markedAt;
-      const seen = Number(await AsyncStorage.getItem(RESET_KEY).catch(() => 0)) || 0;
-      if (markedAt > seen && mode !== 'transfer') {
-        await eraseLocal();
-        await AsyncStorage.setItem(RESET_KEY, String(markedAt)).catch(() => {});
-        if (cancelled) return;
-      }
-      const stale = itemsSnap.docs.filter((d) => markedAt && (d.data().updatedAt || d.data().addedAt || 0) < markedAt);
-      for (let i = 0; i < stale.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const d of stale.slice(i, i + 400)) batch.delete(d.ref);
-        await batch.commit();
-      }
-      const staleIds = new Set(stale.map((d) => d.id));
-
-      // Cartes : la version la plus récente de chaque carte l'emporte.
-      const remote = itemsSnap.docs.filter((d) => !staleIds.has(d.id)).map((d) => [d.id, d.data()]);
-      const local = getState();
-      const incoming = [];
-      for (const [id, r] of remote) {
-        const key = r.key;
-        const mine = local.items[key];
-        const mineAt = mine ? mine.updatedAt || mine.addedAt || 0 : local.deleted?.[key] || 0;
-        if ((r.updatedAt || 0) > mineAt) incoming.push(r);
-        // ce qui est identique en ligne n'a pas besoin d'être renvoyé
-        sent.current.items[id] = r.deleted ? `deleted:${r.updatedAt}` : stable(r);
-      }
-      // Photos des cartes reçues : téléchargées avant d'afficher les cartes.
-      for (const r of incoming) {
-        if (r.photo) r.image = (await restorePhoto(uid, r.photo, 'cards').catch(() => null)) || null;
-        if (r.photoBack) r.custom = { ...r.custom, back: (await restorePhoto(uid, r.photoBack, 'cards').catch(() => null)) || null };
-      }
-      if (incoming.length) {
-        applySync((prev) => {
-          const items = { ...prev.items };
-          const deleted = { ...prev.deleted };
-          for (const r of incoming) {
-            if (r.deleted) {
-              delete items[r.key];
-              deleted[r.key] = r.updatedAt;
-            } else {
-              const { photo, photoBack, ...rest } = r;
-              const old = items[r.key];
-              // prix du catalogue gardés s'ils sont déjà connus, sinon recalculés plus bas
-              items[r.key] = { ...rest, price: rest.price ?? old?.price ?? null, priceAt: old?.priceAt ?? null, ...(old?.quote ? { quote: old.quote } : {}) };
-              delete deleted[r.key];
-            }
-          }
-          return { ...prev, items, deleted };
-        });
-      }
-
-      // Profil : réglages les plus récents ; historique de valeur complété avec les jours manquants.
-      const profile = profileSnap.exists() ? profileSnap.data() : null;
-      // Transfert : listes réunies (liste de souhaits, alertes, sorties suivies), pseudo et avatar du compte gardés
-      // s'il en a.
-      if (profile && mode === 'transfer') {
-        const local = settingsRef.current;
-        const patch = {
-          wishlist: { ...(profile.wishlist || {}), ...(local.wishlist || {}) },
-          alerts: { ...(profile.alerts || {}), ...(local.alerts || {}) },
-          followed: [...new Set([...(profile.followed || []), ...(local.followed || [])])],
-          pseudo: profile.pseudo || local.pseudo || '',
-        };
-        if (profile.avatar?.type === 'photo') {
-          const uri = await restorePhoto(uid, profile.avatar.photo, 'profile').catch(() => null);
-          patch.avatar = uri ? { type: 'photo', uri } : local.avatar;
-        } else patch.avatar = profile.avatar || local.avatar || null;
-        updateSettings(patch); // date du jour : envoyé au compte
-        settingsRef.current = { ...settingsRef.current, ...patch };
-      }
-      if (profile && mode !== 'transfer') {
-        if ((profile.updatedAt || 0) > (settingsRef.current.updatedAt || 0)) {
-          const patch = {};
-          for (const k of SYNCED_SETTINGS) if (k in profile) patch[k] = profile[k];
-          if (profile.avatar?.type === 'photo') {
-            const uri = await restorePhoto(uid, profile.avatar.photo, 'profile').catch(() => null);
-            patch.avatar = uri ? { type: 'photo', uri } : null;
-          }
-          updateSettings(patch, { fromSync: true });
-          settingsRef.current = { ...settingsRef.current, ...patch };
-        }
-      }
-      // Historique de valeur : complété avec les jours connus du compte.
-      if (profile) {
-        if (profile.history?.length) {
-          applySync((prev) => {
-            const byDate = new Map(profile.history.map((h) => [h.date, h]));
-            for (const h of prev.history) byDate.set(h.date, h);
-            return { ...prev, history: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-365) };
-          });
-        }
-      }
-      // laisse React appliquer la fusion avant le premier envoi
-      await new Promise((r) => setTimeout(r, 300));
-      if (cancelled) return;
-      // Cartes reçues : prix du catalogue recalculés (non gardés en ligne), une fois la fusion appliquée.
-      if (incoming.some((r) => !r.deleted && r.tcg !== 'custom')) refreshPrices();
-      await push(uid);
       await AsyncStorage.setItem(OWNER_KEY, uid).catch(() => {}); // données du téléphone = celles de ce compte
       ready.current = true;
+      setPushes((n) => n + 1); // changements faits pendant la réunion : envoyés eux aussi
     }).then((ok) => {
+      syncing.current = false;
       // Échec (pas de réseau au lancement…) : nouvel essai un peu plus tard, sans attendre un autre changement.
       if (!ok && !cancelled) retryTimer = setTimeout(() => setRetry((n) => n + 1), RETRY_DELAY);
     });
@@ -449,7 +381,7 @@ export function SyncProvider({ children }) {
       cancelled = true;
       clearTimeout(retryTimer);
     };
-  }, [user, verified, loaded, settingsLoaded, getState, applySync, updateSettings, refreshPrices, push, run, eraseLocal, retry]);
+  }, [user, verified, loaded, settingsLoaded, getState, exchange, run, eraseLocal, forget, retry]);
 
   // Chaque changement (collection ou profil) : envoi groupé quelques secondes plus tard.
   useEffect(() => {
@@ -463,19 +395,25 @@ export function SyncProvider({ children }) {
     };
     send(PUSH_DELAY);
     return () => clearTimeout(timer.current);
-  }, [user, state, settings, push, run]);
+  }, [user, state, settings, pushes, push, run]);
 
-  const syncNow = useCallback(() => user && ready.current && run(user.uid, () => push(user.uid)), [user, push, run]);
-
-  // Retour dans l'appli après un échec (réseau revenu entre-temps) : nouvel essai tout de suite.
+  // Retour dans l'appli, ou « Collection sauvegardée » touché : cartes ajoutées entre-temps sur un autre téléphone
+  // reçues, changements d'ici envoyés.
+  const syncNow = useCallback(() => {
+    if (!user) return;
+    if (!ready.current) {
+      if (!syncing.current) setRetry((n) => n + 1);
+      return;
+    }
+    clearTimeout(timer.current);
+    run(user.uid, () => exchange(user.uid, { cancelled: () => !ready.current })).then((ok) => ok && setPushes((n) => n + 1));
+  }, [user, exchange, run]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s !== 'active' || !failed.current || !user) return;
-      if (ready.current) run(user.uid, () => push(user.uid));
-      else setRetry((n) => n + 1);
+      if (s === 'active' && (failed.current || Date.now() - checkedAt.current > CHECK_EVERY)) syncNow();
     });
     return () => sub.remove();
-  }, [user, push, run]);
+  }, [syncNow]);
 
   // ready n’est lu que dans syncNow (au toucher), jamais pendant le rendu.
   // eslint-disable-next-line react-hooks/refs

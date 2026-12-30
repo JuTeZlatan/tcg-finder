@@ -16,17 +16,18 @@ const CHECK_EVERY = 6 * 3600 * 1000;
 export function useWishlist() {
   const { settings, update } = useSettings();
   const wishlist = settings.wishlist || {};
-  const save = useCallback((next) => update({ wishlist: next }), [update]);
+  // (toujours à partir de la liste du moment : une vérification des prix a pu la mettre à jour entre-temps)
+  const save = useCallback((fn) => update((prev) => ({ wishlist: fn(prev.wishlist || {}) })), [update]);
   return {
     wishlist,
     list: Object.values(wishlist).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)),
     isWished: (tcg, lang, cardId) => !!wishlist[wishKey(tcg, lang, cardId)],
-    add: (entry) => save({ ...wishlist, [wishKey(entry.tcg, entry.lang, entry.cardId)]: { addedAt: Date.now(), ...entry } }),
-    remove: (key) => {
-      const next = { ...wishlist };
+    add: (entry) => save((all) => ({ ...all, [wishKey(entry.tcg, entry.lang, entry.cardId)]: { addedAt: Date.now(), ...entry } })),
+    remove: (key) => save((all) => {
+      const next = { ...all };
       delete next[key];
-      save(next);
-    },
+      return next;
+    }),
   };
 }
 

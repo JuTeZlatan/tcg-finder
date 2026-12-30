@@ -54,9 +54,9 @@ function searchName(name) {
 function numberOf(tcgId, card, lang) {
   const detail = (key) => card.details?.find(([k]) => k === key)?.[1];
   if (tcgId === 'yugioh') {
-    // Codes anglais chez YGOPRODeck (MP24-EN001) : version française imprimée MP24-FR001.
+    // Codes anglais chez YGOPRODeck (MP24-EN001) : MP24-FR001, MP24-DE001, MP24-IT001 sur la carte dans ces langues.
     const code = String(detail('codes') || '').split(',')[0].trim();
-    return lang === 'fr' ? code.replace(/-EN(\d)/, '-FR$1') : code;
+    return ['fr', 'de', 'it'].includes(lang) ? code.replace(/-EN(\d)/, `-${lang.toUpperCase()}$1`) : code;
   }
   if (tcgId === 'riftbound') {
     // « OGN-299*/298 » → « OGN-299 » ; numéro sans code (« 199/219 », cartes ajoutées depuis TCGplayer) → « OPP-199 ».

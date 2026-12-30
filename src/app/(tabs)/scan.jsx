@@ -3,7 +3,7 @@ import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-
 import { ActivityIndicator, Alert, Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { Image } from 'expo-image';
+import { Image } from '../../components/RemoteImage';
 import CardImage from '../../components/CardImage';
 import { Ionicons } from '@expo/vector-icons';
 import { getTcg, dataLang } from '../../api';
@@ -19,7 +19,9 @@ import { averagePrice, formatPrice, getUsdToEur } from '../../lib/prices';
 import { colors, radius } from '../../lib/theme';
 import { useFinishChoice } from '../../components/collection';
 import { useSettings } from '../../lib/settings';
+import { readStore, writeStore } from '../../lib/fileStore';
 import { finishLabel, finishesOf, storedFinish } from '../../lib/finishes';
+import { errorText } from '../../lib/errors';
 import { plural, t } from '../../lib/i18n';
 import { scanFeedback } from '../../lib/scanFeedback';
 import { canUse } from '../../lib/premium';
@@ -358,7 +360,7 @@ export default function ScanScreen() {
       setState({ step: 'result', ...best, selected: 0 });
       if (best.candidates[0]) feedback(best.candidates[0]);
     } catch (e) {
-      setState({ step: 'result', error: e?.message || String(e), candidates: [], detections: [] });
+      setState({ step: 'result', error: errorText(e), candidates: [], detections: [] });
     }
   };
 
@@ -382,6 +384,21 @@ export default function ScanScreen() {
   const closeSheet = useCallback(() => setAsking(null), []);
   // Rafale ajoutée à la collection : écran « X cartes ajoutées » (le téléphone peut de nouveau se mettre en veille).
   const [batchSaved, setBatchSaved] = useState(0);
+  // Liste gardée sur le téléphone jusqu'à son ajout à la collection : une appli fermée (appel, batterie, mémoire) ne
+  // fait pas perdre les cartes déjà scannées ; la liste revient à la prochaine ouverture du scanner.
+  const batchRead = useRef(false);
+  useEffect(() => {
+    readStore('batch').then((r) => {
+      batchRead.current = true;
+      if (r.status !== 'ok' || !Array.isArray(r.data) || !r.data.length) return;
+      setBatch((b) => (b.length ? b : r.data));
+      setMode((m) => (m === 'topps' ? m : 'batch'));
+    });
+  }, []);
+  useEffect(() => {
+    if (!batchRead.current) return;
+    writeStore('batch', batchSaved ? [] : batch.map((r) => ({ ...r, candidates: r.candidates.slice(0, Math.max(12, r.selected + 1)) })));
+  }, [batch, batchSaved]);
   const finishBatch = useCallback(() => {
     setBatch([]);
     setBatchSaved(0);
@@ -583,7 +600,7 @@ export default function ScanScreen() {
         <Ionicons name="camera-outline" size={56} color={colors.muted} />
         <Text style={styles.title}>{t('Scanner une carte')}</Text>
         <Text style={styles.muted}>
-          {t('L’appareil photo sert à lire le code imprimé sur la carte (en bas). La photo reste sur ton téléphone.')}
+          {t('L’appareil photo sert à reconnaître tes cartes. Les photos des cartes de jeux restent sur ton téléphone ; celles du scan Hobby sont envoyées à un service de reconnaissance d’images, le temps de trouver la carte.')}
         </Text>
         <Pressable style={styles.primary} onPress={requestPermission}>
           <Text style={styles.primaryText}>{t('Autoriser l’appareil photo')}</Text>
@@ -895,7 +912,7 @@ function Result({ state, setState, onRetry }) {
         <Pressable style={styles.secondary} onPress={() => router.navigate('/(tabs)/(explore)')}>
           <Text style={styles.secondaryText}>{t('Chercher à la main')}</Text>
         </Pressable>
-        {/* Carte hors catalogue : saisie manuelle (rangée dans « Autres ») avec la photo et le nom lus. */}
+        {/* Carte hors catalogue : fiche Hobby remplie à la main, avec la photo et le nom lus. */}
         <Pressable
           style={styles.secondary}
           onPress={() => router.push({
@@ -903,7 +920,7 @@ function Result({ state, setState, onRetry }) {
             params: { photo: state.photo ?? '', name: nameCandidates((state.text || '').split('\n'))[0] ?? '' },
           })}
         >
-          <Text style={styles.secondaryText}>{t('L’ajouter à la main (dans « Autres »)')}</Text>
+          <Text style={styles.secondaryText}>{t('L’ajouter à la main (carte Hobby)')}</Text>
         </Pressable>
       </ScrollView>
     );

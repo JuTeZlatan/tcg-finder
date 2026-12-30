@@ -207,7 +207,7 @@ function PriceCurve({ points }) {
         {width
           ? ticks.map((v) => (
               <Text key={v} pointerEvents="none" numberOfLines={1} style={[styles.scaleText, { top: y(v) - 8, left: PAD + plotW + 10 }]}>
-                {formatPrice(v, 'EUR')}
+                {formatPrice(v, 'EUR', { whole: v >= 100 && ticks[1] - ticks[0] >= 10 })}
               </Text>
             ))
           : null}

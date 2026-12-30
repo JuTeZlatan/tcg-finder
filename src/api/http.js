@@ -2,9 +2,33 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 const HEADERS = { Accept: 'application/json', 'User-Agent': 'TCGFinder/1.0' };
 const TIMEOUT = 15000;
-// Copie des réponses gardée sur le téléphone : réutilisée telle quelle pendant 12 h, puis affichée tout de suite
-// pendant qu'une version fraîche est téléchargée en arrière-plan (pour la fois suivante).
+// Copie des réponses gardée sur le téléphone : réutilisée telle quelle pendant 12 h ; plus ancienne, la réponse du jour
+// est demandée (4 s au plus : la copie sert si le réseau est lent ou absent, et la réponse sert la fois suivante).
 const FRESH_FOR = 12 * 3600 * 1000;
+const STALE_WAIT = 4000;
+
+// Renouvellement : tout ce qui est gardé en mémoire (memo, snapshot, onRenew) est oublié, pour repartir des données du
+// jour. Sans lui, une appli laissée ouverte en arrière-plan pendant des jours garderait ses prix du premier jour.
+// (Appelé au retour dans l'appli et avant la mise à jour des prix : src/lib/collection.js.)
+const renewers = new Set();
+const listeners = new Set();
+let renewedAt = Date.now();
+let renewals = 0;
+export const onRenew = (fn) => { renewers.add(fn); };
+export const renewCount = () => renewals;
+export const subscribeRenew = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+export function renewData(minAge = 0) {
+  if (Date.now() - renewedAt < minAge) return false;
+  renewedAt = Date.now();
+  renewals++;
+  for (const fn of renewers) fn();
+  for (const fn of listeners) fn();
+  return true;
+}
+
+// Demandes restées sans réponse à jour (réseau absent, serveur en panne) : une ancienne copie a servi, ou rien.
+// `files` : fichiers publiés par la collecte (src/api/dataSource.js), `requests` : sites interrogés en direct.
+export const troubles = { files: 0, requests: 0 };
 
 // Clé de fichier courte et stable pour une adresse (empreinte djb2 + longueur).
 const hashOf = (s) => {
@@ -24,12 +48,16 @@ const cacheFile = (url) => {
     return null;
   }
 };
+// Copie lue : `u` est l'adresse enregistrée avec elle — deux adresses peuvent avoir la même empreinte, la réponse de
+// l'une ne doit jamais servir pour l'autre (copies d'avant cette vérification : sans `u`, acceptées).
+const copyOf = (url, text) => {
+  const { at, data, u } = JSON.parse(text);
+  return u && u !== url ? null : { at, data };
+};
 async function readCopy(url) {
   try {
     const f = cacheFile(url);
-    if (!f?.exists) return null;
-    const { at, data } = JSON.parse(await f.text());
-    return { at, data };
+    return f?.exists ? copyOf(url, await f.text()) : null;
   } catch {
     return null;
   }
@@ -38,16 +66,15 @@ async function readCopy(url) {
 function readCopySync(url) {
   try {
     const f = cacheFile(url);
-    if (!f?.exists) return null;
-    const { at, data } = JSON.parse(f.textSync());
-    return { at, data };
+    return f?.exists ? copyOf(url, f.textSync()) : null;
   } catch {
     return null;
   }
 }
+// (écriture en arrière-plan ; impossible — espace disque… —, elle est sans conséquence)
 function saveCopy(url, data) {
   try {
-    cacheFile(url)?.write(JSON.stringify({ at: Date.now(), data }));
+    cacheFile(url)?.write(JSON.stringify({ at: Date.now(), u: url, data }))?.catch(() => {});
   } catch {
     // copie impossible : sans conséquence
   }
@@ -64,20 +91,28 @@ export async function fetchWithTimeout(url, options = {}, timeout = TIMEOUT) {
   }
 }
 
-// Scryfall : 2 recherches par seconde au plus, sinon l'accès est coupé 30 s (https://scryfall.com/docs/api/rate-limits).
-// Chaque recherche attend son tour, quel que soit l'écran qui la demande.
-const PACED = /^https:\/\/api\.scryfall\.com\/cards\/(search|named|random|collection)/;
-let nextSlot = 0;
+// Cadence demandée par les sites interrogés en direct (au-delà, l'accès est coupé) : chaque demande attend son tour, quel
+// que soit l'écran qui la fait.
+// - Scryfall (https://scryfall.com/docs/api/rate-limits) : 2 recherches par seconde, 10 autres demandes par seconde.
+// - YGOPRODeck (https://ygoprodeck.com/api-guide/) : 20 demandes par seconde (au-delà : bloqué une heure).
+const PACES = [
+  [/^https:\/\/api\.scryfall\.com\/cards\/(search|named|random|collection)/, 520],
+  [/^https:\/\/api\.scryfall\.com\//, 120],
+  [/^https:\/\/db\.ygoprodeck\.com\//, 100],
+];
+const nextSlot = PACES.map(() => 0);
 async function myTurn(url) {
-  if (!PACED.test(url)) return;
-  const at = Math.max(Date.now(), nextSlot);
-  nextSlot = at + 520;
+  const n = PACES.findIndex(([re]) => re.test(url));
+  if (n < 0) return;
+  const at = Math.max(Date.now(), nextSlot[n]);
+  nextSlot[n] = at + PACES[n][1];
   if (at > Date.now()) await sleep(at - Date.now());
 }
 
-async function download(url, allowMissing) {
+async function download(url, allowMissing, body) {
+  const options = body ? { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: HEADERS };
   await myTurn(url);
-  let res = await fetchWithTimeout(url, { headers: HEADERS });
+  let res = await fetchWithTimeout(url, options);
   // « Trop de requêtes » (429) ou panne passagère du serveur : deux nouveaux essais, après une courte attente.
   for (const wait of [800, 2000]) {
     if (res.status !== 429 && res.status < 500) break;
@@ -85,33 +120,39 @@ async function download(url, allowMissing) {
     const asked = res.status === 429 ? Math.min(30, Number(res.headers?.get?.('retry-after')) || 0) * 1000 : 0;
     await sleep(Math.max(wait, asked));
     await myTurn(url);
-    res = await fetchWithTimeout(url, { headers: HEADERS });
+    res = await fetchWithTimeout(url, options);
   }
   if (allowMissing && (res.status === 404 || res.status === 400)) return null;
-  if (!res.ok) throw new Error(`HTTP ${res.status} (${url.split('/')[2]})`);
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} (${url.split('/')[2]})`), { status: res.status });
   return res.json();
 }
 
-const refreshing = new Set();
-// `fresh: true` : toujours le réseau (copie seulement en secours), pour les rares cas où l'à-jour prime.
-export async function getJSON(url, { allowMissing = false, fresh = false } = {}) {
-  const copy = fresh ? null : await readCopy(url);
-  if (copy) {
-    if (Date.now() - copy.at > FRESH_FOR && !refreshing.has(url)) {
-      refreshing.add(url);
-      download(url, allowMissing).then((data) => saveCopy(url, data)).catch(() => {}).finally(() => refreshing.delete(url));
-    }
-    return copy.data;
+// Réponse absente du site (404…) : ce n'est pas une panne.
+const isTrouble = (e) => !(e?.status >= 400 && e.status < 500 && e.status !== 429);
+
+const inflight = new Map(); // adresse → demande en cours (partagée par ceux qui la font en même temps)
+// `maxAge` : durée pendant laquelle la copie est réutilisée telle quelle (données qui ne changent presque jamais :
+// plus longue). `body` : demande POST (JSON), jamais gardée en copie.
+export async function getJSON(url, { allowMissing = false, maxAge = FRESH_FOR, body = null } = {}) {
+  if (body) return download(url, allowMissing, body);
+  const copy = await readCopy(url);
+  if (copy && Date.now() - copy.at <= maxAge) return copy.data;
+  if (!inflight.has(url)) {
+    inflight.set(url, download(url, allowMissing).then((data) => {
+      saveCopy(url, data);
+      return data;
+    }).catch((e) => {
+      if (isTrouble(e)) troubles.requests++;
+      throw e;
+    }).finally(() => inflight.delete(url)));
   }
-  try {
-    const data = await download(url, allowMissing);
-    saveCopy(url, data);
-    return data;
-  } catch (e) {
-    const old = fresh ? await readCopy(url) : null;
-    if (old) return old.data;
-    throw e;
-  }
+  const answer = inflight.get(url);
+  if (!copy) return answer;
+  let late = true;
+  return Promise.race([
+    answer.then((data) => { late = false; return data; }, () => { late = false; return copy.data; }),
+    sleep(STALE_WAIT).then(() => { if (late) troubles.requests++; return copy.data; }),
+  ]);
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,10 +162,11 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // (src/lib/useAsync.js), par exemple en passant à une langue déjà préchargée.
 export function memo(fn) {
   const cache = new Map();
+  onRenew(() => cache.clear());
   return (...args) => {
     const key = JSON.stringify(args);
     if (!cache.has(key)) {
-      const p = fn(...args).catch((e) => { cache.delete(key); throw e; });
+      const p = fn(...args).catch((e) => { if (cache.get(key) === p) cache.delete(key); throw e; });
       p.then((value) => { p.settled = true; p.value = value; }, () => {});
       cache.set(key, p);
     }
@@ -141,6 +183,7 @@ const SNAPSHOT_DELAY = 1500; // laisse l'écran s'afficher avant de lancer le ca
 const SNAPSHOT_MAX = 4e6; // caractères : au-delà, pas de copie
 export function snapshot(name, fn) {
   const cache = new Map();
+  onRenew(() => cache.clear());
   const wrapped = (...args) => {
     const key = JSON.stringify(args);
     if (cache.has(key)) return cache.get(key);
@@ -157,7 +200,7 @@ export function snapshot(name, fn) {
     });
     const copy = readCopySync(id);
     if (!copy) {
-      const p = compute().then(({ value }) => settle(p, value)).catch((e) => { cache.delete(key); throw e; });
+      const p = compute().then(({ value }) => settle(p, value)).catch((e) => { if (cache.get(key) === p) cache.delete(key); throw e; });
       cache.set(key, p);
       return p;
     }
@@ -170,7 +213,7 @@ export function snapshot(name, fn) {
       .then(({ value, text }) => {
         const next = Promise.resolve(value);
         settle(next, value);
-        cache.set(key, next);
+        if (cache.get(key) === p) cache.set(key, next);
         return text === JSON.stringify(copy.data) ? undefined : value;
       })
       .catch(() => undefined);
@@ -181,8 +224,9 @@ export function snapshot(name, fn) {
   return wrapped;
 }
 
-// Donnée quelconque (requête POST…) gardée sur le téléphone comme celles de getJSON : copie servie tout de suite,
-// rafraîchie en arrière-plan au-delà de 12 h ; sans copie, `load()` est attendu.
+// Donnée quelconque (requête POST…) gardée sur le téléphone : copie servie tout de suite, rafraîchie en arrière-plan
+// au-delà de 12 h (pour la fois suivante) ; sans copie, `load()` est attendu.
+const refreshing = new Set();
 export async function cachedJSON(name, load) {
   const id = `cached:${name}`;
   const copy = await readCopy(id);
@@ -206,3 +250,29 @@ export const num = (v) => {
 // Retire les lignes vides d'une liste [cléDeTraduction, valeur].
 export const clean = (rows) =>
   rows.filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length));
+
+// Ménage des copies : celles qui n'ont pas servi à une mise à jour depuis longtemps sont supprimées (un dossier de copies
+// sans limite finirait par remplir le téléphone). Fait par petits groupes, longtemps après l'ouverture de l'appli.
+export async function cleanFolder(folder, maxAge, now = Date.now()) {
+  let removed = 0;
+  try {
+    if (!folder.exists) return 0;
+    const files = folder.list();
+    for (let i = 0; i < files.length; i++) {
+      if (i % 50 === 49) await sleep(30);
+      const f = files[i];
+      try {
+        if (f instanceof File && now - (f.lastModified ?? now) > maxAge) {
+          f.delete();
+          removed++;
+        }
+      } catch {
+        // fichier en cours d'utilisation : au prochain ménage
+      }
+    }
+  } catch {
+    // dossier illisible : sans conséquence
+  }
+  return removed;
+}
+export const cleanHttpCache = () => cleanFolder(new Directory(Paths.cache, 'http-cache'), 30 * 86400000);

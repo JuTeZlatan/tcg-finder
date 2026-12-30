@@ -8,11 +8,13 @@ import { checkWishlistInBackground } from './wishlist';
 import { checkAlertsInBackground } from './priceAlerts';
 import { loadAppLang } from './i18n';
 import { loadRates } from './prices';
+import { renewData } from '../api/http';
 
 export const PRICE_TASK = 'wishlist-prices';
 
 TaskManager.defineTask(PRICE_TASK, async () => {
   try {
+    renewData(3600e3); // appli restée ouverte en arrière-plan : prix du jour, pas ceux gardés en mémoire
     await loadAppLang();
     await loadRates();
     await checkAlertsInBackground();

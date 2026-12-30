@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { errorText } from '../lib/errors';
 import { t } from '../lib/i18n';
 import { colors } from '../lib/theme';
 
@@ -14,7 +15,7 @@ export function Loading({ text }) {
 export function ErrorView({ error, onRetry }) {
   return (
     <View style={styles.error}>
-      <Text style={styles.errorText}>{t('Impossible de charger les données : {error}', { error: error?.message || String(error) })}</Text>
+      <Text style={styles.errorText}>{t('Impossible de charger les données : {error}', { error: errorText(error) })}</Text>
       {onRetry && (
         <Pressable onPress={onRetry}>
           <Text style={styles.retry}>{t('Réessayer')}</Text>

@@ -23,7 +23,7 @@ export default function WishlistScreen() {
   const refresh = async () => {
     setRefreshing(true);
     const next = await checkWishlistPrices(wishlist, { force: true }).catch(() => null);
-    if (next) update({ wishlist: mergeWishResults(wishlist, next) }, { fromSync: true });
+    if (next) update((prev) => ({ wishlist: mergeWishResults(prev.wishlist, next) }), { fromSync: true });
     setRefreshing(false);
   };
 

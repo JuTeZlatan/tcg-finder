@@ -4,15 +4,26 @@ import { pricesForFinish } from './finishes';
 import { locale } from './i18n';
 import { canUse } from './premium';
 
-// Taux de change du jour (BCE via Frankfurter). En cas d'échec, taux approximatif.
-export const getUsdToEur = memo(async () => {
-  try {
-    const res = await getJSON('https://api.frankfurter.dev/v1/latest?from=USD&to=EUR');
-    return res?.rates?.EUR ?? 0.9;
-  } catch {
-    return 0.9;
-  }
-});
+// Taux de change du jour (BCE via Frankfurter), redemandé avec les autres données (src/api/http.js › renewData).
+// En cas d'échec : dernier taux connu, sinon taux approximatif, et nouvel essai une minute plus tard (jamais un taux
+// approximatif gardé pour toute la durée d'ouverture de l'appli).
+const RETRY = 60000;
+const rate = (url, read, fallback) => {
+  const load = memo(async () => {
+    const value = read(await getJSON(url));
+    if (!value) throw new Error('taux de change');
+    last = value;
+    return value;
+  });
+  let last = fallback;
+  let failedAt = 0;
+  return () => {
+    if (Date.now() - failedAt < RETRY) return Promise.resolve(last);
+    const p = load();
+    return p.settled ? p : p.catch(() => { failedAt = Date.now(); return last; });
+  };
+};
+export const getUsdToEur = rate('https://api.frankfurter.dev/v1/latest?from=USD&to=EUR', (res) => res?.rates?.EUR, 0.9);
 
 export function toEur(value, currency, usdToEur) {
   if (currency === 'EUR') return value;
@@ -79,19 +90,16 @@ export const CURRENCIES = { EUR: 'Euro (€)', USD: 'Dollar ($)', GBP: 'Livre (�
 export const CURRENCY_SYMBOLS = { EUR: '€', USD: '$', GBP: '£' };
 let displayCurrency = 'EUR';
 let eurRates = { EUR: 1, USD: 1.1, GBP: 0.85 }; // 1 € = …, remplacé par le taux BCE du jour
+const getEurRates = rate('https://api.frankfurter.dev/v1/latest?from=EUR&to=USD,GBP',
+  (res) => (res?.rates?.USD && res?.rates?.GBP ? { EUR: 1, ...res.rates } : null), eurRates);
 export const setDisplayCurrency = (currency) => {
   displayCurrency = CURRENCIES[currency] ? currency : 'EUR';
 };
 export const getDisplayCurrency = () => displayCurrency;
-export const loadRates = memo(async () => {
-  try {
-    const res = await getJSON('https://api.frankfurter.dev/v1/latest?from=EUR&to=USD,GBP');
-    if (res?.rates?.USD && res?.rates?.GBP) eurRates = { EUR: 1, ...res.rates };
-  } catch {
-    // taux approximatifs gardés
-  }
+export async function loadRates() {
+  eurRates = await getEurRates();
   return eurRates;
-});
+}
 
 // Convertit d'une devise à une autre (via l'euro) ; null pour ce qui n'est pas une monnaie (tickets MTGO).
 export function convert(value, from, to = displayCurrency) {
@@ -105,12 +113,15 @@ export const fromStoredEur = (value) => (value == null ? null : Math.round(conve
 
 const formatters = {};
 // `currency` : devise du prix fourni ; il est affiché converti dans la devise choisie.
-export function formatPrice(value, currency) {
+// `whole` : sans centimes (repères d'un graphique, où « 10 000,00 € » ne tient pas).
+export function formatPrice(value, currency, { whole = false } = {}) {
   if (currency === 'TIX') return `${value.toFixed(2)} tix`;
   const converted = convert(value, currency);
   const shown = converted == null ? currency : displayCurrency;
-  const id = `${locale()}|${shown}`;
-  formatters[id] ??= new Intl.NumberFormat(locale(), { style: 'currency', currency: shown, currencyDisplay: 'narrowSymbol' });
+  const id = `${locale()}|${shown}|${whole}`;
+  formatters[id] ??= new Intl.NumberFormat(locale(), {
+    style: 'currency', currency: shown, currencyDisplay: 'narrowSymbol', ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
+  });
   // Certains moteurs ignorent narrowSymbol en français (« £GB », « $US ») : symbole court forcé.
   return formatters[id].format(converted ?? value).replace(/£GB|GB£/, '£').replace(/\$US|US\$/, '$');
 }

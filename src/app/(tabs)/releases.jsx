@@ -4,7 +4,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { router, useScrollToTop } from 'expo-router';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../../components/RemoteImage';
 import { Ionicons } from '@expo/vector-icons';
 import { TCGS, getTcg } from '../../api';
 import { GAME_ICONS } from '../../lib/gameIcons';
