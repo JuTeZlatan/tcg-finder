@@ -15,6 +15,7 @@ export function usedPhotos(items, settings) {
     ...Object.values(settings.wishlist || {}).map((w) => w.image),
     ...Object.values(settings.alerts || {}).map((a) => a.image),
     settings.avatar?.uri,
+    settings.cover?.uri,
   ];
   return new Set(uris.filter((u) => typeof u === 'string' && u).map((u) => (isLocalFile(u) || !u.includes('/') ? fileName(u) : null)).filter(Boolean));
 }

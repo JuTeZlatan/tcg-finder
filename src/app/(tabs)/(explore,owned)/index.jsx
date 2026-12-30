@@ -48,7 +48,7 @@ function layout(area, width, news) {
   const two = plan(2, news);
   if (two.tile >= 60 && width < 700) return two;
   const three = plan(3, news);
-  return three.tile >= 54 ? three : plan(3, 0);
+  return three.tile >= 50 ? three : plan(3, 0);
 }
 
 export default function Home() {

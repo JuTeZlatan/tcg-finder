@@ -729,4 +729,8 @@ export default {
   "La reconnaissance des photos est en pause pour le moment.": "Photo recognition is paused for now.",
   "Version {v}": "Version {v}",
   "Dernières extensions": "Latest sets",
+  "Photo de fond": "Background photo",
+  "Changer la photo de fond": "Change background photo",
+  "Retirer la photo": "Remove photo",
+  "Sans photo, le fond prend les couleurs de ta carte la plus chère.": "Without a photo, the background takes the colours of your most expensive card.",
 };

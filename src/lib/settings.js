@@ -1,4 +1,4 @@
-// Profil et réglages simples, mémorisés sur le téléphone : pseudo, avatar, vue des extensions par défaut, site(s) de prix.
+// Profil et réglages simples, mémorisés sur le téléphone : pseudo, avatar, photo de fond, vue des extensions par défaut, site(s) de prix.
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadRates, setDisplayCurrency, setPreferredSource } from './prices';
@@ -11,6 +11,8 @@ const DEFAULTS = {
   guest: false,
   // avatar : { type: 'photo', uri } ou { type: 'game', id } (icône d'un jeu), null = initiale du pseudo
   avatar: null,
+  // Photo de fond du profil : { type: 'photo', uri }, null = couleurs de la plus belle carte
+  cover: null,
   // Thème : 'auto' (comme le téléphone), 'light' ou 'dark' (voir src/lib/theme.js)
   theme: 'auto',
   // Vue d'une extension à l'ouverture : 'simple' (une carte par numéro) ou 'master' (chaque version)

@@ -729,4 +729,8 @@ export default {
   "La reconnaissance des photos est en pause pour le moment.": "照片识别目前暂停。",
   "Version {v}": "版本 {v}",
   "Dernières extensions": "最新系列",
+  "Photo de fond": "背景照片",
+  "Changer la photo de fond": "更换背景照片",
+  "Retirer la photo": "移除照片",
+  "Sans photo, le fond prend les couleurs de ta carte la plus chère.": "没有照片时，背景会采用你最贵的卡牌的颜色。",
 };

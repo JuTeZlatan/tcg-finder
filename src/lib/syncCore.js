@@ -17,7 +17,9 @@ const OVERLAP = 5000; // cartes envoyées au même instant par deux téléphones
 const BATCH = 400; // écritures groupées (500 au plus par envoi chez Firestore)
 const PRICE_FIELDS = ['price', 'priceAt', 'divergent'];
 const BACK_WIDTH = 400; // dos d'une carte Hobby : plus petit que le recto (place partagée entre tous les comptes)
-export const SYNCED_SETTINGS = ['pseudo', 'avatar', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
+// Photos du profil : photo de profil et photo de fond (réglage → largeur envoyée, sinon la largeur habituelle).
+export const PROFILE_PHOTOS = { avatar: undefined, cover: 800 };
+export const SYNCED_SETTINGS = ['pseudo', 'avatar', 'cover', 'setView', 'priceSource', 'currency', 'scanSound', 'scanVibrate', 'followed', 'wishlist', 'alerts', 'collectionWatch', 'updatedAt'];
 
 export const docId = (key) => encodeURIComponent(key);
 export const isLocalFile = (uri) => typeof uri === 'string' && uri.startsWith('file:');
@@ -73,11 +75,11 @@ const photosOf = (item) => [
   isLocalFile(item.custom?.back) && [fileName(item.custom.back), item.custom.back, BACK_WIDTH],
 ].filter(Boolean);
 
-// Réglages envoyés : la photo de profil est rangée avec les autres photos.
+// Réglages envoyés : les photos du profil sont rangées avec les autres photos.
 export function profilePayload(settings) {
   const out = {};
   for (const k of SYNCED_SETTINGS) out[k] = settings[k] ?? null;
-  if (out.avatar?.type === 'photo') out.avatar = { type: 'photo', photo: out.avatar.photo ?? fileName(out.avatar.uri) };
+  for (const k of Object.keys(PROFILE_PHOTOS)) if (out[k]?.type === 'photo') out[k] = { type: 'photo', photo: out[k].photo ?? fileName(out[k].uri) };
   return JSON.parse(JSON.stringify(out));
 }
 // Champs recalculés par chaque téléphone : ce ne sont pas des changements faits par l'utilisateur.
@@ -176,9 +178,10 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
       writes.push([{ item: id, data: { key, deleted: true, updatedAt: at } }, id, `deleted:${at}`]);
     }
     const profile = profilePayload(settings);
-    if (profile.avatar?.type === 'photo') {
-      used.add(profile.avatar.photo);
-      if (!(profile.avatar.photo in rec.photos)) photos.push([profile.avatar.photo, settings.avatar.uri, undefined, 'avatar']);
+    for (const [k, width] of Object.entries(PROFILE_PHOTOS)) {
+      if (profile[k]?.type !== 'photo') continue;
+      used.add(profile[k].photo);
+      if (!(profile[k].photo in rec.photos)) photos.push([profile[k].photo, settings[k].uri, width, k]);
     }
 
     let changed = photos.length > 0;
@@ -191,7 +194,7 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
         rec.photos[name] = id;
       });
       // Photos remplacées, ou de cartes retirées : supprimées en ligne.
-      const gone = Object.entries(rec.photos).filter(([name, id]) => !used.has(name) && (id === 'avatar' || !s.items[decodeURIComponent(id)] || photosOf(s.items[decodeURIComponent(id)]).length));
+      const gone = Object.entries(rec.photos).filter(([name, id]) => !used.has(name) && (id in PROFILE_PHOTOS || !s.items[decodeURIComponent(id)] || photosOf(s.items[decodeURIComponent(id)]).length));
 
       const hash = profileHash(profile, s.history);
       // (fiche sans marque : compte tout neuf, vidé, ou écrit par une ancienne version de l'appli)
@@ -262,7 +265,7 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
       // téléphone sont renvoyées.
       const known = {};
       for (const { id, data } of remote) for (const name of [data.photo, data.photoBack]) if (name && !data.deleted) known[name] = id;
-      if (profile?.avatar?.type === 'photo') known[profile.avatar.photo] = 'avatar';
+      for (const k of Object.keys(PROFILE_PHOTOS)) if (profile?.[k]?.type === 'photo') known[profile[k].photo] = k;
       const count = Object.keys(known).length;
       rec.photos = count && (await cloud.photoCount(uid)) >= count ? known : {};
       rec.items = {};
@@ -337,7 +340,7 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
     const theirs = profilePayload(profile);
     let next;
     if (transfer) {
-      // Transfert : listes réunies, pseudo et avatar du compte gardés s'il en a.
+      // Transfert : listes réunies, pseudo et photos de profil du compte gardés s'il en a.
       next = {
         ...mine,
         wishlist: { ...theirs.wishlist, ...mine.wishlist },
@@ -345,16 +348,18 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
         followed: [...new Set([...(theirs.followed || []), ...(mine.followed || [])])],
         pseudo: theirs.pseudo || mine.pseudo || '',
         avatar: theirs.avatar || mine.avatar,
+        cover: theirs.cover || mine.cover,
         updatedAt: now(),
       };
     } else next = mergeProfile(rec.base, mine, theirs);
     const patch = {};
     for (const k of SYNCED_SETTINGS) if (next[k] != null && !same(next[k], mine[k])) patch[k] = next[k];
-    if (next.avatar == null && mine.avatar != null) patch.avatar = null;
-    if (patch.avatar?.type === 'photo') {
-      const uri = await restorePhoto(uid, patch.avatar.photo, 'profile');
-      if (uri) patch.avatar = { type: 'photo', uri };
-      else delete patch.avatar;
+    for (const k of Object.keys(PROFILE_PHOTOS)) {
+      if (next[k] == null && mine[k] != null) patch[k] = null;
+      if (patch[k]?.type !== 'photo') continue;
+      const uri = await restorePhoto(uid, patch[k].photo, 'profile');
+      if (uri) patch[k] = { type: 'photo', uri };
+      else delete patch[k];
     }
     if (Object.keys(patch).length) app.updateSettings({ updatedAt: next.updatedAt, ...patch });
     // Historique de valeur : complété avec les jours connus du compte.

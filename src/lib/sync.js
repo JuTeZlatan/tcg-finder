@@ -3,7 +3,7 @@
 //   (pour chaque carte, la modification la plus récente l'emporte ; une carte retirée reste retirée) ;
 // - ensuite, chaque changement est envoyé quelques secondes après.
 // Données : users/{uid} (profil, réglages, historique de valeur, marque de chaque téléphone), users/{uid}/items/{carte},
-// users/{uid}/photos/{id} (photos des cartes Hobby et de l'avatar, réduites, en base64 : sans Firebase Storage).
+// users/{uid}/photos/{id} (photos des cartes Hobby et du profil, réduites, en base64 : sans Firebase Storage).
 // Les prix des cartes du catalogue ne sont pas envoyés : chaque téléphone les recalcule.
 // Ce qui est lu et écrit, et comment les changements sont réunis : src/lib/syncCore.js.
 // Données du téléphone qui n'appartiennent pas au compte qui se connecte (appli utilisée sans compte, ou données d'un
@@ -29,11 +29,13 @@ const PUSH_DELAY = 3000;
 const RETRY_DELAY = 30000; // nouvel essai après un échec (réseau…)
 const CHECK_EVERY = 60000; // retour dans l'appli : au plus une vérification par minute (une lecture)
 
-// Photo réduite (500 px de large, JPEG) : tient largement dans un document Firestore (1 Mo maximum).
+// Photo réduite (500 px de large, JPEG) : tient largement dans un document Firestore (1 Mo maximum). Une photo quand même
+// trop lourde pour les règles de la base (firestore.rules) est réduite davantage : refusée, elle bloquerait toute la sauvegarde.
+const PHOTO_MAX = 700000;
 async function photoBase64(uri, width = 500) {
   const ref = await ImageManipulator.manipulate(uri).resize({ width }).renderAsync();
   const res = await ref.saveAsync({ compress: 0.6, format: SaveFormat.JPEG, base64: true });
-  return res.base64;
+  return res.base64.length > PHOTO_MAX && width > 200 ? photoBase64(uri, Math.round(width * 0.6)) : res.base64;
 }
 
 // Photo téléchargée du compte, rangée avec les autres photos de l'appli (même nom de fichier que sur l'autre téléphone).
@@ -123,7 +125,7 @@ const GUEST = 'guest';
 function localData(state, settings) {
   const cards = Object.keys(state.items || {}).length;
   const other = Object.keys(settings.wishlist || {}).length + Object.keys(settings.alerts || {}).length + (settings.followed || []).length;
-  return { cards, any: cards > 0 || other > 0 || !!settings.pseudo || !!settings.avatar };
+  return { cards, any: cards > 0 || other > 0 || !!settings.pseudo || !!settings.avatar || !!settings.cover };
 }
 
 // Question posée à la connexion : 'transfer' ou 'erase' (effacement confirmé une seconde fois : irréversible).
@@ -238,14 +240,14 @@ export function SyncProvider({ children }) {
   }, []);
 
   // Données de ce téléphone effacées : collection, historique, liste de souhaits, alertes, sorties suivies, pseudo,
-  // avatar et photos (les préférences de l'appli restent : devise, son, langue…).
+  // photos (les préférences de l'appli restent : devise, son, langue…).
   const eraseLocal = useCallback(async () => {
     for (const item of Object.values(getState().items)) {
       for (const uri of [item.image, item.custom?.back]) if (isLocalFile(uri)) try { new File(uri).delete(); } catch { /* déjà absente */ }
     }
-    if (settingsRef.current.avatar?.type === 'photo') try { new File(settingsRef.current.avatar.uri).delete(); } catch { /* déjà absente */ }
+    for (const p of [settingsRef.current.avatar, settingsRef.current.cover]) if (p?.type === 'photo') try { new File(p.uri).delete(); } catch { /* déjà absente */ }
     applySync(() => ({ items: {}, history: [], pricesUpdatedAt: null, deleted: {} }));
-    const cleared = { pseudo: '', avatar: null, followed: [], wishlist: {}, alerts: {}, collectionWatch: { enabled: false, percent: 20, minPrice: 5 }, updatedAt: 0 };
+    const cleared = { pseudo: '', avatar: null, cover: null, followed: [], wishlist: {}, alerts: {}, collectionWatch: { enabled: false, percent: 20, minPrice: 5 }, updatedAt: 0 };
     updateSettings(cleared, { fromSync: true });
     settingsRef.current = { ...settingsRef.current, ...cleared };
     await new Promise((r) => setTimeout(r, 300)); // laisse React appliquer l'effacement

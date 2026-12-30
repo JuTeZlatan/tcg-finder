@@ -729,4 +729,8 @@ export default {
   "La reconnaissance des photos est en pause pour le moment.": "El reconocimiento de fotos está en pausa por ahora.",
   "Version {v}": "Versión {v}",
   "Dernières extensions": "Últimas expansiones",
+  "Photo de fond": "Foto de fondo",
+  "Changer la photo de fond": "Cambiar la foto de fondo",
+  "Retirer la photo": "Quitar la foto",
+  "Sans photo, le fond prend les couleurs de ta carte la plus chère.": "Sin foto, el fondo toma los colores de tu carta más cara.",
 };
