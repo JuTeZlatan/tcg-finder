@@ -27,7 +27,7 @@ export const hobbyHistories = (items) => items
   .map((i) => ({ item: i, values: i.quote.past.map(([date, value]) => ({ date, value, sites: 'pc' })) }));
 
 // Variations sur `days` jours : ensemble (quantités comprises) et cartes qui ont le plus bougé.
-export function changes(rows, days, shown = 3) {
+export function changes(rows, days, shown = 10) {
   let from = 0;
   let diff = 0;
   const moved = [];

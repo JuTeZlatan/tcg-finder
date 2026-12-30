@@ -1,8 +1,8 @@
 // « Ma collection » : variations des prix des cartes possédées sur le jour, la semaine ou le mois (au choix) —
-// variation de l'ensemble (prix seulement : une carte ajoutée ou retirée ne compte pas) et plus fortes hausses et
-// baisses (d'après l'historique des prix collecté chaque jour, src/lib/movers.js).
+// variation de l'ensemble (prix seulement : une carte ajoutée ou retirée ne compte pas) et dix plus fortes hausses et
+// baisses, trois à l'écran, les suivantes en faisant défiler (historique des prix collecté chaque jour, src/lib/movers.js).
 import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Text } from './Text';
 import CardImage from './CardImage';
 import { Segmented, Trend } from './ui';
@@ -14,6 +14,8 @@ import { openItem } from '../lib/openItem';
 import { locale, t } from '../lib/i18n';
 import { radius, themedStyles, useColors } from '../lib/theme';
 
+const PAD = 16; // marge de la page
+const GAP = 8;
 const PERIODS = [[1, 'Jour'], [7, 'Semaine'], [30, 'Mois']];
 
 const signed = (v, text) => `${v >= 0 ? '+' : '−'}${text}`;
@@ -34,27 +36,32 @@ export function useMoves(items) {
 export default function Movers({ rows }) {
   const styles = useStyles();
   const colors = useColors();
+  const { width } = useWindowDimensions();
   const [days, setDays] = useState(7);
   if (!rows.length) return null;
   const { total, up, down } = changes(rows, days);
+  const tileWidth = Math.floor((width - PAD * 2 - GAP * 2) / 3);
   const tiles = (list) => (
-    <View style={styles.tiles}>
-      {[0, 1, 2].map((k) => {
-        const r = list[k];
-        if (!r) return <View key={k} style={{ flex: 1 }} />;
-        return (
-          <Pressable key={r.item.key} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.7 }]} onPress={() => openItem(r.item)}>
-            <View style={styles.tileTop}>
-              <View style={styles.thumb}>{r.item.image ? <CardImage source={r.item.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}</View>
-              <Trend value={r.diff} text={pctText(r.pct)} style={styles.trend} />
-            </View>
-            <Text style={styles.name} numberOfLines={1}>{r.item.name}</Text>
-            <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{formatPrice(r.to, 'EUR')}</Text>
-            <Text style={styles.muted} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t('avant : {price}', { price: formatPrice(r.from, 'EUR') })}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <ScrollView
+      key={days} // autre période : retour à la première carte
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={tileWidth + GAP}
+      style={{ marginHorizontal: -PAD }}
+      contentContainerStyle={{ gap: GAP, paddingHorizontal: PAD }}
+    >
+      {list.map((r) => (
+        <Pressable key={r.item.key} style={({ pressed }) => [styles.tile, { width: tileWidth }, pressed && { opacity: 0.7 }]} onPress={() => openItem(r.item)}>
+          <View style={styles.tileTop}>
+            <View style={styles.thumb}>{r.item.image ? <CardImage source={r.item.image} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : null}</View>
+            <Trend value={r.diff} text={pctText(r.pct)} style={styles.trend} />
+          </View>
+          <Text style={styles.name} numberOfLines={1}>{r.item.name}</Text>
+          <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{formatPrice(r.to, 'EUR')}</Text>
+          <Text style={styles.muted} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t('avant : {price}', { price: formatPrice(r.from, 'EUR') })}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
   );
   return (
     <View style={{ gap: 12 }}>
@@ -81,8 +88,7 @@ const useStyles = themedStyles((colors) => ({
   title: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.4 },
   total: { fontSize: 22, fontWeight: '700', letterSpacing: -0.5 },
   sub: { color: colors.text, fontSize: 14.5, fontWeight: '600', marginTop: 2 },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, minWidth: 0, backgroundColor: colors.surface, borderRadius: radius, padding: 10, gap: 2 },
+  tile: { backgroundColor: colors.surface, borderRadius: radius, padding: 10, gap: 2 },
   tileTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 4, marginBottom: 6 },
   thumb: { width: 42, height: 59, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
   trend: { fontSize: 11, paddingHorizontal: 6 },
