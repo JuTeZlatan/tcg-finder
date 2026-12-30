@@ -84,7 +84,7 @@ export default function GlobalSearchScreen() {
         </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {q && (found.length || failed.length < TCGS.length) ? (
+        {q && (pending || found.length || !failed.length) ? (
           <Text style={styles.muted}>
             {pending ? t('Recherche en cours…') : found.length ? plural(total, '{n} carte trouvée', '{n} cartes trouvées') : t('Aucune carte trouvée.')}
           </Text>

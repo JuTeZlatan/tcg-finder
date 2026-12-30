@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { FlatList, Pressable, SectionList, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import QuickImage from '../../../../components/QuickImage';
@@ -17,7 +17,14 @@ const GAP = 10;
 
 // Écran d'un jeu : recherche, puis deux onglets — « Extensions » et les personnages du jeu (« Pokémon »,
 // « Personnages », « Champions », « Archétypes », « Planeswalkers » selon le jeu).
-export default function TcgScreen() {
+// Lien vers un jeu inconnu : accueil. Cartes Topps (« custom », sans catalogue) : leur liste dans la collection.
+export default function TcgRoute() {
+  const { tcg } = useLocalSearchParams();
+  if (tcg === 'custom') return <Redirect href={{ pathname: '/collection/cards', params: { tcg } }} />;
+  return getTcg(tcg) ? <TcgScreen /> : <Redirect href="/" />;
+}
+
+function TcgScreen() {
   const { tcg: tcgId } = useLocalSearchParams();
   const tcg = getTcg(tcgId);
   const { cardLang, baseLang } = useGameLang(tcgId);
