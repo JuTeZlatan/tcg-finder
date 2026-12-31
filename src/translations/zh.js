@@ -733,4 +733,6 @@ export default {
   "Changer la photo de fond": "更换背景照片",
   "Retirer la photo": "移除照片",
   "Sans photo, le fond prend les couleurs de ta carte la plus chère.": "没有照片时，背景会采用你最贵的卡牌的颜色。",
+  "Cette page a rencontré un problème": "此页面出现问题",
+  "Tes cartes sont toujours là. Réessaie, ou reviens à l’accueil.": "你的卡牌都还在。请重试，或返回首页。",
 };

@@ -4,6 +4,7 @@ import { router, Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FONT, useColors } from '../../lib/theme';
 import { navHeader } from '../../components/AppHeader';
+import ScreenError from '../../components/ScreenError';
 import { TAB_PILL, TabIcon } from '../../components/TabIcons';
 import { useSettings } from '../../lib/settings';
 import { useAsync } from '../../lib/useAsync';
@@ -12,8 +13,9 @@ import { getAppLang, t, takeReopenMenu } from '../../lib/i18n';
 import { scheduleReleaseReminders } from '../../lib/notifications';
 import { getTcg } from '../../api';
 
-// L'appli s'ouvre sur l'Accueil (premier onglet de la barre).
-export const unstable_settings = { initialRouteName: '(explore)' };
+// L'appli s'ouvre sur l'Accueil (premier onglet de la barre). Un écran qui plante est remplacé par un message (aussi dans
+// les piles d'écrans des onglets), au lieu de fermer toute l'appli.
+export const unstable_settings = { initialRouteName: '(explore)', screenErrorBoundary: ScreenError };
 
 const tabIcon = (name) => function Icon({ color, focused }) {
   return <TabIcon name={name} color={color} focused={focused} />;

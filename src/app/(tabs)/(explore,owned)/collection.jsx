@@ -252,7 +252,7 @@ const useStyles = themedStyles((colors) => ({
   trends: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 10, rowGap: 6, marginVertical: 3 },
   trend: { alignSelf: 'center', color: '#8BF0BC', backgroundColor: 'rgba(14,14,20,0.42)', fontSize: 13 },
   down: { color: '#FFB3B4' },
-  gain: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  gain: { flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', justifyContent: 'center', columnGap: 7, rowGap: 2 }, // (deux lignes sur un petit écran)
   statsRow: { flexDirection: 'row', gap: 10 },
   section: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.4, flexShrink: 1 },
   games: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, marginTop: -8 },

@@ -74,7 +74,8 @@ function ambientUri(amb) {
 
 export function useAmbientUri(source) {
   const [known, setKnown] = useState(null); // { source, uri }
-  const kept = ambients.get(source) ?? (known?.source === source ? known.uri : null);
+  // (`source` absente — collection pas encore lue, ou aucune carte avec image — : pas de fond, et rien à lire)
+  const kept = ambients.get(source) ?? (known && known.source === source ? known.uri : null);
   const amb = useAmbient(useCardImage(kept ? null : source));
   useEffect(() => {
     if (!amb || ambients.has(source)) return;

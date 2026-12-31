@@ -23,9 +23,10 @@ export default function AppHeader({ title, onBack, right, children }) {
 }
 
 // En-tête d'une pile d'écrans ou des onglets (option `header` de React Navigation).
-export const navHeader = ({ options, route, back, navigation }) => (
+// (titre donné par l'écran lui-même : vide si l'écran n'a pas pu s'afficher)
+export const navHeader = ({ options, back, navigation }) => (
   <AppHeader
-    title={typeof options.headerTitle === 'string' ? options.headerTitle : options.title ?? route.name}
+    title={typeof options.headerTitle === 'string' ? options.headerTitle : options.title ?? ''}
     onBack={back ? () => navigation.goBack() : undefined}
     right={options.headerRight?.({})}
   />

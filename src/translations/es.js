@@ -733,4 +733,6 @@ export default {
   "Changer la photo de fond": "Cambiar la foto de fondo",
   "Retirer la photo": "Quitar la foto",
   "Sans photo, le fond prend les couleurs de ta carte la plus chère.": "Sin foto, el fondo toma los colores de tu carta más cara.",
+  "Cette page a rencontré un problème": "Esta página ha tenido un problema",
+  "Tes cartes sont toujours là. Réessaie, ou reviens à l’accueil.": "Tus cartas siguen ahí. Inténtalo de nuevo o vuelve al inicio.",
 };
