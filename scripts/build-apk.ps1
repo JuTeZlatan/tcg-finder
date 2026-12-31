@@ -30,7 +30,9 @@ if ($Store) {
 
 # Icônes des personnages et logos des extensions intégrés à l'appli (affichage instantané) : scripts/make-icons.mjs.
 $index = "$src\src\generated\icons.js"
-if ($Icons -or -not (Test-Path $index) -or ((Get-Date) - (Get-Item $index).LastWriteTime).TotalDays -gt 7) {
+# Planche effacée (nettoyeur de disque…) : tout est refait.
+$lost = (Test-Path $index) -and [bool]([regex]::Matches((Get-Content $index -Raw), 'assets/icons/[\w-]+\.webp') | Where-Object { -not (Test-Path "$src\$($_.Value)") })
+if ($Icons -or $lost -or -not (Test-Path $index) -or ((Get-Date) - (Get-Item $index).LastWriteTime).TotalDays -gt 7) {
   Push-Location $src
   node --import ./scripts/node-app/register.mjs scripts/make-icons.mjs
   $iconsCode = $LASTEXITCODE
