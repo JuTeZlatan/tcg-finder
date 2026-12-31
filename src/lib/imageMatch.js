@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { available, fingerprint } from '../../modules/card-vision';
 import { loadData } from '../api/dataSource';
 import { onRenew } from '../api/http';
+import { imageHeaders } from '../components/RemoteImage';
 import { readStore, writeStore } from './fileStore';
 
 export const imageMatchAvailable = available;
@@ -85,7 +86,7 @@ function downloadedFingerprint(url) {
       if (db[url]) return db[url];
       const dir = new Directory(Paths.cache, 'card-refs');
       if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-      const file = await File.downloadFileAsync(url, new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2)}.img`), { idempotent: true });
+      const file = await File.downloadFileAsync(url, new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2)}.img`), { idempotent: true, headers: imageHeaders(url) });
       try {
         const fp = compact(await fingerprint(file.uri));
         db[url] = fp;

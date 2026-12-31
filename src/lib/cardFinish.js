@@ -37,11 +37,13 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
   switch (tcgId) {
     case 'pokemon':
       // Holo : illustration ; ex / V / Radiant / ACE SPEC : toute la carte ; illustrations rares, Ultra, Secrètes,
-      // Shiny : texturées ; Hyper Rare (dorées) : or.
-      if (/hyper|gold/.test(r)) return 'gold';
-      if (/illustration|ultra|secret|shiny|full|black white|amazing|classic/.test(r)) return 'textured';
-      if (/double|holo rare v|vmax|vstar|\bex\b|gx|radiant|ace spec|break|prime|lv\.x/.test(r)) return 'lines';
-      if (/holo/.test(`${v} ${r}`)) return 'cosmos';
+      // Shiny : texturées ; Hyper Rare (dorées) : or. Raretés écrites dans la langue de la carte (listes complètes :
+      // api.tcgdex.net/v2/<langue>/rarities) ; « Magnifique rare » est la Secrète, « Atemberaubend » / « Policrome » /
+      // « Increíbles » l'Amazing Rare.
+      if (/h[yií]per|\biper|gold/.test(r)) return 'gold';
+      if (/illustra|ilustra|ultra|secret|segreto|versteckt|magnifique|shiny|chromati|cromatica|schillernd|variocolor|full ?art|vollkunst|arte complet|black white|noir blanc|bianco e nero|blanca y negra|schwarz-wei|amazing|atemberaubend|policrome|increíble|classi[cq]|colección clásica|mega attack|futuristic|pikachu|rgb/.test(r)) return 'textured';
+      if (/dou?ble|doppel|doppia|\bv(max|star)?$|\bex\b|gx|radiant|radieux|strahlend|lucente|ace spec|high-tech|ass-klasse|asso tattico|as táctico|break|prime|primus|primigenia|lv\.x|legend|légende/.test(r)) return 'lines';
+      if (/holo|olograf/.test(`${v} ${r}`)) return 'cosmos';
       return 'none';
     case 'yugioh':
       // Super / Ultra Rare : illustration en holo ; Secret / Prismatic / Platinum : illustration en paillettes ;
@@ -49,12 +51,12 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
       // Version choisie (« Super Rare (RA05-EN037) ») ; sans choix, la rareté de l'impression affichée.
       const ygo = v.trim() ? v : r;
       if (/gold/.test(ygo)) return 'gold';
-      if (/starlight|quarter century|collector/.test(ygo)) return 'starlight';
+      if (/starlight|quarter century|collector|grand master/.test(ygo)) return 'starlight';
       if (/ghost/.test(ygo)) return 'etched';
       if (/secret|prismatic|platinum/.test(ygo)) return 'secret';
       if (/ultimate/.test(ygo)) return 'etched';
       if (/starfoil/.test(ygo)) return 'galaxy';
-      if (/mosaic|shatterfoil/.test(ygo)) return 'foil';
+      if (/mosaic|shatterfoil|parallel/.test(ygo)) return 'foil';
       if (/super rare|ultra rare/.test(ygo)) return 'holo';
       return 'none';
     case 'magic':
@@ -69,7 +71,8 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
     case 'onepiece':
       // SEC / SP / Manga / Parallèles : texturées ; TR (Treasure Rare) : or ; R, SR, Leader : brillantes.
       if (r === 'tr' || /treasure|gold/.test(v)) return 'gold';
-      if (r === 'sec' || /sp card|manga|parallel|alternat/.test(`${r} ${v}`)) return 'textured';
+      // (« SP CARD », « SPカード », « SP卡 », « SP SR »… selon la langue)
+      if (r === 'sec' || /\bsp(?![a-z])/.test(r) || /sp card|manga|parallel|alternat/.test(v)) return 'textured';
       if (/^(r|sr|l)$|leader/.test(r) || foilVersion) return 'foil';
       return 'none';
     case 'lorcana':
@@ -94,7 +97,8 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
     case 'dbsmasters':
       // SCR, SPR, God Rare, Concept Rare… : texturées ; SR, Leader : brillantes ; versions foil : brillantes.
       if (/god|gdr/.test(r)) return 'gold';
-      if (/secret|scr|special|spr|concept|expansion|dragon ball rare|giant force|son gohan/.test(r)) return 'textured';
+      if (/secret|scr|special|spr|concept|expansion|dragon ball rare|giant force|son gohan|destroyer|iconic attack|duo power|infinite saiyan|noble hero|ignoble villain|destruction/.test(r)) return 'textured';
+      if (/feature rare/.test(r)) return 'foil';
       if (/super rare|^sr$|^l$|leader|^r$/.test(r) || foilVersion) return 'foil';
       return 'none';
     case 'cyberpunk':
