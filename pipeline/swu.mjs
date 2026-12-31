@@ -17,7 +17,8 @@ const LOCALES = ['fr', 'de', 'it', 'es'];
 const baseName = (s) => normName(String(s).replace(/\s*\/\/.*$/, '').replace(/\s*\([^)]*\)/g, ''));
 const cmUrl = (name) => `https://www.cardmarket.com/fr/StarWarsUnlimited/Products/Search?searchString=${encodeURIComponent(name.replace(/\s*\([^)]*\)/g, ''))}`;
 // Restes de mise en page dans certains titres (« Boss D'Otoh Gunga <Return> », marque invisible) retirés.
-const tidy = (s) => String(s).replace(/<[^>]*>/g, ' ').replace(/[\uFEFF\u200B]/g, '').replace(/\s+/g, ' ').trim();
+const tidy = (s) => String(s).replace(/<[^>]*>/g, ' ').replace(/[\uFEFF\u200B]/g, '').replace(/\s+/g, ' ').trim()
+  .replace(/(?<=\p{Ll})[À-ÖØ-Þ](?=\p{Ll})/gu, (x) => x.toLowerCase()); // (« DorfÄlteste » dans la base allemande)
 const fullName = (c) => `${tidy(c.t)}${c.s ? ` - ${tidy(c.s)}` : ''}`;
 const versionTag = (name) => name.match(/\s*\([^)]*\)\s*$/)?.[0] || '';
 // Numéro de base d'une carte TCGplayer : « 019/252 » → 19, « 19/264 // T01 » → 19, « 285 » → 285.

@@ -71,6 +71,12 @@ function fromRiftcodex(c) {
 // des noms diffèrent de l'anglais (aucune traduction maison : l'appli affiche alors les cartes anglaises).
 const OFFICIAL_FRENCH_SHARE = 0.3;
 const englishNames = new Map();
+// Étiquettes anglaises des champs de la galerie (l'appli reconnaît « Rarity », « Domain »… ; la galerie chinoise écrit
+// « 稀有度 », « 特性 »), et rareté / domaine de chaque carte anglaise : les mêmes dans toutes les langues, alors que la
+// galerie chinoise en donne de faux pour certaines cartes récentes. (Étiquettes « tags » laissées dans leur langue.)
+const englishLabels = new Map();
+const englishFields = new Map();
+const SHARED_FIELDS = ['rarity', 'domain'];
 
 const SKIP = new Set(['id', 'collectorNumber', 'name', 'set', 'publicCode', 'cardImage', 'orientation', 'text', 'effect']);
 
@@ -211,8 +217,12 @@ export async function build(outDir) {
         const details = [['set', set.name], ['number', c.publicCode]];
         for (const [k, f] of Object.entries(c)) {
           if (SKIP.has(k)) continue;
-          const v = fieldValue(f);
-          if (v && f.label) details.push([f.label, v]);
+          let v = fieldValue(f);
+          if (lang === 'en') {
+            if (f?.label && !/^[A-Z]/.test(englishLabels.get(k) || '')) englishLabels.set(k, f.label);
+            if (v && SHARED_FIELDS.includes(k)) englishFields.set(`${c.id}|${k}`, v);
+          } else v = englishFields.get(`${c.id}|${k}`) || v;
+          if (v && f.label) details.push([(k !== 'tags' && lang !== 'en' && englishLabels.get(k)) || f.label, v]);
         }
         // Type absent de la galerie (extension récente) : celui de Riftcodex (range la carte dans l'appli).
         if (!details.some(([k]) => /^(type|card type)$/i.test(k))) {
@@ -231,7 +241,7 @@ export async function build(outDir) {
           // (suffixe « (Signature) », « (Metal) »… repris s'il manque au nom chinois)
           name: lang === 'zh' ? zhName(c) : fullName(c),
           number: c.publicCode,
-          subtitle: c.rarity?.value?.label,
+          subtitle: (lang !== 'en' && englishFields.get(`${c.id}|rarity`)) || c.rarity?.value?.label,
           image: c.cardImage?.url,
           details,
           texts: [
