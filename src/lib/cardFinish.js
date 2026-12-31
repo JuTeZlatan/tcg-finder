@@ -74,10 +74,11 @@ export function finishEffect(tcgId, finish, label, rarity, treatment = '') {
       return 'none';
     case 'lorcana':
       // Enchantées et Iconiques : texturées ; « cold foil » : seules les zones claires de l'illustration brillent ;
-      // Épiques et versions foil : voile arc-en-ciel sur toute la carte.
-      if (/enchant|iconic/.test(r)) return 'textured';
+      // Épiques et versions foil : voile arc-en-ciel sur toute la carte. (Raretés dans la langue de la carte ; en allemand,
+      // « Episch » est la Super Rare et « Mythisch » l'Épique.)
+      if (/enchant|verzaubert|incantat|i[ck]oni/.test(r)) return 'textured';
       if (/cold/.test(v)) return 'coldfoil';
-      if (/epic/.test(r) || foilVersion) return 'foil';
+      if (/^epica?$|épique|mythisch/.test(r) || foilVersion) return 'foil';
       return 'none';
     case 'riftbound':
       // Rares et Épiques toujours brillantes ; Showcase (alternative, hors série, signature) : texturées.
