@@ -3,6 +3,7 @@ import { getJSON, memo } from '../api/http';
 import { pricesForFinish } from './finishes';
 import { locale } from './i18n';
 import { canUse } from './premium';
+import { ageOf } from './age';
 
 // Taux de change du jour (BCE via Frankfurter), redemandé avec les autres données (src/api/http.js › renewData).
 // En cas d'échec : dernier taux connu, sinon taux approximatif, et nouvel essai une minute plus tard (jamais un taux
@@ -18,7 +19,7 @@ const rate = (url, read, fallback) => {
   let last = fallback;
   let failedAt = 0;
   return () => {
-    if (Date.now() - failedAt < RETRY) return Promise.resolve(last);
+    if (ageOf(failedAt) < RETRY) return Promise.resolve(last);
     const p = load();
     return p.settled ? p : p.catch(() => { failedAt = Date.now(); return last; });
   };

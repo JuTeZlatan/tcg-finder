@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ageOf } from '../lib/age';
 
 const HEADERS = { Accept: 'application/json', 'User-Agent': 'TCGFinder/1.0' };
 const TIMEOUT = 15000;
@@ -18,7 +19,7 @@ export const onRenew = (fn) => { renewers.add(fn); };
 export const renewCount = () => renewals;
 export const subscribeRenew = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export function renewData(minAge = 0) {
-  if (Date.now() - renewedAt < minAge) return false;
+  if (ageOf(renewedAt) < minAge) return false;
   renewedAt = Date.now();
   renewals++;
   for (const fn of renewers) fn();
@@ -104,7 +105,9 @@ const nextSlot = PACES.map(() => 0);
 async function myTurn(url) {
   const n = PACES.findIndex(([re]) => re.test(url));
   if (n < 0) return;
-  const at = Math.max(Date.now(), nextSlot[n]);
+  const now = Date.now();
+  // (horloge reculée entre-temps : la file repart de maintenant)
+  const at = nextSlot[n] - now > 60000 ? now : Math.max(now, nextSlot[n]);
   nextSlot[n] = at + PACES[n][1];
   if (at > Date.now()) await sleep(at - Date.now());
 }
@@ -136,7 +139,7 @@ const inflight = new Map(); // adresse → demande en cours (partagée par ceux 
 export async function getJSON(url, { allowMissing = false, maxAge = FRESH_FOR, body = null } = {}) {
   if (body) return download(url, allowMissing, body);
   const copy = await readCopy(url);
-  if (copy && Date.now() - copy.at <= maxAge) return copy.data;
+  if (copy && ageOf(copy.at) <= maxAge) return copy.data;
   if (!inflight.has(url)) {
     inflight.set(url, download(url, allowMissing).then((data) => {
       saveCopy(url, data);
@@ -231,7 +234,7 @@ export async function cachedJSON(name, load) {
   const id = `cached:${name}`;
   const copy = await readCopy(id);
   if (copy) {
-    if (Date.now() - copy.at > FRESH_FOR && !refreshing.has(id)) {
+    if (ageOf(copy.at) > FRESH_FOR && !refreshing.has(id)) {
       refreshing.add(id);
       load().then((data) => saveCopy(id, data)).catch(() => {}).finally(() => refreshing.delete(id));
     }

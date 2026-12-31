@@ -7,6 +7,7 @@ import { useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettings, STORAGE_KEY } from './settings';
 import { moveOf } from './cardMoves';
+import { ageOf } from './age';
 import { fetchCardInfo } from './collection';
 import { setDisplayCurrency, setPreferredSource } from './prices';
 
@@ -34,7 +35,7 @@ export function useWishlist() {
 // Vérifie les prix ; renvoie la liste mise à jour (ou null si rien à faire). `force` : sans attendre 6 h.
 export async function checkWishlistPrices(wishlist, { force = false } = {}) {
   const entries = Object.entries(wishlist || {});
-  const due = entries.filter(([, w]) => force || !w.priceAt || Date.now() - w.priceAt > CHECK_EVERY);
+  const due = entries.filter(([, w]) => force || !w.priceAt || ageOf(w.priceAt) > CHECK_EVERY);
   if (!due.length) return null;
   const next = { ...wishlist };
   for (const [key, w] of due) {

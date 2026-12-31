@@ -7,8 +7,11 @@
 //     (sinon chaque carte serait renvoyée chaque jour dans le compte). kept : passé des grades suivis auparavant.
 // Sans React (testable dans Node) : src/lib/collection.js fournit la lecture et l'écriture des cartes.
 import { convert } from './prices';
+import { ageOf } from './age';
 
 const DAY = 24 * 3600 * 1000;
+// Date d'une cote ; dans le futur (horloge du téléphone avancée ce jour-là), elle est ignorée : sinon plus aucune cote ne serait reçue.
+const dated = (at, now) => (at && ageOf(at, now) !== Infinity ? at : 0);
 const PAST = 400; // jours gardés : courbe et variations de prix d'une carte sur plus d'un an
 const CLOSE = 0.02; // écart dû au taux de change du jour de l'enregistrement
 export const PC_GRADES = [['ungraded', 'Sans grade'], ['grade7', 'Grade 7'], ['grade8', 'Grade 8'], ['grade9', 'Grade 9'], ['grade95', 'Grade 9.5'], ['psa10', 'PSA 10'], ['bgs10', 'BGS 10'], ['cgc10', 'CGC 10'], ['sgc10', 'SGC 10']];
@@ -41,7 +44,7 @@ export function livePc(item) {
   const pc = item?.custom?.pc;
   if (!pc) return null;
   const q = quoteOf(item);
-  return { ...pc, grade: gradeOf(item), ...(q && q.at > (pc.at || 0) ? { prices: q.prices, at: q.at } : {}) };
+  return { ...pc, grade: gradeOf(item), ...(q && q.at > dated(pc.at) ? { prices: q.prices, at: q.at } : {}) };
 }
 
 // Prix ajouté à un passé (un prix par jour).
@@ -76,7 +79,7 @@ export function gradePatch(item, grade) {
 
 // Cartes dont la cote a plus d'un jour.
 export const dueItems = (items, now = Date.now()) => items
-  .filter((i) => i.tcg === 'custom' && gradeOf(i) && now - Math.max(i.custom.pc.at || 0, quoteOf(i)?.at || 0) >= DAY);
+  .filter((i) => i.tcg === 'custom' && gradeOf(i) && now - Math.max(dated(i.custom.pc.at, now), dated(quoteOf(i)?.at, now)) >= DAY);
 
 // Nouvelle cote reçue pour une carte ({ prices, at }) → champs à modifier, ou null s'il n'y a rien à changer (carte
 // retirée, autre version choisie ou prix saisi pendant la demande, cote pas plus récente que celle affichée).
@@ -85,9 +88,9 @@ export function quotePatch(item, id, quote) {
   const grade = gradeOf(item);
   if (!grade || !quote?.prices || String(pc.id) !== String(id)) return null;
   const prev = quoteOf(item);
-  if (quote.at <= Math.max(pc.at || 0, prev?.at || 0)) return null;
+  if (quote.at <= Math.max(dated(pc.at), dated(prev?.at))) return null;
   const price = toEur(quote.prices[grade]);
-  const start = item.price != null && pc.at ? [[dayOf(pc.at), item.price]] : [];
+  const start = item.price != null && dated(pc.at) ? [[dayOf(pc.at), item.price]] : [];
   return {
     // Grade absent de la cote du jour (aucune vente récente) : l'ancien prix est gardé.
     ...(price != null ? { price } : {}),

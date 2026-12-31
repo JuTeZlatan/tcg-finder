@@ -6,6 +6,7 @@
 //   extension « tcg-<groupe> ») → [extension, carte] officielle.
 import { dataLang, getTcg } from '../api';
 import { loadData } from '../api/dataSource';
+import { ageOf } from './age';
 
 const PROVISIONAL = /^tcg(\d+)$/;
 const KEEP = 3600 * 1000;
@@ -13,7 +14,7 @@ const tables = new Map(); // fichier → { at, data }
 
 async function table(path) {
   const known = tables.get(path);
-  if (known && Date.now() - known.at < KEEP) return known.data;
+  if (known && ageOf(known.at) < KEEP) return known.data;
   const data = await loadData(path, async () => null).catch(() => null);
   if (data) tables.set(path, { at: Date.now(), data }); // (hors ligne : nouvel essai la prochaine fois)
   return data || {};

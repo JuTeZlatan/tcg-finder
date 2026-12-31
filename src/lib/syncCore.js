@@ -14,6 +14,7 @@ import { syncedCustom } from './pcRefresh';
 
 const FULL_EVERY = 14 * 86400000;
 const OVERLAP = 5000; // cartes envoyées au même instant par deux téléphones : relues un peu en arrière
+const CLOCK_MARGIN = 5 * 60000; // écart ordinaire entre l'heure d'un téléphone et celle du serveur
 const BATCH = 400; // écritures groupées (500 au plus par envoi chez Firestore)
 const PRICE_FIELDS = ['price', 'priceAt', 'divergent'];
 const BACK_WIDTH = 400; // dos d'une carte Hobby : plus petit que le recto (place partagée entre tous les comptes)
@@ -81,6 +82,11 @@ export function profilePayload(settings) {
   for (const k of SYNCED_SETTINGS) out[k] = settings[k] ?? null;
   for (const k of Object.keys(PROFILE_PHOTOS)) if (out[k]?.type === 'photo') out[k] = { type: 'photo', photo: out[k].photo ?? fileName(out[k].uri) };
   return JSON.parse(JSON.stringify(out));
+}
+// Même empreinte pour la copie en ligne d'une carte (`deleted:…` : carte retirée).
+const removedMark = (at) => `deleted:${at}`;
+function remoteHash({ syncedAt, setCount, priceAt, ...data }) {
+  return data.deleted ? removedMark(data.updatedAt) : hashOf(stable(data));
 }
 // Champs recalculés par chaque téléphone : ce ne sont pas des changements faits par l'utilisateur.
 const VOLATILE = ['price', 'priceAt', 'triggered', 'notifiedPrice', 'notifiedAt', 'basePrice'];
@@ -174,8 +180,8 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
     }
     for (const [key, at] of Object.entries(s.deleted || {})) {
       const id = docId(key);
-      if (s.items[key] || rec.items[id] === `deleted:${at}`) continue;
-      writes.push([{ item: id, data: { key, deleted: true, updatedAt: at } }, id, `deleted:${at}`]);
+      if (s.items[key] || rec.items[id] === removedMark(at)) continue;
+      writes.push([{ item: id, data: { key, deleted: true, updatedAt: at } }, id, removedMark(at)]);
     }
     const profile = profilePayload(settings);
     for (const [k, width] of Object.entries(PROFILE_PHOTOS)) {
@@ -254,8 +260,10 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
     let remote = await cloud.items(uid, full ? null : Math.max(0, rec.cursor - OVERLAP));
     if (cancelled()) return null;
     const read = remote.length;
+    const agreed = rec.items; // état de chaque carte au dernier échange
     // Cartes en ligne antérieures à la dernière réinitialisation du compte (renvoyées par une ancienne copie) : supprimées.
-    if (markedAt) {
+    // (date d'effacement plus récente que le dernier envoi au serveur : horloge fausse, rien n'est supprimé d'après elle)
+    if (markedAt && markedAt <= (profile?.syncedAt || Infinity) + CLOCK_MARGIN) {
       const stale = remote.filter((r) => updatedOf(r.data) < markedAt);
       for (let i = 0; i < stale.length; i += BATCH) await cloud.commit(uid, stale.slice(i, i + BATCH).map((r) => ({ dropItem: r.id })));
       remote = remote.filter((r) => updatedOf(r.data) >= markedAt);
@@ -273,8 +281,20 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
       for (const { id, data } of remote) for (const name of [data.photo, data.photoBack]) if (name && !data.deleted) rec.photos[name] = id;
     }
 
-    // Cartes : la version la plus récente de chaque carte l'emporte.
-    const newer = (s, r) => updatedOf(r) > (s.items[r.key] ? updatedOf(s.items[r.key]) : s.deleted?.[r.key] || 0);
+    // Cartes : ce qui a changé d'un seul côté depuis le dernier échange est gardé, sans regarder les dates (l'horloge
+    // d'un téléphone peut avoir été fausse : une carte rajoutée passerait pour plus ancienne que son retrait et
+    // disparaîtrait). Changée des deux côtés, ou premier échange : la plus récente, jamais datée d'après son envoi.
+    const newer = (s, r) => {
+      const item = s.items[r.key];
+      const gone = s.deleted?.[r.key];
+      if (!item && !gone) return true;
+      if (item ? !r.deleted && updatedOf(r) === updatedOf(item) : r.deleted) return false;
+      const last = agreed[docId(r.key)];
+      const mine = last === (item ? itemHash(item) : removedMark(gone)); // inchangée ici
+      const theirs = last === remoteHash(r); // inchangée en ligne
+      if (last && mine !== theirs) return mine;
+      return Math.min(updatedOf(r), r.syncedAt || Infinity) > Math.min(item ? updatedOf(item) : gone, now());
+    };
     const incoming = remote.map((r) => ({ ...r.data })).filter((r) => r.key && newer(app.getState(), r));
     // Photos des cartes reçues : téléchargées avant d'afficher les cartes. Introuvable en ligne : son nom est gardé avec
     // la carte (la copie en ligne n'est pas modifiée pour autant).
@@ -320,7 +340,7 @@ export function createSync({ cloud, app, files, store, device, now = Date.now })
       const mine = s.items[data.key];
       if (!data.syncedAt) delete rec.items[id];
       else if (data.deleted) {
-        if (!mine) rec.items[id] = `deleted:${s.deleted?.[data.key] ?? data.updatedAt}`;
+        if (!mine) rec.items[id] = removedMark(s.deleted?.[data.key] ?? data.updatedAt);
         else delete rec.items[id];
       } else if (mine && updatedOf(mine) === updatedOf(data)) rec.items[id] = itemHash(mine);
       else delete rec.items[id];

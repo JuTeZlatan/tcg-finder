@@ -23,6 +23,7 @@ import { formatPrice, loadRates, setDisplayCurrency, setPreferredSource } from '
 import { dueItems, quotePatch } from './pcRefresh';
 import { lookupPrices } from './webLens';
 import { notifyNow } from './notifications';
+import { ageOf } from './age';
 import { getTcg } from '../api';
 import { locale, t } from './i18n';
 
@@ -134,7 +135,7 @@ async function hobbyPrices(alerts) {
 // Vérifie les alertes ; renvoie les alertes mises à jour (null si rien à faire). `force` : sans attendre 6 h.
 // Une carte suivie par plusieurs alertes n'est chargée qu'une fois.
 export async function checkAlerts(alerts, { force = false } = {}) {
-  let due = Object.values(alerts || {}).filter((a) => !a.paused && (force || !a.priceAt || Date.now() - a.priceAt > CHECK_EVERY));
+  let due = Object.values(alerts || {}).filter((a) => !a.paused && (force || !a.priceAt || ageOf(a.priceAt) > CHECK_EVERY));
   if (!due.length) return null;
   // Carte ou version dont l'identifiant a changé : l'alerte la suit.
   const moved = new Map((await cardMoves(due)).map(({ item, ...to }) => [item.id, to]));
@@ -243,7 +244,7 @@ export async function checkCollection(items, watch) {
   let after = 0;
   for (const i of items) {
     if (i.tcg === 'custom' || i.grading || i.price == null) continue;
-    if (!i.priceAt || Date.now() - i.priceAt > FRESH_PRICE) continue;
+    if (!i.priceAt || ageOf(i.priceAt) > FRESH_PRICE) continue;
     nextTotalRefs[i.key] = totalRefs[i.key] ?? i.price;
     if (totalRefs[i.key] != null) {
       before += totalRefs[i.key] * (i.qty || 1);

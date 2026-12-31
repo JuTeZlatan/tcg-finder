@@ -9,6 +9,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { cleanFolder, fetchWithTimeout, troubles } from './http';
 import { DATA_URL } from '../config';
+import { ageOf } from '../lib/age';
 
 // Dossier « cache » du téléphone : rien d'irremplaçable, et hors de la sauvegarde automatique d'Android (limitée à 25 Mo
 // par appli : au-delà, plus rien n'est sauvegardé, collection comprise).
@@ -46,7 +47,7 @@ async function ask() {
 // Dernière publication (`ok: false` : site injoignable).
 export async function publication() {
   const wait = !known ? 0 : !known.ok ? 60000 : known.settled ? CHECK_EVERY : SETTLING;
-  if (known && Date.now() - known.at < wait) return known;
+  if (known && ageOf(known.at) < wait) return known;
   asking ??= ask().finally(() => { asking = null; });
   return asking;
 }
@@ -87,7 +88,7 @@ function download(path, timeout) {
   return inflight.get(path);
 }
 
-const isFresh = (copy, pub) => (pub.ok && pub.settled ? copy.v === pub.id : Date.now() - copy.at < OLD);
+const isFresh = (copy, pub) => (pub.ok && pub.settled ? copy.v === pub.id : ageOf(copy.at) < OLD);
 
 // `path` : fichier publié (ex. « onepiece/fr/sets.json ») ; `bundled()` : la même donnée intégrée à l'appli.
 export async function loadData(path, bundled) {

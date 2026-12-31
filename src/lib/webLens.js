@@ -5,6 +5,7 @@
 // (EXPO_PUBLIC_LENS_URL), rien n'est envoyé : la fiche Topps se contente du texte lu.
 // Compte obligatoire pour les photos : le relais vérifie la preuve de connexion et compte les photos de chacun.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { ageOf } from './age';
 
 const LENS_URL = process.env.EXPO_PUBLIC_LENS_URL || '';
 export const lensEnabled = !!LENS_URL;
@@ -63,7 +64,7 @@ export function lookupPrice(query, id = null, sites = null) {
   if (!LENS_URL || (!id && !query?.trim())) return Promise.resolve({ error: true });
   const key = JSON.stringify(id ? { id: String(id) } : { q: query.trim().toLowerCase(), sites });
   const hit = priceMemo.get(key);
-  if (hit && Date.now() - hit.at < PRICE_MEMO) return hit.promise;
+  if (hit && ageOf(hit.at) < PRICE_MEMO) return hit.promise;
   const promise = askPrice(query, id, sites);
   priceMemo.set(key, { at: Date.now(), promise });
   // Échec : rien n'est gardé, la recherche suivante réessaie.

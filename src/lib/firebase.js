@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import services from '../../google-services.json';
 import { errorText } from './errors';
+import { ageOf } from './age';
 import { getAppLang, t } from './i18n';
 
 const client = services.client.find((c) => c.client_info.android_client_info.package_name === 'com.tcgfinder.app') || services.client[0];
@@ -109,7 +110,7 @@ export async function confirmIdentity(password) {
     return;
   }
   const last = Date.parse(user.metadata?.lastSignInTime || '') || 0;
-  if (!password && Date.now() - last < RECENT) return;
+  if (!password && ageOf(last) < RECENT) return;
   if (!password) throw Object.assign(new Error(t('Mot de passe nécessaire.')), { code: 'needs-password' });
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
 }

@@ -23,6 +23,7 @@ import { readStore, writeStore } from './fileStore';
 import { createSync, docId, isLocalFile } from './syncCore';
 import { useSettings } from './settings';
 import { errorText } from './errors';
+import { ageOf } from './age';
 import { plural, t } from './i18n';
 
 const PUSH_DELAY = 3000;
@@ -269,8 +270,16 @@ export function SyncProvider({ children }) {
       }
     }
     if (mark) {
-      const at = Date.now();
-      await setDoc(doc(db, 'users', uid), { resetAt: at });
+      // Horloge du téléphone en avance : l'heure du serveur est prise à la place, sinon les cartes ajoutées ensuite
+      // passeraient pour antérieures à l'effacement, donc à supprimer.
+      const ref = doc(db, 'users', uid);
+      let at = Date.now();
+      await setDoc(ref, { resetAt: at, syncedAt: serverTimestamp() });
+      const server = (await getDocFromServer(ref)).data()?.syncedAt?.toMillis?.();
+      if (server && server < at) {
+        at = server;
+        await setDoc(ref, { resetAt: at, syncedAt: serverTimestamp() });
+      }
       resetAt.current = at;
       await AsyncStorage.setItem(RESET_KEY, String(at)).catch(() => {});
     } else {
@@ -412,7 +421,7 @@ export function SyncProvider({ children }) {
   }, [user, exchange, run]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active' && (failed.current || Date.now() - checkedAt.current > CHECK_EVERY)) syncNow();
+      if (s === 'active' && (failed.current || ageOf(checkedAt.current) > CHECK_EVERY)) syncNow();
     });
     return () => sub.remove();
   }, [syncNow]);

@@ -14,6 +14,7 @@ import { lookupPrices, priceEnabled } from './webLens';
 import { baseFinish, currentFinish, finishesOf } from './finishCore';
 import { readStore, writeStore } from './fileStore';
 import { cardMoves } from './cardMoves';
+import { ageOf } from './age';
 import { t } from './i18n';
 
 const STORAGE_KEY = 'collection.v1'; // ancien emplacement (AsyncStorage), repris une fois dans le fichier
@@ -38,6 +39,8 @@ export async function loadCollection() {
 // `deleted` : cartes retirées (clé → date), pour que la sauvegarde en ligne ne les fasse pas revenir.
 const EMPTY = { items: {}, history: [], pricesUpdatedAt: null, deleted: {} };
 const today = () => new Date().toISOString().slice(0, 10);
+// Jours affichés, dans l'ordre. Un jour à venir (horloge du téléphone avancée ce jour-là) est laissé de côté.
+const shownHistory = (history) => history.filter((h) => h.date <= today()).sort((a, b) => a.date.localeCompare(b.date));
 
 // `finish` : version de la carte (foil, reverse…) quand ce n'est pas la version de référence.
 export const itemKey = (tcgId, lang, setId, cardId, finish) => `${tcgId}|${lang}|${setId ?? ''}|${cardId}${finish ? `|${finish}` : ''}`;
@@ -152,6 +155,7 @@ export function CollectionProvider({ children }) {
       const value = Object.values(next.items).reduce((s, i) => s + (i.price || 0) * i.qty, 0);
       const history = next.history.filter((h) => h.date !== today());
       history.push({ date: today(), value: Math.round(value * 100) / 100 });
+      history.sort((a, b) => a.date.localeCompare(b.date));
       const out = { ...next, history: history.slice(-365) };
       stateRef.current = out; // lu aussitôt par les actions (mise à jour des prix juste après une synchronisation)
       return out;
@@ -352,7 +356,7 @@ export function CollectionProvider({ children }) {
   // hors ligne ; `missing` : seulement les cartes jamais chiffrées (reçues du compte). Mise à jour incomplète (réseau, site en panne) : les prix déjà connus restent, la date de mise à jour
   // aussi, et l'appli réessaie plus tard. Renvoie true si tout a été mis à jour.
   const running = useRef(null);
-  const retryAt = useRef(0);
+  const failedAt = useRef(0);
   const refreshAll = useCallback(async ({ recompute, missing }) => {
     // (cartes Hobby : à part, voir refreshQuotes plus bas) ; les prix les plus anciens d'abord
     const items = Object.values(stateRef.current.items).filter((i) => i.tcg !== 'custom' && !(missing && i.priceAt)).sort((a, b) => (a.priceAt || 0) - (b.priceAt || 0));
@@ -415,7 +419,7 @@ export function CollectionProvider({ children }) {
         running.current = null;
         setRefresh(null);
       }
-      if (!recompute && !missing) retryAt.current = complete ? 0 : Date.now() + RETRY_DELAY;
+      if (!recompute && !missing) failedAt.current = complete ? 0 : Date.now();
       return complete;
     });
     running.current = p;
@@ -439,10 +443,10 @@ export function CollectionProvider({ children }) {
   }, []);
   const checked = useRef(-1);
   useEffect(() => {
-    if (!loaded || checked.current === wake || running.current || Date.now() < retryAt.current) return;
+    if (!loaded || checked.current === wake || running.current || ageOf(failedAt.current) < RETRY_DELAY) return;
     const first = checked.current < 0;
     checked.current = wake;
-    const age = Date.now() - (state.pricesUpdatedAt || 0);
+    const age = ageOf(state.pricesUpdatedAt);
     const stale = age > 24 * HOUR;
     // Cartes dont la langue n'a plus de version (traduction maison retirée) : nom officiel à reprendre tout de suite.
     const renamed = first && Object.values(state.items).some((i) => i.tcg !== 'custom' && getTcg(i.tcg) && dataLang(getTcg(i.tcg), i.lang) !== i.lang && !i.officialName);
@@ -492,7 +496,7 @@ export function CollectionProvider({ children }) {
   // Carte Hobby sans catégorie ni série : « Sans série » (gardé tel quel) affiché dans la langue de l'appli.
   const items = useMemo(() => Object.values(state.items).map((i) => (i.tcg === 'custom' && i.setName === 'Sans série' ? { ...i, setName: t('Sans série') } : i)), [state.items]);
   const value = useMemo(
-    () => ({ loaded, items, state, history: state.history, pricesUpdatedAt: state.pricesUpdatedAt, refresh, add, setQty, setPurchase, setPrice, saveCustom, setGrade, remove, refreshPrices, getState, applySync }),
+    () => ({ loaded, items, state, history: shownHistory(state.history), pricesUpdatedAt: state.pricesUpdatedAt, refresh, add, setQty, setPurchase, setPrice, saveCustom, setGrade, remove, refreshPrices, getState, applySync }),
     [loaded, items, state, refresh, add, setQty, setPurchase, setPrice, saveCustom, setGrade, remove, refreshPrices, getState, applySync],
   );
   // stateRef n’est lu que dans les actions (add, refreshPrices), jamais pendant le rendu.

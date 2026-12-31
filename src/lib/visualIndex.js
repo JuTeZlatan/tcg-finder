@@ -8,6 +8,7 @@ import { available, loadIndex } from '../../modules/card-vision';
 import { DATA_URL } from '../config';
 import { memo } from '../api/http';
 import { TCGS, copyLang, dataLang, getTcg } from '../api';
+import { ageOf } from './age';
 
 const REFRESH = 3 * 86400000; // index qui a changé (nouvelles cartes) : retéléchargé tous les 3 jours au plus
 const REFRESH_UNKNOWN = 14 * 86400000; // sans savoir s'il a changé
@@ -67,7 +68,7 @@ async function prepare(tcg, lang) {
       }
       if (DATA_URL) {
         try {
-          const age = Date.now() - (bin.lastModified ?? 0);
+          const age = ageOf(bin.lastModified);
           const latest = json && (await publishedIndexes().catch(() => null))?.[name];
           if (!json || (latest ? latest !== json.h && age > REFRESH : age > REFRESH_UNKNOWN)) json = await downloadIndex(name, base, bin, meta);
         } catch {
